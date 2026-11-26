@@ -203,6 +203,12 @@ export global Transcript {
     in property <int> pinned-index: -1;
     in property <int> pinned-row;
     in property <string> pinned-text;
+    // The card of the call the bar asks about: its place in the conversation (-1 for none) and
+    // in the list of rows shown.
+    in property <int> asked-index: -1;
+    in property <int> asked-row;
+    // Bumped to go to the asked call's card.
+    in-out property <int> go-to-asked-serial;
     callback toggle(int);
     // Opens or folds the run of tool calls whose first call is at this place.
     callback toggle-group(int);

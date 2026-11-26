@@ -441,6 +441,11 @@ impl Chat {
         }
     }
 
+    /// Returns where the call's card is in the conversation.
+    pub fn tool_index(&self, id: &ToolUseId) -> Option<usize> {
+        self.tools.get(id).copied()
+    }
+
     fn tool_mut(&mut self, id: &ToolUseId) -> Option<(usize, &mut Tool)> {
         let index = *self.tools.get(id)?;
         match &mut self.entries.get_mut(index)?.body {

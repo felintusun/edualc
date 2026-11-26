@@ -300,6 +300,12 @@ component PromptBar inherits Rectangle {
                 text: "\{Prompt.queued} more waiting";
                 vertical-alignment: center;
             }
+            if Prompt.kind == PromptKind.tool && Transcript.asked-index >= 0: IconButton {
+                icon: @image-url("@lucide/locate.svg");
+                label: "Go to the call";
+                y: (parent.height - self.height) / 2;
+                clicked => { Transcript.go-to-asked-serial += 1; }
+            }
             // Up here, not beside the answers, so the row of answers fits the card.
             if Prompt.kind == PromptKind.plan: TextButton {
                 text: Prompt.reviewing ? "Show the conversation" : "Review the plan";
@@ -2411,7 +2417,7 @@ export component AppWindow inherits Window {
                         property <length> pinned-height;
                         property <int> pinned-for: -1;
                         property <bool> pinned-known: self.pinned-for == Transcript.pinned-index;
-                        // Going to the pinned message: the list measures rows as it builds them
+                        // Going to a row: the list measures rows as it builds them
                         // and moves them, so the view follows the row until it settles.
                         property <bool> seeking;
                         // The pinned message is out of view, above or below, and there is a
@@ -2424,51 +2430,65 @@ export component AppWindow inherits Window {
                             self.pinned-y = y;
                             self.pinned-height = height;
                             self.pinned-for = Transcript.pinned-index;
+                        }
+                        // The row being gone to (your last message, the call the bar asks
+                        // about), as the list last placed it, kept as the pinned one is.
+                        property <int> sought-index: -1;
+                        property <length> sought-y;
+                        property <int> sought-for: -1;
+                        property <bool> sought-known: self.sought-index >= 0 && self.sought-for == self.sought-index;
+                        function place-sought(y: length) {
+                            self.sought-y = y;
+                            self.sought-for = self.sought-index;
                             if self.seeking {
                                 seek-timer.running = true;
                             }
                         }
-                        // The pinned message at the top of the view, as far as the end allows.
-                        function show-pinned() {
-                            self.content-y = clamp(Theme.space-s - self.pinned-y, min(0px, self.visible-height - self.content-height), 0px);
+                        // The sought row at the top of the view, as far as the end allows.
+                        function show-sought() {
+                            self.content-y = clamp(Theme.space-s - self.sought-y, min(0px, self.visible-height - self.content-height), 0px);
                             self.follow = self.at-end();
                         }
-                        function go-to-pinned() {
+                        function go-to(index: int, row: int) {
+                            self.sought-index = index;
                             self.seeking = true;
                             self.follow = false;
                             settled-timer.running = true;
-                            if self.pinned-known {
-                                self.show-pinned();
+                            if self.sought-known {
+                                self.show-sought();
                                 return;
                             }
                             // Where the list puts its row, by the rows' average height: built
                             // there, the row says where it is, and the view moves to it then.
-                            self.content-y = clamp(-self.content-height * Transcript.pinned-row / max(1, Transcript.entries.length), min(0px, self.visible-height - self.content-height), 0px);
+                            self.content-y = clamp(-self.content-height * row / max(1, Transcript.entries.length), min(0px, self.visible-height - self.content-height), 0px);
+                        }
+                        function go-to-pinned() {
+                            self.go-to(Transcript.pinned-index, Transcript.pinned-row);
+                        }
+                        property <int> go-to-asked-serial: Transcript.go-to-asked-serial;
+                        changed go-to-asked-serial => {
+                            if Transcript.asked-index >= 0 {
+                                self.go-to(Transcript.asked-index, Transcript.asked-row);
+                            }
                         }
                         // The rows shown, each taking room: a folded run's later calls aren't
                         // in the list (see `View::new`).
                         for entry[position] in Transcript.entries: HorizontalLayout {
                             property <bool> pinned: entry.index == Transcript.pinned-index;
-                            init => {
+                            property <bool> sought: entry.index == transcript.sought-index;
+                            function placed() {
                                 if self.pinned {
                                     transcript.place-pinned(self.y, self.height);
                                 }
-                            }
-                            changed pinned => {
-                                if self.pinned {
-                                    transcript.place-pinned(self.y, self.height);
+                                if self.sought {
+                                    transcript.place-sought(self.y);
                                 }
                             }
-                            changed y => {
-                                if self.pinned {
-                                    transcript.place-pinned(self.y, self.height);
-                                }
-                            }
-                            changed height => {
-                                if self.pinned {
-                                    transcript.place-pinned(self.y, self.height);
-                                }
-                            }
+                            init => { self.placed(); }
+                            changed pinned => { self.placed(); }
+                            changed sought => { self.placed(); }
+                            changed y => { self.placed(); }
+                            changed height => { self.placed(); }
                             alignment: center;
                             padding-top: position == 0 ? Theme.space-xl : Theme.space-s;
                             padding-bottom: position == Transcript.entries.length - 1 ? Theme.space-xl : Theme.space-s;
@@ -2479,15 +2499,15 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    // Moves to the pinned message's row as it is built or moved, after the pass
+                    // Moves to the sought row as it is built or moved, after the pass
                     // that did it: moving within it would make the list build rows again.
                     seek-timer := Timer {
                         interval: 1ms;
                         running: false;
                         triggered => {
                             self.running = false;
-                            if transcript.seeking && transcript.pinned-known {
-                                transcript.show-pinned();
+                            if transcript.seeking && transcript.sought-known {
+                                transcript.show-sought();
                             }
                         }
                     }

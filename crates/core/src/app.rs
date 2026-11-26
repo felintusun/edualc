@@ -1753,6 +1753,11 @@ impl<F: Frontend> App<F> {
         if restructured {
             self.view.render_pinned(&self.chat);
         }
+        if restructured || redraw.prompt {
+            let asked = self.asks.front().and_then(|ask| ask.tool_use.as_ref());
+            self.view
+                .render_asked(asked.and_then(|id| self.chat.tool_index(id)));
+        }
         self.view.render_activity(
             &self.status,
             !self.asks.is_empty(),

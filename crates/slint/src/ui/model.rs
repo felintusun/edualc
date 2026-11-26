@@ -1079,6 +1079,12 @@ pub(super) fn apply_transcript(
     if old.is_none_or(|old| old.pinned_text != new.pinned_text) {
         global.set_pinned_text(new.pinned_text.to_slint(images));
     }
+    if old.is_none_or(|old| old.asked_index != new.asked_index) {
+        global.set_asked_index(new.asked_index.to_slint(images));
+    }
+    if old.is_none_or(|old| old.asked_row != new.asked_row) {
+        global.set_asked_row(new.asked_row.to_slint(images));
+    }
 }
 
 /// Brings the `Prompt` global in line with `new`, setting what differs from `old` (all,

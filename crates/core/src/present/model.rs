@@ -617,6 +617,8 @@ pub struct Transcript {
     pub pinned_index: i32,
     pub pinned_row: i32,
     pub pinned_text: String,
+    pub asked_index: i32,
+    pub asked_row: i32,
 }
 
 /// The `Prompt` global's state.

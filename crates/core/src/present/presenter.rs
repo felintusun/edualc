@@ -128,6 +128,7 @@ impl<F: Frontend> Presenter<F> {
             // Nothing is pinned before the first prompt.
             transcript: model::Transcript {
                 pinned_index: -1,
+                asked_index: -1,
                 ..model::Transcript::default()
             },
             shown: None,
@@ -388,16 +389,22 @@ impl<F: Frontend> Presenter<F> {
             .flat_map(str::chars)
             .take(PINNED_CHARS)
             .collect();
-        // Its place in the list, which leaves out the later calls of folded runs.
-        let row = self
-            .entries
-            .iter()
-            .take(index)
-            .filter(|entry| !entry.hidden)
-            .count();
         transcript.pinned_index = index_for_slint(index);
-        transcript.pinned_row = index_for_slint(row);
+        transcript.pinned_row = index_for_slint(row_of(&self.entries, index));
         transcript.pinned_text = line;
+    }
+
+    /// Says which card the waiting request is about, for the bar to go to; `None` for a
+    /// request without one.
+    pub fn render_asked(&mut self, index: Option<usize>) {
+        let transcript = &mut self.transcript;
+        match index {
+            Some(index) => {
+                transcript.asked_index = index_for_slint(index);
+                transcript.asked_row = index_for_slint(row_of(&self.entries, index));
+            }
+            None => transcript.asked_index = -1,
+        }
     }
 
     /// Shows a loaded transcript at its end, once the list has measured its way there.
@@ -730,6 +737,16 @@ fn index_for_slint(index: usize) -> i32 {
     i32::try_from(index).unwrap_or(i32::MAX)
 }
 
+/// Returns the place in the list of rows shown of the entry at `index`: the list leaves out the
+/// later calls of folded runs.
+fn row_of(entries: &[Entry], index: usize) -> usize {
+    entries
+        .iter()
+        .take(index)
+        .filter(|entry| !entry.hidden)
+        .count()
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
@@ -753,6 +770,29 @@ mod tests {
     use crate::present::model::{PermissionKind, TaskKind};
     use crate::provider::Backend;
     use crate::tools;
+
+    #[test]
+    fn the_asked_calls_row_leaves_out_folded_calls() {
+        let mut chat = Chat::default();
+        for (index, id) in ["t0", "t1", "t2", "t3"].iter().enumerate() {
+            let message: wire::ApiMessage = serde_json::from_value(serde_json::json!({
+                "id": format!("m{index}"),
+                "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": {} }],
+            }))
+            .expect("a message");
+            chat.assistant_message(&message, None);
+        }
+        let asked = crate::ids::ToolUseId::from("t3".to_owned());
+        chat.set_tool_state(&asked, chat::ToolState::Awaiting);
+        let mut presenter = Presenter::new(NavSpy::default(), false);
+        let changes = chat.take_changes();
+        presenter.render_transcript(&chat, changes, Path::new("/work"), &HashSet::new(), true);
+        presenter.render_asked(chat.tool_index(&asked));
+        assert_eq!(presenter.transcript.asked_index, 3);
+        assert_eq!(presenter.transcript.asked_row, 1, "t1 and t2 fold under t0");
+        presenter.render_asked(None);
+        assert_eq!(presenter.transcript.asked_index, -1);
+    }
 
     #[test]
     fn a_turns_facts_read_short() {
