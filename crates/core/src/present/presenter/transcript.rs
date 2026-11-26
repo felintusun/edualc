@@ -291,6 +291,7 @@ impl<F: Frontend> Presenter<F> {
                     RunState::Working => ToolState::Running,
                     RunState::Done => ToolState::Done,
                     RunState::Failed => ToolState::Failed,
+                    RunState::Denied => ToolState::Denied,
                 };
                 row.group_open = line.open;
             }

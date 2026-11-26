@@ -32,6 +32,8 @@ pub enum RunState {
     Done,
     /// Some call failed (and none still works).
     Failed,
+    /// Some call was denied (and none failed or still works).
+    Denied,
 }
 
 /// Returns how each of `entries` is shown; `open` holds the runs opened, by their first entry.
@@ -99,22 +101,25 @@ fn line(tools: &[&Tool], open: bool, cwd: &Path) -> RunLine {
         .iter()
         .rev()
         .find(|tool| matches!(tool.state, ToolState::Streaming | ToolState::Running));
-    let failed = tools
-        .iter()
-        .filter(|tool| tool.state == ToolState::Failed)
-        .count();
+    let count = |state: ToolState| tools.iter().filter(|tool| tool.state == state).count();
+    let failed = count(ToolState::Failed);
+    let denied = count(ToolState::Denied);
     let mut summary = summary(tools);
     if failed > 0 {
         summary = format!("{summary}, {failed} failed");
     }
-    let state = match (working, failed) {
-        (Some(tool), _) => {
+    if denied > 0 {
+        summary = format!("{summary}, {denied} denied");
+    }
+    let state = match (working, failed, denied) {
+        (Some(tool), _, _) => {
             let now = tool.call.describe(cwd, tools::Depth::Headline);
             summary = format!("{summary}  ·  {} {}", now.title, now.summary);
             RunState::Working
         }
-        (None, 0) => RunState::Done,
-        (None, _) => RunState::Failed,
+        (None, 0, 0) => RunState::Done,
+        (None, 0, _) => RunState::Denied,
+        (None, _, _) => RunState::Failed,
     };
     RunLine {
         summary,
@@ -198,8 +203,18 @@ mod tests {
 
     /// A chat with one completed call per `(name, input)`, in order.
     fn calls(calls: &[(&str, Value)]) -> Chat {
+        let results: Vec<(&str, Value, Result<&str, &str>)> = calls
+            .iter()
+            .map(|(name, input)| (*name, input.clone(), Ok("ok")))
+            .collect();
+        answered(&results)
+    }
+
+    /// A chat with one call per `(name, input, result)`, in order; an `Err` result is the
+    /// text of a call that didn't succeed.
+    fn answered(calls: &[(&str, Value, Result<&str, &str>)]) -> Chat {
         let mut chat = Chat::default();
-        for (index, (name, input)) in calls.iter().enumerate() {
+        for (index, (name, input, result)) in calls.iter().enumerate() {
             let message: ApiMessage = serde_json::from_value(json!({
                 "id": format!("m{index}"),
                 "content": [{
@@ -211,11 +226,16 @@ mod tests {
             }))
             .expect("a message");
             chat.assistant_message(&message, None, Origin::Live);
+            let (text, is_error) = match result {
+                Ok(text) => (text, false),
+                Err(text) => (text, true),
+            };
             let result: UserMessage = serde_json::from_value(json!({
                 "content": [{
                     "type": "tool_result",
                     "tool_use_id": format!("t{index}"),
-                    "content": "ok",
+                    "content": text,
+                    "is_error": is_error,
                 }],
             }))
             .expect("a result");
@@ -254,6 +274,33 @@ mod tests {
                 .iter()
                 .skip(1)
                 .all(|grouping| *grouping == Grouping::Member { open: false })
+        );
+    }
+
+    #[test]
+    fn a_run_says_what_was_denied_and_what_failed() {
+        let ls = || json!({ "command": "ls" });
+        let denied = Err(crate::external::wire::DENIED_STOP);
+        let line = |calls: &[(&str, Value, Result<&str, &str>)]| match group(
+            &answered(calls).entries,
+            &HashSet::new(),
+            Path::new("/p"),
+        )
+        .first()
+        {
+            Some(Grouping::Head(line)) => (line.summary.clone(), line.state),
+            other => panic!("a run's line, not {other:?}"),
+        };
+        assert_eq!(
+            line(&[("Bash", ls(), Ok("a")), ("Bash", ls(), denied)]),
+            ("Ran 2 commands, 1 denied".to_owned(), RunState::Denied)
+        );
+        assert_eq!(
+            line(&[("Bash", ls(), Err("Exit code 1")), ("Bash", ls(), denied)]),
+            (
+                "Ran 2 commands, 1 failed, 1 denied".to_owned(),
+                RunState::Failed
+            )
         );
     }
 
