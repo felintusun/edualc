@@ -511,6 +511,7 @@ impl ToSlint for present::SessionRow {
             worktree: self.worktree.to_slint(images),
             agents: self.agents.to_slint(images),
             program: self.program.to_slint(images),
+            can_end: self.can_end.to_slint(images),
         }
     }
 }

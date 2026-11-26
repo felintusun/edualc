@@ -71,6 +71,8 @@ pub enum Seat {
     PickFolder(crate::ipc::ActId),
     /// Brings forward the window of the program that runs process `pid`.
     FocusWindowOf { pid: u32 },
+    /// Opens a session's folder in the desktop's file manager.
+    OpenFolder(std::path::PathBuf),
 }
 
 /// What the window is told to do rather than show: state the app sets now and then (the

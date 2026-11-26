@@ -304,6 +304,10 @@ pub enum Action {
     StoreApiKey(PastedKey),
     RemoveApiKey,
     OpenSession(SessionId),
+    /// Opens the folder a session works in, its worktree if it has one, in the file manager.
+    OpenSessionFolder(SessionId),
+    /// Ends a session edualc's daemon runs, here or in another window.
+    EndSession(SessionId),
     /// Goes to the start page.
     OpenStart,
     /// Opens a project's session list without starting a session.
@@ -1512,6 +1516,18 @@ impl<F: Frontend> App<F> {
             Action::StoreApiKey(pasted) => self.store_api_key(&pasted.0),
             Action::RemoveApiKey => self.ask_daemon(Act::RemoveApiKey, Acting::ApiKey),
             Action::OpenSession(id) => self.open_session(id),
+            Action::OpenSessionFolder(id) => {
+                if let Some(folder) = self.session_folder(&id) {
+                    self.view.seat(Seat::OpenFolder(folder));
+                }
+            }
+            Action::EndSession(id) => {
+                if let Some(hosted) = self.hosted.iter().find(|hosted| hosted.session == id)
+                    && link::send(&self.link, ToDaemon::EndHosted { hosted: hosted.id }).is_err()
+                {
+                    self.chat.error("Lost the edualc daemon.");
+                }
+            }
             Action::OpenStart => self.open_start(),
             Action::EnterProject(folder) => self.enter_project(folder),
             Action::JumpTo(target) => self.jump_to(target),

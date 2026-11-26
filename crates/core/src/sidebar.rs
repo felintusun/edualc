@@ -69,6 +69,16 @@ pub struct Running {
     pub agents: usize,
     pub shown: bool,
     pub program: Program,
+    pub run_by: RunBy,
+}
+
+/// What runs a session, and so whether edualc can end it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunBy {
+    /// edualc's daemon, for this window or another.
+    Edualc,
+    /// A terminal, an editor or another program.
+    Elsewhere,
 }
 
 impl Running {
@@ -120,6 +130,7 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
             agents: own.agents,
             shown: listing.shown == Some(own.id),
             program: own.program,
+            run_by: RunBy::Edualc,
         })
         .collect();
     running.extend(
@@ -127,29 +138,36 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
             .live
             .iter()
             .filter(|session| Some(&session.id) != own_id && in_project(&session.cwd, &session.id))
-            .map(|session| Running {
-                id: session.id.clone(),
-                title: session
-                    .title
-                    .clone()
-                    .or_else(|| saved_title(&session.id))
-                    .unwrap_or_else(|| session.name.clone()),
-                name: session.name.clone(),
-                state: session.status,
-                worktree: session
-                    .worktree
-                    .as_ref()
-                    .map(|worktree| worktree.name.clone()),
-                agents: session.agents,
-                shown: listing.shown == Some(&session.id),
-                program: Program::of(
-                    session.backend,
-                    listing
-                        .hosted
-                        .iter()
-                        .find(|hosted| hosted.session == session.id)
-                        .map_or(SignInWith::Account, |hosted| hosted.sign_in),
-                ),
+            .map(|session| {
+                let hosted = listing
+                    .hosted
+                    .iter()
+                    .find(|hosted| hosted.session == session.id);
+                Running {
+                    id: session.id.clone(),
+                    title: session
+                        .title
+                        .clone()
+                        .or_else(|| saved_title(&session.id))
+                        .unwrap_or_else(|| session.name.clone()),
+                    name: session.name.clone(),
+                    state: session.status,
+                    worktree: session
+                        .worktree
+                        .as_ref()
+                        .map(|worktree| worktree.name.clone()),
+                    agents: session.agents,
+                    shown: listing.shown == Some(&session.id),
+                    program: Program::of(
+                        session.backend,
+                        hosted.map_or(SignInWith::Account, |hosted| hosted.sign_in),
+                    ),
+                    run_by: if hosted.is_some() {
+                        RunBy::Edualc
+                    } else {
+                        RunBy::Elsewhere
+                    },
+                }
             }),
     );
     // What the daemon runs that no record lists yet, as just after it started.
@@ -183,6 +201,7 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
                     saved.map_or(hosted.backend, |saved| saved.backend),
                     hosted.sign_in,
                 ),
+                run_by: RunBy::Edualc,
             }
         })
         .collect();
@@ -504,16 +523,18 @@ mod tests {
             hosted: &hosted,
             ..listing(None, &live, &[], "")
         });
-        let programs: Vec<(SessionId, Program)> = rows
+        let programs: Vec<(SessionId, Program, RunBy)> = rows
             .iter()
             .filter_map(|row| match row {
-                Row::Running(running) => Some((running.id.clone(), running.program)),
+                Row::Running(running) => {
+                    Some((running.id.clone(), running.program, running.run_by))
+                }
                 Row::RunningHeading { .. } | Row::EarlierHeading { .. } | Row::Earlier(_) => None,
             })
             .collect();
-        assert!(programs.contains(&(id(1), Program::Agy)));
-        assert!(programs.contains(&(id(2), Program::ClaudeApiKey)));
-        assert!(programs.contains(&(id(3), Program::Claude)));
+        assert!(programs.contains(&(id(1), Program::Agy, RunBy::Elsewhere)));
+        assert!(programs.contains(&(id(2), Program::ClaudeApiKey, RunBy::Edualc)));
+        assert!(programs.contains(&(id(3), Program::Claude, RunBy::Elsewhere)));
     }
 
     #[test]

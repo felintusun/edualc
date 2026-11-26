@@ -175,6 +175,10 @@ export global Sessions {
     in-out property <bool> api-key-dialog;
     callback new-api-key-session(string);
     callback open(string);
+    // A session's folder in the file manager, by the session's id.
+    callback open-folder(string);
+    // Ends a session edualc's daemon runs, by its id.
+    callback end(string);
     // A Claude Code session to continue, by its title, waits for the user to pick what it
     // signs in with; empty while none does.
     in property <string> choosing-sign-in;

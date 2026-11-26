@@ -248,6 +248,8 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
         }
     });
     sessions.on_open(actions.on_session(Action::OpenSession));
+    sessions.on_open_folder(actions.on_session(Action::OpenSessionFolder));
+    sessions.on_end(actions.on_session(Action::EndSession));
     sessions.on_continue_with({
         let actions = actions.clone();
         move |sign_in| {

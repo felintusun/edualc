@@ -159,6 +159,9 @@ appears beside it.
 - **A session that needs you moves to the top.** The others keep their place.
 - **Opening an earlier session** shows its transcript and continues it.
 - **A cut-off title** shows in full when you hover over it.
+- **A row's menu** (its **⋯** button, or a right click) copies the session's name, opens its folder
+  or worktree in your file manager, and ends a session edualc runs. A session running in a
+  terminal is ended there.
 - **Ctrl+K inside a session** opens a quick switcher across every session in every project.
   **Alt+Left** (or **Alt+Up**) steps back to the project page, and from there to the start page.
 - **New session** on a project page, inside a session, or with **Ctrl+N** asks whether to start

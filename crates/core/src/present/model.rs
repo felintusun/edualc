@@ -359,6 +359,7 @@ pub struct SessionRow {
     pub worktree: String,
     pub agents: i32,
     pub program: Program,
+    pub can_end: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

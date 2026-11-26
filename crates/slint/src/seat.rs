@@ -2,7 +2,7 @@
 //! picker and other programs' windows.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -88,7 +88,23 @@ async fn done(seat: Seat) -> Option<Event> {
         Seat::FocusWindowOf { pid } => desktop::focus_window_of(pid)
             .err()
             .map(|error| Event::SeatFailed(error.to_string())),
+        Seat::OpenFolder(folder) => open_folder(&folder).await.err().map(Event::SeatFailed),
     }
+}
+
+/// Opens a folder in the desktop's file manager through its portal.
+///
+/// # Errors
+/// What to tell: the folder can't be opened, or the portal refused.
+async fn open_folder(folder: &Path) -> Result<(), String> {
+    let shown = folder.display();
+    let opened =
+        std::fs::File::open(folder).map_err(|error| format!("couldn't open {shown}: {error}"))?;
+    ashpd::desktop::open_uri::OpenFileRequest::default()
+        .send_file(&opened)
+        .await
+        .map(drop)
+        .map_err(|error| format!("couldn't open {shown}: {error}"))
 }
 
 /// Opens a web page or mail through the desktop's portal.

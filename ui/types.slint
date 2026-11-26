@@ -146,6 +146,8 @@ export struct SessionRow {
     agents: int,
     // What it runs: marked beside its title unless Claude Code on the user's own sign-in.
     program: Program,
+    // Run by edualc's daemon, so its menu can end it.
+    can-end: bool,
 }
 
 // The side panel (`/btw`): open, folded away into the header's button, or not there.

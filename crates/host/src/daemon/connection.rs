@@ -162,6 +162,9 @@ pub(super) enum Ask {
     Detach {
         key: Generation,
     },
+    EndHosted {
+        hosted: HostedId,
+    },
     Identify {
         key: Generation,
         session: SessionId,
@@ -348,6 +351,7 @@ impl Connection {
                 Some(_) => vec![Effect::Hub(Ask::Detach { key })],
                 None => Vec::new(),
             },
+            ToDaemon::EndHosted { hosted } => vec![Effect::Hub(Ask::EndHosted { hosted })],
             ToDaemon::Identify { key, session } if self.keys.contains_key(&key) => {
                 vec![Effect::Hub(Ask::Identify { key, session })]
             }

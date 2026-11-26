@@ -461,6 +461,12 @@ mod tests {
             connection.handle(ToDaemon::End { key }).is_empty(),
             "let go once"
         );
+        let hosted = HostedId::default().next();
+        assert_eq!(
+            connection.handle(ToDaemon::EndHosted { hosted }),
+            vec![Effect::Hub(Ask::EndHosted { hosted })],
+            "any session, shown here or not"
+        );
     }
 
     #[test]
@@ -511,6 +517,24 @@ mod tests {
             ]
         );
         assert!(hub.list().iter().all(|listed| !listed.attached));
+        assert!(
+            hub.handle(
+                second_window,
+                Ask::EndHosted {
+                    hosted: hosted.next()
+                }
+            )
+            .is_empty(),
+            "no such session"
+        );
+        assert_eq!(
+            hub.handle(second_window, Ask::EndHosted { hosted }),
+            vec![Step::Tell {
+                id: hosted,
+                command: Order::End
+            }],
+            "a session shown nowhere ends from any window"
+        );
         assert_eq!(
             hub.handle(
                 second_window,

@@ -143,7 +143,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 42;
+pub const PROTOCOL: u32 = 43;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -229,6 +229,10 @@ pub enum ToDaemon {
     /// Stops showing the session, which runs on, as when the window closes.
     Detach {
         key: Generation,
+    },
+    /// Ends a session the daemon runs, in whichever window shows it, as `End` does.
+    EndHosted {
+        hosted: HostedId,
     },
     /// Tells the program's id for the session, as its process told the window, for the list.
     Identify {

@@ -294,6 +294,11 @@ impl Hub {
                     failure: StartFailure::NotHosted,
                 })],
             },
+            Ask::EndHosted { hosted } if self.sessions.contains_key(&hosted) => vec![Step::Tell {
+                id: hosted,
+                command: Order::End,
+            }],
+            Ask::EndHosted { .. } => Vec::new(),
             Ask::ShutDown => vec![Step::ShutDown],
             Ask::Identify { key, session } => match self.shown_as(window, key) {
                 Some(id) => {

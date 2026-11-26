@@ -644,6 +644,7 @@ fn session_row(row: &sidebar::Row) -> SessionRow {
             worktree: running.worktree.as_deref().unwrap_or_default().into(),
             agents: index_for_slint(running.agents),
             program: program_shown(running.program),
+            can_end: running.run_by == sidebar::RunBy::Edualc,
             ..SessionRow::default()
         },
         sidebar::Row::Earlier(earlier) => SessionRow {

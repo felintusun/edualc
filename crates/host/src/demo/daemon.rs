@@ -48,8 +48,10 @@ pub async fn run(line: Line) {
             ),
             ToDaemon::Act { request, act } => acted(&outbox, request, act),
             ToDaemon::Read { request, read } => read_for(&outbox, request, read),
-            // Nothing is kept, and nothing changes on its own; the demo ends with edualcd.
+            // Nothing is kept, and nothing changes on its own; the demo ends with edualcd. It
+            // hosts no session apart from the window's.
             ToDaemon::ShutDown
+            | ToDaemon::EndHosted { .. }
             | ToDaemon::ChangeSettings(_)
             | ToDaemon::Watch { .. }
             | ToDaemon::Unwatch(_)

@@ -3,8 +3,111 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FocusArea, LiveState, Program, SessionRow, SessionRowKind } from "types.slint";
-import { Focus, Nav, Session, Sessions } from "state.slint";
-import { AgentCount, AreaFence, Caption, Field, Icon, LiveDot, Pressable, ProgramMark, Small, TextButton, Title } from "widgets.slint";
+import { Clipboard, Focus, Nav, Session, Sessions } from "state.slint";
+import { AgentCount, AreaFence, Caption, Field, Icon, IconButton, LiveDot, Pressable, ProgramMark, Small, TextButton, Title } from "widgets.slint";
+
+// One of a session menu's choices.
+component SessionMenuItem inherits Pressable {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> tint: Theme.text;
+    height: Theme.row;
+    accessible-label: root.text;
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-m;
+        spacing: Theme.space-s;
+        Icon {
+            source: root.icon;
+            tint: root.tint;
+            width: Theme.icon-small;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: root.tint;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+// What else can be done with a session: copy its title, open its folder, end it. Opened by its
+// button or a right click on the row.
+component SessionMenu inherits Rectangle {
+    in property <SessionRow> entry;
+    public function open() {
+        menu.show();
+    }
+    width: Theme.chip;
+    height: Theme.chip;
+    IconButton {
+        width: Theme.chip;
+        height: Theme.chip;
+        icon-size: Theme.icon-small;
+        icon: @image-url("@lucide/ellipsis.svg");
+        tint: Theme.text-tertiary;
+        label: "More for " + root.entry.title;
+        clicked => { root.open(); }
+    }
+    menu := PopupWindow {
+        x: min(0px, root.width - self.width);
+        y: root.height + Theme.space-xs;
+        width: 220px;
+        height: items.preferred-height;
+        close-policy: close-on-click-outside;
+        FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    menu.close();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        Rectangle {
+            background: Theme.surface-raised;
+            border-radius: Theme.radius-m;
+            border-width: 1px;
+            border-color: Theme.control-border;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: Theme.shadow;
+            items := VerticalLayout {
+                padding: Theme.space-xs;
+                spacing: 2px;
+                SessionMenuItem {
+                    text: "Copy name";
+                    icon: @image-url("@lucide/copy.svg");
+                    clicked => {
+                        menu.close();
+                        Clipboard.copy(root.entry.title);
+                    }
+                }
+                SessionMenuItem {
+                    text: "Open folder";
+                    icon: @image-url("@lucide/folder-open.svg");
+                    clicked => {
+                        menu.close();
+                        Sessions.open-folder(root.entry.id);
+                    }
+                }
+                // Not under an `if`: there, Slint 1.20 reads the parent's properties in a popup
+                // as empty.
+                SessionMenuItem {
+                    visible: root.entry.can-end;
+                    height: root.entry.can-end ? Theme.row : 0px;
+                    text: "End session";
+                    icon: @image-url("@lucide/circle-stop.svg");
+                    tint: Theme.danger-text;
+                    clicked => {
+                        menu.close();
+                        Sessions.end(root.entry.id);
+                    }
+                }
+            }
+        }
+    }
+}
 
 component SessionHeading inherits Rectangle {
     in property <SessionRow> entry;
@@ -59,6 +162,7 @@ component RunningRow inherits Rectangle {
             accessible-label: root.entry.title + root.program-said + ", " + root.entry.detail
                 + (root.entry.agents == 1 ? ", 1 agent running" : root.entry.agents > 1 ? ", \{root.entry.agents} agents running" : "");
             clicked => { Sessions.open(root.entry.id); }
+            right-clicked => { running-menu.open(); }
             HorizontalLayout {
                 padding-left: Theme.space-m;
                 padding-right: Theme.space-s;
@@ -107,12 +211,16 @@ component RunningRow inherits Rectangle {
                 padding-right: Theme.space-s;
             }
         }
+        running-menu := SessionMenu {
+            entry: root.entry;
+            y: (parent.height - self.height) / 2;
+        }
     }
 }
 
-component EarlierRow inherits Pressable {
+component EarlierButton inherits Pressable {
     in property <SessionRow> entry;
-    height: Theme.row;
+    min-width: 0px;
     selected: root.entry.selected;
     accessible-label: root.entry.title + (root.entry.program == Program.agy ? ", agy" : root.entry.program == Program.opencode ? ", opencode" : "") + ", " + root.entry.age + (root.entry.worktree != "" ? ", in the worktree " + root.entry.worktree : "");
     clicked => { Sessions.open(root.entry.id); }
@@ -148,6 +256,22 @@ component EarlierRow inherits Pressable {
     }
     if title.preferred-width > title.width: Tooltip {
         text: @markdown("\{root.entry.title}");
+    }
+}
+
+// The menu sits beside the row's button rather than inside it, as in `RunningRow`.
+component EarlierRow inherits HorizontalLayout {
+    in property <SessionRow> entry;
+    height: Theme.row;
+    spacing: Theme.space-xs;
+    EarlierButton {
+        entry: root.entry;
+        horizontal-stretch: 1;
+        right-clicked => { earlier-menu.open(); }
+    }
+    earlier-menu := SessionMenu {
+        entry: root.entry;
+        y: (parent.height - self.height) / 2;
     }
 }
 

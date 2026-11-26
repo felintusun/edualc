@@ -122,6 +122,33 @@ impl<F: Frontend> App<F> {
         self.show_recall();
     }
 
+    /// Returns the folder a session works in: its worktree if it has one, else where its
+    /// process runs, else, for a saved one, the project's.
+    pub(super) fn session_folder(&self, id: &SessionId) -> Option<PathBuf> {
+        if self.status.session_id.as_ref() == Some(id)
+            && let Some(worktree) = self.current_worktree()
+        {
+            return Some(worktree.path.clone());
+        }
+        if let Some(live) = self.live.iter().find(|live| &live.id == id) {
+            return Some(
+                live.worktree
+                    .as_ref()
+                    .map_or(&live.cwd, |worktree| &worktree.path)
+                    .clone(),
+            );
+        }
+        if let Some(saved) = self.sessions.iter().find(|saved| &saved.id == id)
+            && let Some(worktree) = &saved.worktree
+        {
+            return Some(worktree.path.clone());
+        }
+        if let Some(hosted) = self.hosted.iter().find(|hosted| &hosted.session == id) {
+            return Some(hosted.cwd.clone());
+        }
+        self.location.cwd().map(Path::to_path_buf)
+    }
+
     /// Shows a saved session and continues it; one running elsewhere is only watched.
     pub(super) fn open_session(&mut self, id: SessionId) {
         if matches!(&self.location, Location::Session(_))

@@ -93,6 +93,8 @@ export component Pressable inherits Rectangle {
     in property <bool> tab-stop: true;
     out property <bool> hovered: touch.has-hover;
     callback clicked;
+    // The secondary button, for a menu of what else can be done with it.
+    callback right-clicked;
     accessible-role: button;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
@@ -105,6 +107,11 @@ export component Pressable inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
         clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
+                root.right-clicked();
+            }
+        }
     }
     if root.selected: Rectangle {
         x: 2px;
