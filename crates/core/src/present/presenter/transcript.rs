@@ -38,7 +38,8 @@ pub(super) fn card(
     if !view.markdown.is_empty() {
         row.blocks = blocks(&view.markdown, han);
     }
-    if card_depth(expanded, row.hidden) == tools::Depth::Full {
+    let result_wanted = view.result_shown == tools::ResultShown::Always || state != ToolState::Done;
+    if card_depth(expanded, row.hidden) == tools::Depth::Full && result_wanted {
         let (output, note) = clip(output);
         row.has_output = !output.is_empty();
         row.output = Styled::plain(&output);
@@ -377,5 +378,41 @@ impl<F: Frontend> Presenter<F> {
             }
         }
         row
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::external::wire::ToolName;
+
+    fn opened(name: &ToolName, input: &serde_json::Value, state: ToolState) -> Entry {
+        let view = tools::describe(name, input, Path::new("/work"), tools::Depth::Full);
+        let mut row = Entry::default();
+        card(
+            &mut row,
+            view,
+            state,
+            "Told to the model",
+            true,
+            CjkLanguage::Japanese,
+        );
+        row
+    }
+
+    #[test]
+    fn an_edit_shows_its_change_and_only_a_failures_result() {
+        let edit = json!({"file_path": "/work/a.rs", "old_string": "a", "new_string": "b"});
+        let done = opened(&ToolName::Edit, &edit, ToolState::Done);
+        assert!(!done.has_output);
+        assert!(!done.diff.is_empty());
+        assert!(opened(&ToolName::Edit, &edit, ToolState::Failed).has_output);
+
+        let write = json!({"file_path": "/work/a.rs", "content": "b"});
+        assert!(!opened(&ToolName::Write, &write, ToolState::Done).has_output);
+        let command = json!({"command": "ls"});
+        assert!(opened(&ToolName::Bash, &command, ToolState::Done).has_output);
     }
 }

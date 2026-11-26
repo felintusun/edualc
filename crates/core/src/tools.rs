@@ -42,6 +42,17 @@ pub struct ToolView {
     pub diff: Vec<(DiffKind, String)>,
     /// Markdown shown when expanded (ExitPlanMode's plan).
     pub markdown: String,
+    pub result_shown: ResultShown,
+}
+
+/// When an opened card shows what the call returned.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ResultShown {
+    #[default]
+    Always,
+    /// The card shows the change itself, and a success's result is only what Claude Code tells
+    /// the model about it.
+    OnFailure,
 }
 
 /// How much of a call to describe: its line alone (title and summary), or also what an

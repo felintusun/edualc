@@ -13,8 +13,8 @@ use crate::external::tool_input::{
 use crate::external::wire::{PlanInput, Questions, ToolName};
 
 use super::{
-    ToolView, Writing, command_view, compact, diff, first_line, pretty, read, short_path,
-    with_place,
+    ResultShown, ToolView, Writing, command_view, compact, diff, first_line, pretty, read,
+    short_path, with_place,
 };
 
 /// A call being described: the tool, what it was given, the session's folder, and whether its
@@ -67,6 +67,7 @@ pub(super) fn read_file(call: &Describing, view: &mut ToolView) {
 pub(super) fn write(call: &Describing, view: &mut ToolView) {
     if let Some(write) = call.input::<WriteInput>() {
         view.summary = call.path(&write.file_path);
+        view.result_shown = ResultShown::OnFailure;
         if call.full {
             view.detail = write.content;
         }
@@ -76,6 +77,7 @@ pub(super) fn write(call: &Describing, view: &mut ToolView) {
 pub(super) fn edit(call: &Describing, view: &mut ToolView) {
     if let Some(edit) = call.input::<EditInput>() {
         view.summary = call.path(&edit.file_path);
+        view.result_shown = ResultShown::OnFailure;
         if edit.replace_all == Some(true) {
             view.summary += "  (all occurrences)";
         }
@@ -88,6 +90,7 @@ pub(super) fn edit(call: &Describing, view: &mut ToolView) {
 pub(super) fn multi_edit(call: &Describing, view: &mut ToolView) {
     if let Some(edits) = call.input::<MultiEditInput>() {
         view.summary = call.path(&edits.file_path);
+        view.result_shown = ResultShown::OnFailure;
         for edit in edits.edits.iter().filter(|_| call.full) {
             view.diff.extend(diff(&edit.old_string, &edit.new_string));
         }
@@ -98,6 +101,7 @@ pub(super) fn multi_edit(call: &Describing, view: &mut ToolView) {
 pub(super) fn notebook_edit(call: &Describing, view: &mut ToolView) {
     if let Some(edit) = call.input::<NotebookEditInput>() {
         view.summary = call.path(&edit.notebook_path);
+        view.result_shown = ResultShown::OnFailure;
         if call.full {
             view.detail = edit.new_source;
         }
