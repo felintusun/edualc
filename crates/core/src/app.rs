@@ -3689,6 +3689,38 @@ mod tests {
             test.app.watch.as_ref().map(|watch| &watch.session.id),
             Some(&wait_id)
         );
+
+        // The call it waits on in its own window has no result yet.
+        let waiting_call: Vec<TranscriptLine> = vec![
+            serde_json::from_value(serde_json::json!({ "type": "assistant", "message": {
+                "id": "m1",
+                "content": [{ "type": "tool_use", "id": "t1", "name": "Bash", "input": {} }],
+            } }))
+            .expect("a transcript line"),
+        ];
+        let loaded = |test: &mut TestApp, id: &SessionId| {
+            test.send(Event::SessionLoaded {
+                id: id.clone(),
+                path: PathBuf::from("/nowhere/s.jsonl"),
+                result: Ok((Chat::from_transcript(&waiting_call), 0)),
+            });
+            test.app.chat.entries.iter().find_map(|entry| {
+                if let crate::chat::Body::Tool { tool, .. } = &entry.body {
+                    Some(tool.state)
+                } else {
+                    None
+                }
+            })
+        };
+        assert_eq!(
+            loaded(&mut test, &wait_id),
+            Some(crate::chat::ToolState::Running)
+        );
+        test.app.watch = None;
+        assert_eq!(
+            loaded(&mut test, &wait_id),
+            Some(crate::chat::ToolState::Cancelled)
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]

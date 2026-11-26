@@ -319,6 +319,9 @@ impl<F: Frontend> App<F> {
         match result {
             Ok((chat, offset)) => {
                 self.chat = chat;
+                if watching.is_none() {
+                    self.chat.end_turn();
+                }
                 self.view.open_at_end();
                 if let Some(watch) = watching {
                     watch.watched = watched;

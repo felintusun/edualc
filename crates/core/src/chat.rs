@@ -178,7 +178,8 @@ pub struct Chat {
 }
 
 /// Where messages come from: the process as it runs, or a saved transcript, where the user's
-/// own prompts are among them and a call without a result was cut off.
+/// own prompts are among them. A transcript's call without a result runs until a later prompt
+/// or an interruption shows it was cut off; a session that runs nowhere ends its last turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
     Live,
@@ -850,12 +851,7 @@ impl Chat {
     }
 
     /// Takes a complete assistant message, of one content block as the CLI sends them.
-    pub fn assistant_message(
-        &mut self,
-        message: &ApiMessage,
-        parent: Option<&ToolUseId>,
-        origin: Origin,
-    ) {
+    pub fn assistant_message(&mut self, message: &ApiMessage, parent: Option<&ToolUseId>) {
         let nested = parent.is_some();
         let streamed = self.streamed.contains(&message.id);
         for block in &message.content {
@@ -871,31 +867,24 @@ impl Chat {
                     self.push(body, nested);
                 }
                 ContentBlock::ToolUse { id, name, input }
-                | ContentBlock::ServerToolUse { id, name, input } => {
-                    match self.tool_mut(id) {
-                        Some((index, tool)) => {
-                            if let Call::Named { input: shown, .. } = &mut tool.call {
-                                shown.clone_from(input);
-                            }
-                            if tool.state == ToolState::Streaming {
-                                tool.state = ToolState::Running;
-                            }
-                            self.changes.push(Change::Updated(index));
+                | ContentBlock::ServerToolUse { id, name, input } => match self.tool_mut(id) {
+                    Some((index, tool)) => {
+                        if let Call::Named { input: shown, .. } = &mut tool.call {
+                            shown.clone_from(input);
                         }
-                        None => {
-                            // In a transcript, a call without a result was cut off.
-                            let state = match origin {
-                                Origin::Transcript => ToolState::Cancelled,
-                                Origin::Live => ToolState::Running,
-                            };
-                            let call = Call::Named {
-                                name: name.clone(),
-                                input: input.clone(),
-                            };
-                            self.push_tool(id, call, state, nested);
+                        if tool.state == ToolState::Streaming {
+                            tool.state = ToolState::Running;
                         }
+                        self.changes.push(Change::Updated(index));
                     }
-                }
+                    None => {
+                        let call = Call::Named {
+                            name: name.clone(),
+                            input: input.clone(),
+                        };
+                        self.push_tool(id, call, ToolState::Running, nested);
+                    }
+                },
                 ContentBlock::Text { .. }
                 | ContentBlock::Thinking { .. }
                 | ContentBlock::ToolResult { .. }
@@ -988,7 +977,13 @@ impl Chat {
     }
 
     fn user_text(&mut self, text: &str, origin: Origin) {
-        match UserText::of(text) {
+        let shown = UserText::of(text);
+        if origin == Origin::Transcript
+            && matches!(shown, UserText::Interrupted | UserText::Prompt(_))
+        {
+            self.end_turn();
+        }
+        match shown {
             UserText::Interrupted => self.info("Interrupted"),
             UserText::Stdout(output) if !output.is_empty() => self.info(strip_ansi(output)),
             UserText::Stderr(output) if !output.is_empty() => self.error(strip_ansi(output)),
@@ -1043,7 +1038,7 @@ impl Chat {
                 TranscriptLine::Assistant {
                     message,
                     is_sidechain: false,
-                } => self.assistant_message(message, None, Origin::Transcript),
+                } => self.assistant_message(message, None),
                 TranscriptLine::System(System::CompactBoundary) => self.compacted(),
                 TranscriptLine::User { .. }
                 | TranscriptLine::Assistant { .. }
@@ -1224,7 +1219,7 @@ mod tests {
             "content": [{ "type": "text", "text": "Hello" }],
         }))
         .expect("a message");
-        chat.assistant_message(&message, None, Origin::Live);
+        chat.assistant_message(&message, None);
         stream(
             &mut chat,
             json!({ "type": "content_block_stop", "index": 0 }),
@@ -1631,6 +1626,42 @@ mod tests {
                 (ToolState::Denied, "Name it pow"),
             ]
         );
+    }
+
+    #[test]
+    fn a_saved_call_without_a_result_waits_until_the_turn_is_over() {
+        let call = |id: &str| {
+            json!({ "type": "assistant", "message": { "id": format!("m{id}"), "content": [
+                { "type": "tool_use", "id": id, "name": "Bash", "input": { "command": "ls" } },
+            ] } })
+        };
+        let prompt = json!({ "type": "user", "message": { "role": "user", "content": "Go on" } });
+        let lines: Vec<TranscriptLine> = [call("t1"), prompt, call("t2")]
+            .into_iter()
+            .map(|line| serde_json::from_value(line).expect("a transcript line"))
+            .collect();
+        let states = |chat: &Chat| -> Vec<ToolState> {
+            chat.entries
+                .iter()
+                .filter_map(|entry| match &entry.body {
+                    Body::Tool { tool, .. } => Some(tool.state),
+                    Body::User(_)
+                    | Body::Assistant(_)
+                    | Body::Thinking { .. }
+                    | Body::Shell { .. }
+                    | Body::Image(_)
+                    | Body::Peer { .. }
+                    | Body::Info(_)
+                    | Body::Compacted { .. }
+                    | Body::Error(_)
+                    | Body::TurnEnd(_) => None,
+                })
+                .collect()
+        };
+        let mut chat = Chat::from_transcript(&lines);
+        assert_eq!(states(&chat), [ToolState::Cancelled, ToolState::Running]);
+        chat.end_turn();
+        assert_eq!(states(&chat), [ToolState::Cancelled, ToolState::Cancelled]);
     }
 
     #[test]

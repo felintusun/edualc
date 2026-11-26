@@ -225,7 +225,7 @@ mod tests {
                 }],
             }))
             .expect("a message");
-            chat.assistant_message(&message, None, Origin::Live);
+            chat.assistant_message(&message, None);
             let (text, is_error) = match result {
                 Ok(text) => (text, false),
                 Err(text) => (text, true),

@@ -113,11 +113,8 @@ impl<F: Frontend> App<F> {
                         failed: self.last_prompt.take(),
                     };
                     if !message.content.is_empty() {
-                        self.chat.assistant_message(
-                            &message,
-                            parent_tool_use_id.as_ref(),
-                            Origin::Live,
-                        );
+                        self.chat
+                            .assistant_message(&message, parent_tool_use_id.as_ref());
                     }
                 }
             }
@@ -131,7 +128,7 @@ impl<F: Frontend> App<F> {
                     self.turn_refusal = Some(Refusal::UsageLimit);
                 }
                 self.chat
-                    .assistant_message(&message, parent_tool_use_id.as_ref(), Origin::Live);
+                    .assistant_message(&message, parent_tool_use_id.as_ref());
                 if parent_tool_use_id.is_none() {
                     let context = message.usage.context();
                     if context > 0 {
