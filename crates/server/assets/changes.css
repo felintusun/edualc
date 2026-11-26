@@ -18,6 +18,7 @@
 }
 .changes-names { flex: 1 1 8em; min-width: 0; display: flex; align-items: baseline; gap: var(--space-s); }
 .changes-title { margin: 0; font-size: var(--title); font-weight: 600; color: var(--text); }
+/* Also a revised plan card's Plan and Changes. */
 .changes-scopes { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-m); background: var(--subtle); }
 .changes-scope {
     height: var(--chip); padding: 0 var(--space-m); border: none; border-radius: var(--radius-s);
@@ -26,6 +27,7 @@
 }
 .changes-scope:hover { background: var(--hover); }
 .changes-scope[aria-pressed="true"] { background: var(--selected); color: var(--text); }
+.tool-body > .changes-scopes { width: fit-content; }
 .changes-note { margin: 0; padding: var(--space-s) var(--space-l); color: var(--text-secondary); font-size: var(--small); }
 
 /* The files beside the diff of the one chosen; narrow, above it. */

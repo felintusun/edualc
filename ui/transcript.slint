@@ -290,6 +290,27 @@ component RunLine inherits Pressable {
     }
 }
 
+// One of a revised plan card's two views: the plan, or what changed since the last plan.
+component CardTab inherits Pressable {
+    in property <string> text;
+    height: Theme.chip;
+    border-radius: Theme.radius-m;
+    accessible-role: tab;
+    accessible-label: root.text;
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        Text {
+            text: root.text;
+            font-size: 1rem * Theme.small;
+            color: root.selected ? Theme.text : Theme.text-secondary;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
 component ToolCard inherits Rectangle {
     in property <Entry> entry;
     in property <int> index;
@@ -300,6 +321,9 @@ component ToolCard inherits Rectangle {
         : root.entry.tool-state == ToolState.denied ? "Denied"
         : root.entry.tool-state == ToolState.cancelled ? "Cancelled"
         : "";
+    // A plan that revises an earlier one, with what changed in its diff.
+    property <bool> revised: root.entry.blocks.length > 0 && root.entry.diff.length > 0;
+    property <bool> showing-changes;
     border-radius: Theme.radius-m;
     border-width: 1px;
     border-color: root.entry.tool-state == ToolState.awaiting ? Theme.warning : Theme.divider;
@@ -356,7 +380,21 @@ component ToolCard inherits Rectangle {
             padding: Theme.space-s;
             padding-top: 0;
             spacing: Theme.space-s;
-            if root.entry.diff.length > 0: DiffView {
+            if root.revised: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-xs;
+                CardTab {
+                    text: "Plan";
+                    selected: !root.showing-changes;
+                    clicked => { root.showing-changes = false; }
+                }
+                CardTab {
+                    text: "Changes";
+                    selected: root.showing-changes;
+                    clicked => { root.showing-changes = true; }
+                }
+            }
+            if root.entry.diff.length > 0 && (!root.revised || root.showing-changes): DiffView {
                 lines: root.entry.diff;
             }
             if root.entry.has-detail: CodeBox {
@@ -364,7 +402,7 @@ component ToolCard inherits Rectangle {
                 key: "e\{root.index}:detail";
                 ink: Theme.text-secondary;
             }
-            if root.entry.blocks.length > 0: Rectangle {
+            if root.entry.blocks.length > 0 && !(root.revised && root.showing-changes): Rectangle {
                 preferred-width: 0px;
                 border-radius: Theme.radius-m;
                 background: Theme.surface;

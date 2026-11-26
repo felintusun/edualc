@@ -224,7 +224,7 @@ pub(crate) fn read<Input: DeserializeOwned>(name: &ToolName, input: &Value) -> O
 }
 
 /// Returns a unified line diff with three lines of context around each change.
-fn diff(old: &str, new: &str) -> Vec<(DiffKind, String)> {
+pub fn diff(old: &str, new: &str) -> Vec<(DiffKind, String)> {
     let text_diff = similar::TextDiff::from_lines(old, new);
     let mut lines = Vec::new();
     for (i, group) in text_diff.grouped_ops(3).iter().enumerate() {

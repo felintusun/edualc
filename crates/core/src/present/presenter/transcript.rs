@@ -3,9 +3,13 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
+use serde::Deserialize;
+
+use crate::call::Call;
 use crate::chat::{self, Body, Change, Chat};
 use crate::cjk::CjkLanguage;
 use crate::external::tool_input::BashInput;
+use crate::external::wire::{PlanInput, ToolName};
 use crate::grouping::{self, Grouping, RunState};
 use crate::markdown::{self, Block};
 use crate::present::model::{
@@ -167,6 +171,17 @@ pub(super) fn failed_image(why: String) -> ShownImage {
 }
 
 /// Returns how much of a card to describe; what only an open card shows is made only for one.
+/// Returns the plan a call presents, if it is Claude Code's ExitPlanMode.
+fn plan_of(call: &Call) -> Option<String> {
+    match call {
+        Call::Named {
+            name: ToolName::ExitPlanMode,
+            input,
+        } => PlanInput::deserialize(input).ok().map(|input| input.plan),
+        Call::Named { .. } | Call::Acp(_) => None,
+    }
+}
+
 pub(super) fn card_depth(expanded: bool, hidden: bool) -> tools::Depth {
     if expanded && !hidden {
         tools::Depth::Full
@@ -247,7 +262,7 @@ impl<F: Frontend> Presenter<F> {
                 .entries
                 .iter()
                 .enumerate()
-                .map(|(index, entry)| self.row(index, entry, cwd))
+                .map(|(index, entry)| self.row(chat, index, entry, cwd))
                 .collect();
             self.frontend
                 .entries(EntriesChange::Reset(self.entries.clone()));
@@ -256,7 +271,7 @@ impl<F: Frontend> Presenter<F> {
         // New entries, in order; then the changed ones and those their run changed for.
         while let Some(entry) = chat.entries.get(self.entries.len()) {
             let at = self.entries.len();
-            let row = self.row(at, entry, cwd);
+            let row = self.row(chat, at, entry, cwd);
             self.entries.push(row.clone());
             self.frontend.entries(EntriesChange::Push(row));
             rebuilt.remove(&at);
@@ -266,7 +281,7 @@ impl<F: Frontend> Presenter<F> {
             let Some(entry) = chat.entries.get(index) else {
                 continue;
             };
-            let row = self.row(index, entry, cwd);
+            let row = self.row(chat, index, entry, cwd);
             if let Some(shown) = self.entries.get_mut(index)
                 && *shown != row
             {
@@ -276,7 +291,7 @@ impl<F: Frontend> Presenter<F> {
         }
     }
 
-    fn row(&self, index: usize, entry: &chat::Entry, cwd: &Path) -> Entry {
+    fn row(&self, chat: &Chat, index: usize, entry: &chat::Entry, cwd: &Path) -> Entry {
         let han = self.han;
         let mut row = Entry {
             index: i32::try_from(index).unwrap_or(i32::MAX),
@@ -358,7 +373,26 @@ impl<F: Frontend> Presenter<F> {
             }
             Body::Tool { tool, expanded } => {
                 let depth = card_depth(*expanded, row.hidden);
-                let view = tool.call.describe(cwd, depth);
+                let mut view = tool.call.describe(cwd, depth);
+                if depth == tools::Depth::Full
+                    && let Some(plan) = plan_of(&tool.call)
+                    && let Some(earlier) = chat
+                        .entries
+                        .get(..index)
+                        .unwrap_or_default()
+                        .iter()
+                        .rev()
+                        .find_map(|entry| {
+                            if let Body::Tool { tool, .. } = &entry.body {
+                                plan_of(&tool.call)
+                            } else {
+                                None
+                            }
+                        })
+                    && earlier != plan
+                {
+                    view.diff = tools::diff(&earlier, &plan);
+                }
                 let state = tool_state(tool.state);
                 card(&mut row, view, state, &tool.output, *expanded, han);
                 if depth == tools::Depth::Full {

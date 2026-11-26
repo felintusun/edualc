@@ -773,6 +773,55 @@ mod tests {
     use crate::tools;
 
     #[test]
+    fn a_revised_plan_shows_what_changed_since_the_last() {
+        let mut chat = Chat::default();
+        let plans = [
+            "# Plan\n\n1. Add power\n",
+            "# Plan\n\n1. Add pow\n",
+            "# Plan\n\n1. Add pow\n",
+        ];
+        for (index, plan) in plans.iter().enumerate() {
+            let message: wire::ApiMessage = serde_json::from_value(serde_json::json!({
+                "id": format!("m{index}"),
+                "content": [
+                    { "type": "text", "text": "Revised." },
+                    {
+                        "type": "tool_use",
+                        "id": format!("t{index}"),
+                        "name": "ExitPlanMode",
+                        "input": { "plan": plan },
+                    },
+                ],
+            }))
+            .expect("a message");
+            chat.assistant_message(&message, None);
+        }
+        let mut presenter = Presenter::new(NavSpy::default(), false);
+        let changes = chat.take_changes();
+        presenter.render_transcript(&chat, changes, Path::new("/work"), &HashSet::new(), true);
+        let diffs: Vec<Vec<String>> = presenter
+            .entries
+            .iter()
+            .filter(|row| row.tool_title == "Plan")
+            .map(|row| row.diff.iter().map(|line| line.text.clone()).collect())
+            .collect();
+        assert!(diffs.first().is_some_and(Vec::is_empty), "the first plan");
+        assert_eq!(
+            diffs.get(1),
+            Some(&vec![
+                "# Plan".to_owned(),
+                String::new(),
+                "1. Add power".to_owned(),
+                "1. Add pow".to_owned()
+            ])
+        );
+        assert!(
+            diffs.get(2).is_some_and(Vec::is_empty),
+            "presented again unchanged"
+        );
+    }
+
+    #[test]
     fn the_asked_calls_row_leaves_out_folded_calls() {
         let mut chat = Chat::default();
         for (index, id) in ["t0", "t1", "t2", "t3"].iter().enumerate() {

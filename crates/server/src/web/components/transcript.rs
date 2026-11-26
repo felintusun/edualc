@@ -626,6 +626,10 @@ fn ToolCard(entry: Entry) -> Element {
     } else {
         Lucide::ChevronRight
     };
+    // A plan that revises an earlier one, with what changed in its diff.
+    let revised = !entry.blocks.is_empty() && !entry.diff.is_empty();
+    let mut showing_changes = use_signal(|| false);
+    let changes_shown = showing_changes();
     rsx! {
         div { class: card,
             button {
@@ -644,13 +648,31 @@ fn ToolCard(entry: Entry) -> Element {
             }
             if entry.expanded {
                 div { class: "tool-body",
-                    if !entry.diff.is_empty() {
+                    if revised {
+                        div { class: "changes-scopes", role: "group", "aria-label": "Which to show",
+                            button {
+                                class: "changes-scope",
+                                r#type: "button",
+                                "aria-pressed": "{!changes_shown}",
+                                onclick: move |_| showing_changes.set(false),
+                                "Plan"
+                            }
+                            button {
+                                class: "changes-scope",
+                                r#type: "button",
+                                "aria-pressed": "{changes_shown}",
+                                onclick: move |_| showing_changes.set(true),
+                                "Changes"
+                            }
+                        }
+                    }
+                    if !entry.diff.is_empty() && (!revised || changes_shown) {
                         DiffView { lines: entry.diff }
                     }
                     if entry.has_detail {
                         CodeBox { body: entry.detail, ink: "secondary" }
                     }
-                    if !entry.blocks.is_empty() {
+                    if !entry.blocks.is_empty() && !(revised && changes_shown) {
                         div { class: "tool-md",
                             Markdown { blocks: entry.blocks, flat: true }
                         }
