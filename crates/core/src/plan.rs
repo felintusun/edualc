@@ -42,7 +42,8 @@ pub fn excerpt(plan: &str, part: &PlanPart) -> String {
     crate::tools::truncate_chars(words, MAX_CHARS)
 }
 
-/// Writes what to tell Claude to revise; empty if nothing was said.
+/// Writes the comments, each under what it is about, for Claude to revise the plan by; empty
+/// if nothing was said.
 pub fn feedback(plan: &str, parts: &[PlanPart], overall: &str) -> String {
     let mut said: Vec<String> = parts
         .iter()
@@ -59,14 +60,7 @@ pub fn feedback(plan: &str, parts: &[PlanPart], overall: &str) -> String {
     if !overall.is_empty() {
         said.push(format!("On the plan as a whole: {overall}"));
     }
-    if said.is_empty() {
-        return String::new();
-    }
-    format!(
-        "The user reviewed the plan and left comments. Revise the plan to address each of \
-         them, then present it again.\n\n{}",
-        said.join("\n\n")
-    )
+    said.join("\n\n")
 }
 
 /// Returns `plan` with each comment as a note right under the part it is about.
@@ -143,9 +137,10 @@ mod tests {
     #[test]
     fn feedback_quotes_what_each_comment_is_about() {
         let text = feedback(PLAN, &commented(PLAN, &[(2, "Do it in a transaction")]), "");
-        assert!(text.ends_with(
+        assert_eq!(
+            text,
             "On this part of the plan:\n> 2. Migrate the data\nComment: Do it in a transaction"
-        ));
+        );
         assert_eq!(feedback(PLAN, &commented(PLAN, &[]), "  "), "");
     }
 

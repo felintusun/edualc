@@ -57,6 +57,17 @@ pub struct ProgramModes {
 /// shows such a call as denied, and the ACP adapter writes it for an agent's denied call.
 pub const DENIED: &str = "The user doesn't want to proceed with this tool use.";
 
+/// What Claude Code 2.1.331 tells Claude for a call denied with nothing said.
+pub const DENIED_STOP: &str = "The user doesn't want to proceed with this tool use. The tool use \
+     was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP \
+     what you are doing and wait for the user to tell you how to proceed.";
+
+/// How Claude Code 2.1.331 begins what it tells Claude for a call denied with words; the words
+/// follow.
+pub const DENIED_SAYING: &str = "The user doesn't want to proceed with this tool use. The tool \
+     use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To \
+     tell you how to proceed, the user said:\n";
+
 /// A tool Claude calls, as the CLI names it; an MCP tool (`mcp__<server>__<tool>`) or one this
 /// window doesn't know keeps its name.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, strum::EnumString)]

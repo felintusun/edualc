@@ -8,7 +8,8 @@ use crate::call::{self, AcpCall, AcpOption, AcpOptionKind};
 use crate::chat::ToolState;
 use crate::edualc_tool::EdualcTool;
 use crate::external::wire::{
-    self, Destination, PermissionResult, PermissionUpdate, ToolInput, ToolName,
+    self, DENIED_SAYING, DENIED_STOP, Destination, PermissionResult, PermissionUpdate, ToolInput,
+    ToolName,
 };
 use crate::ids::{RequestId, ToolUseId};
 use crate::plan;
@@ -120,34 +121,34 @@ impl<F: Frontend> App<F> {
         self.answer(&ask, response, ToolState::Running);
     }
 
-    /// Denies the waiting request. A Claude Code tool call denied with nothing said stops the
-    /// turn, as in the terminal; with what to do instead, Claude carries on with that.
+    /// Denies the waiting request in Claude Code's words. A Claude Code tool call or plan
+    /// denied with nothing said stops the turn, as in the terminal; with what to do instead,
+    /// Claude carries on with that.
     pub(super) fn deny(&mut self, request: &RequestId, feedback: &str) {
         let Some(ask) = self.take_ask(request) else {
             return;
         };
         let feedback = feedback.trim();
+        let said = match &ask.kind {
+            AskKind::Plan { input, parts, .. } => plan::feedback(&input.plan, parts, feedback),
+            AskKind::Tool { .. } | AskKind::Questions { .. } | AskKind::Acp { .. } => {
+                feedback.to_owned()
+            }
+        };
         let (message, interrupt) = match &ask.kind {
             AskKind::Questions { .. } => ("The user chose not to answer.".to_owned(), false),
-            AskKind::Plan { input, parts, .. } => {
-                let revise = plan::feedback(&input.plan, parts, feedback);
-                if revise.is_empty() {
-                    ("The user wants to keep planning.".to_owned(), false)
-                } else {
-                    (revise, false)
-                }
-            }
             // Another session's message, turned down: nothing of the session's own is stopped.
             AskKind::Tool { tool, .. }
                 if *tool == ToolName::Edualc(EdualcTool::IncomingMessage) =>
             {
                 ("The user turned the message down.".to_owned(), false)
             }
-            AskKind::Tool { .. } if feedback.is_empty() => (
-                "The user denied this tool use. Stop and wait for their instructions.".to_owned(),
-                true,
-            ),
-            AskKind::Tool { .. } => (feedback.to_owned(), false),
+            AskKind::Tool { .. } | AskKind::Plan { .. } if said.is_empty() => {
+                (DENIED_STOP.to_owned(), true)
+            }
+            AskKind::Tool { .. } | AskKind::Plan { .. } => {
+                (format!("{DENIED_SAYING}{said}"), false)
+            }
             // The agent's own rejection, and the agent goes on from it as it would on its own.
             AskKind::Acp { options, .. } => {
                 let kinds = [AcpOptionKind::RejectOnce, AcpOptionKind::RejectAlways];

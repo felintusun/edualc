@@ -2728,6 +2728,64 @@ mod tests {
     }
 
     #[test]
+    fn a_denial_tells_claude_what_claude_code_tells_it() {
+        let (mut driven, generation) = started();
+        driven.take(Event::Action(Action::Send("Plan it".to_owned())));
+        driven.sent();
+        let mut deny = |tool: &str, input: &str, feedback: &str| {
+            driven.take(Event::Agent {
+                generation,
+                output: crate::claude::output_of_line(format!(
+                    r#"{{"type":"control_request","request_id":"r","request":{{"subtype":"can_use_tool","tool_name":"{tool}","input":{input}}}}}"#
+                )),
+            });
+            driven.take(Event::Action(Action::Deny {
+                request: RequestId::from("r".to_owned()),
+                feedback: feedback.to_owned(),
+            }));
+            let sent: String = driven
+                .sent()
+                .into_iter()
+                .filter_map(|message| {
+                    if let ToDaemon::Command { text, .. } = message {
+                        Some(text)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let command: agent::Command = serde_json::from_str(&sent).expect("a command");
+            let agent::Command::ControlResponse {
+                response:
+                    wire::Reply::Success {
+                        response: wire::PermissionResult::Deny { message, interrupt },
+                        ..
+                    },
+            } = command
+            else {
+                panic!("a denial, not {command:?}");
+            };
+            (message, interrupt)
+        };
+        let saying = |words: &str| (format!("{}{words}", wire::DENIED_SAYING), false);
+        let ls = r#"{"command":"ls"}"#;
+        assert_eq!(
+            deny("Bash", ls, "use rg"),
+            saying("use rg"),
+            "Claude carries on with what you said"
+        );
+        assert_eq!(
+            deny("ExitPlanMode", r##"{"plan":"# Plan\n"}"##, "Smaller"),
+            saying("On the plan as a whole: Smaller")
+        );
+        assert_eq!(
+            deny("Bash", ls, ""),
+            (wire::DENIED_STOP.to_owned(), true),
+            "nothing said stops the turn"
+        );
+    }
+
+    #[test]
     fn a_held_message_is_told() {
         let (mut driven, generation) = started();
         let said = |driven: &Driven| -> Vec<String> {

@@ -442,13 +442,12 @@ fn allowed(answer: &PermissionResult) -> bool {
     matches!(answer, PermissionResult::Allow { .. })
 }
 
-/// Makes a denial's result, with what you said to do instead.
+/// Makes a denial's result as Claude Code does: the denial's message as it was sent.
 fn declined(answer: &PermissionResult) -> UserContent {
-    let said = match answer {
-        PermissionResult::Deny { message, .. } => message.as_str(),
-        PermissionResult::Allow { .. } => "",
-    };
-    text(format!("{} {said}", crate::external::wire::DENIED))
+    match answer {
+        PermissionResult::Deny { message, .. } => text(message.clone()),
+        PermissionResult::Allow { .. } => text(crate::external::wire::DENIED_STOP),
+    }
 }
 
 /// Makes a tool's result of text alone.

@@ -6,11 +6,11 @@ use serde_json::{Map, Value};
 
 use crate::call::{AcpCall, AcpStatus, Call};
 use crate::decode::Picture;
-use crate::external::wire::DENIED;
 use crate::external::wire::{
     ApiMessage, ContentBlock, Delta, MessageOrigin, ReceivedImage, StreamEvent, System, ToolName,
     TranscriptLine, UserContent, UserMessage,
 };
+use crate::external::wire::{DENIED, DENIED_SAYING, DENIED_STOP};
 use crate::ids::{MessageId, ToolUseId};
 use crate::tools;
 
@@ -963,10 +963,16 @@ impl Chat {
         else {
             return;
         };
-        tool.output = tools::result_text(content);
+        let output = tools::result_text(content);
         // A saved session has no answer of the window's to tell a denied call by, only the
         // text Claude Code gave Claude for it.
-        let rejected = tool.output.starts_with(DENIED);
+        let rejected = output.starts_with(DENIED);
+        // Of a denial, the card shows only what the user said with it.
+        tool.output = match output.strip_prefix(DENIED_SAYING) {
+            Some(said) => said.to_owned(),
+            None if output == DENIED_STOP => String::new(),
+            None => output,
+        };
         tool.state = match (failed, tool.state) {
             (true, ToolState::Denied) => ToolState::Denied,
             (true, _) if rejected => ToolState::Denied,
@@ -1585,16 +1591,23 @@ mod tests {
                 "t2",
                 "Exit code 1\nrm: cannot remove 'x': No such file or directory",
             ),
+            call("t3"),
+            result(
+                "t3",
+                "The user doesn't want to proceed with this tool use. The tool use was rejected \
+                 (eg. if it was a file edit, the new_string was NOT written to the file). To tell \
+                 you how to proceed, the user said:\nName it pow",
+            ),
         ]
         .into_iter()
         .map(|line| serde_json::from_value(line).expect("a transcript line"))
         .collect();
         let chat = Chat::from_transcript(&lines);
-        let states: Vec<ToolState> = chat
+        let states: Vec<(ToolState, &str)> = chat
             .entries
             .iter()
             .filter_map(|entry| match &entry.body {
-                Body::Tool { tool, .. } => Some(tool.state),
+                Body::Tool { tool, .. } => Some((tool.state, tool.output.as_str())),
                 Body::User(_)
                 | Body::Assistant(_)
                 | Body::Thinking { .. }
@@ -1607,7 +1620,17 @@ mod tests {
                 | Body::TurnEnd(_) => None,
             })
             .collect();
-        assert_eq!(states, [ToolState::Denied, ToolState::Failed]);
+        assert_eq!(
+            states,
+            [
+                (ToolState::Denied, ""),
+                (
+                    ToolState::Failed,
+                    "Exit code 1\nrm: cannot remove 'x': No such file or directory"
+                ),
+                (ToolState::Denied, "Name it pow"),
+            ]
+        );
     }
 
     #[test]

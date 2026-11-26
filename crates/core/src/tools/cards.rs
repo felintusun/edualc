@@ -198,7 +198,6 @@ pub(super) fn question(call: &Describing, view: &mut ToolView) {
 pub(super) fn plan(call: &Describing, view: &mut ToolView) {
     view.summary_reads_as = Writing::Prose;
     view.title = "Plan".into();
-    view.summary = "Ready for review".into();
     if call.full
         && let Some(plan) = call.input::<PlanInput>()
     {
