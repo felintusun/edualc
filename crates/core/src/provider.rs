@@ -110,7 +110,7 @@ impl Backend {
                 side_questions: false,
                 inline_shell: false,
                 plan_limits: true,
-                folder_trust: false,
+                folder_trust: true,
                 api_key_sign_in: false,
                 terminal_sign_in: false,
                 plan_comments: false,
@@ -123,7 +123,7 @@ impl Backend {
                 side_questions: false,
                 inline_shell: false,
                 plan_limits: false,
-                folder_trust: false,
+                folder_trust: true,
                 api_key_sign_in: false,
                 terminal_sign_in: false,
                 plan_comments: false,
@@ -210,6 +210,17 @@ pub enum FolderConfiguration {
     Skipped,
 }
 
+/// Who started a session: the user in a window, or another session through `start_session`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Origin {
+    #[default]
+    User,
+    /// Started by the running session named `parent`. A spawned session cannot start further
+    /// sessions, and starts with `parent` allowed to message it.
+    Session { parent: String },
+}
+
 /// What a session's process is started with; the daemon starts it.
 #[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -222,6 +233,8 @@ pub struct Launch {
     pub folder_configuration: FolderConfiguration,
     /// How Claude Code signs in; the others sign in themselves.
     pub sign_in: SignInWith,
+    #[serde(default)]
+    pub origin: Origin,
 }
 
 /// A saved session for a process to go on with.
@@ -291,10 +304,11 @@ mod tests {
         assert!(!agy.side_questions);
         assert!(!agy.inline_shell);
         assert!(agy.plan_limits);
-        assert!(!agy.folder_trust);
+        assert!(agy.folder_trust);
 
         let opencode = Backend::Opencode.capabilities(SignInWith::Account);
         assert!(opencode.fork);
+        assert!(opencode.folder_trust);
         assert!(!opencode.plan_limits);
         assert!(!opencode.side_questions);
     }

@@ -28,6 +28,7 @@ pub mod process;
 pub mod provider;
 pub mod repeat;
 pub mod replace;
+pub mod sanitize;
 pub mod sessions;
 pub mod settings;
 pub mod sidebar;

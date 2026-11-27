@@ -148,6 +148,11 @@ pub(super) enum Ask {
         key: Generation,
         launch: Launch,
     },
+    Spawn {
+        request: ActId,
+        launch: Launch,
+        prompt: Option<String>,
+    },
     Line {
         key: Generation,
         line: String,
@@ -320,6 +325,15 @@ impl Connection {
                 self.keys.insert(key, String::new());
                 vec![Effect::Hub(Ask::Start { key, launch })]
             }
+            ToDaemon::Spawn {
+                request,
+                launch,
+                prompt,
+            } => vec![Effect::Hub(Ask::Spawn {
+                request,
+                launch,
+                prompt,
+            })],
             ToDaemon::Attach { key, hosted } => {
                 self.keys.insert(key, String::new());
                 vec![Effect::Hub(Ask::Attach { key, hosted })]

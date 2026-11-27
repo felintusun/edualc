@@ -46,6 +46,15 @@ pub async fn run(line: Line) {
                     failure: StartFailure::NotHosted,
                 },
             ),
+            ToDaemon::Spawn { request, .. } => tell(
+                &outbox,
+                FromDaemon::Spawned {
+                    request,
+                    result: Err(StartFailure::Acp(
+                        "the demo starts no detached sessions".to_owned(),
+                    )),
+                },
+            ),
             ToDaemon::Act { request, act } => acted(&outbox, request, act),
             ToDaemon::Read { request, read } => read_for(&outbox, request, read),
             // Nothing is kept, and nothing changes on its own; the demo ends with edualcd. It

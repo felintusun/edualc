@@ -11,19 +11,35 @@ use serde_json::Value;
 
 use crate::external::acp::{JsonRpc, Reply, RpcErrorBody};
 use crate::external::mcp;
-use crate::external::tool_input::SendMessageInput;
+use crate::external::tool_input::{SendMessageInput, StartSessionInput};
+use crate::provider::Backend;
 
 /// The protocol version the tool answers with when the agent names none.
 const PROTOCOL_VERSION: &str = "2025-06-18";
 /// JSON-RPC's code for a method the receiver doesn't have.
 const METHOD_NOT_FOUND: i64 = -32601;
+/// Passed after the socket when this session was itself started by another session, so it cannot
+/// start further sessions.
+pub(super) const NO_SPAWN_FLAG: &str = "--no-spawn";
 
 /// What the tool asks the adapter, a line on the socket.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "call", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    Send { to: String, message: String },
+    Send {
+        to: String,
+        message: String,
+    },
     List,
+    StartSession {
+        backend: Backend,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<PathBuf>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt: Option<String>,
+    },
 }
 
 /// The adapter's answer, a line on the socket.
@@ -40,6 +56,7 @@ pub struct Answer {
 enum ToolName {
     SendMessage,
     ListSessions,
+    StartSession,
 }
 
 /// The arguments the tools take.
@@ -48,6 +65,10 @@ enum ToolName {
 enum Argument {
     To,
     Message,
+    Backend,
+    Cwd,
+    Model,
+    Prompt,
 }
 
 /// The JSON Schema of a tool's arguments, or of one argument.
@@ -64,6 +85,8 @@ enum Schema {
     Text {
         #[serde(skip_serializing_if = "Option::is_none")]
         description: Option<String>,
+        #[serde(rename = "enum", skip_serializing_if = "Vec::is_empty")]
+        choices: Vec<Backend>,
     },
 }
 
@@ -148,40 +171,82 @@ fn unserved(id: Value) -> Result<String, serde_json::Error> {
 }
 
 /// Lists the tools as `tools/list` does.
-fn listing() -> Listing {
-    Listing {
-        tools: vec![
-            ToolListing {
-                name: ToolName::SendMessage,
-                description: "Send a message to another agent session on this computer (a Claude \
-                    Code session, say), by the name list_sessions gives it or the name a message came \
-                    from. The answer, if any, arrives later as a new message in this conversation."
-                    .to_owned(),
-                input_schema: Schema::Object {
-                    properties: BTreeMap::from([
-                        (
-                            Argument::To,
-                            Schema::Text {
-                                description: Some("The session's name.".to_owned()),
-                            },
-                        ),
-                        (Argument::Message, Schema::Text { description: None }),
-                    ]),
-                    required: vec![Argument::To, Argument::Message],
-                },
+fn listing(allow_spawn: bool) -> Listing {
+    let text = |description: Option<&str>| Schema::Text {
+        description: description.map(str::to_owned),
+        choices: Vec::new(),
+    };
+    let mut tools = vec![
+        ToolListing {
+            name: ToolName::SendMessage,
+            description: "Send a message to another agent session on this computer (a Claude \
+                Code session, say), by the name list_sessions gives it or the name a message came \
+                from. The answer, if any, arrives later as a new message in this conversation."
+                .to_owned(),
+            input_schema: Schema::Object {
+                properties: BTreeMap::from([
+                    (Argument::To, text(Some("The session's name."))),
+                    (Argument::Message, text(None)),
+                ]),
+                required: vec![Argument::To, Argument::Message],
             },
-            ToolListing {
-                name: ToolName::ListSessions,
-                description: "List the other agent sessions running on this computer, by the names \
-                    send_message takes."
-                    .to_owned(),
-                input_schema: Schema::Object {
-                    properties: BTreeMap::new(),
-                    required: Vec::new(),
-                },
+        },
+        ToolListing {
+            name: ToolName::ListSessions,
+            description: "List the other agent sessions running on this computer, by the names \
+                send_message takes."
+                .to_owned(),
+            input_schema: Schema::Object {
+                properties: BTreeMap::new(),
+                required: Vec::new(),
             },
-        ],
+        },
+    ];
+    if allow_spawn {
+        tools.push(ToolListing {
+            name: ToolName::StartSession,
+            description: "Start a new agent session attached to edualc's daemon (claude, agy or \
+                opencode) within this project or its git worktrees, optionally with a delegated \
+                task prompt, and return the name send_message takes to talk to it."
+                .to_owned(),
+            input_schema: Schema::Object {
+                properties: BTreeMap::from([
+                    (
+                        Argument::Backend,
+                        Schema::Text {
+                            description: Some(
+                                "The program to run: claude, agy, or opencode.".to_owned(),
+                            ),
+                            choices: Backend::ALL.to_vec(),
+                        },
+                    ),
+                    (
+                        Argument::Cwd,
+                        text(Some(
+                            "Working folder for the new session (must stay within this project \
+                             or its git worktrees). Defaults to this session's folder.",
+                        )),
+                    ),
+                    (
+                        Argument::Model,
+                        text(Some(
+                            "Model name or alias (for example `opencode/big-pickle`, `sonnet`). \
+                             Omit for the program's default.",
+                        )),
+                    ),
+                    (
+                        Argument::Prompt,
+                        text(Some(
+                            "Optional initial task prompt attributed to this session as a peer \
+                             message.",
+                        )),
+                    ),
+                ]),
+                required: vec![Argument::Backend],
+            },
+        });
     }
+    Listing { tools }
 }
 
 /// Runs the tool until the agent closes its input.
@@ -190,6 +255,7 @@ pub fn run() -> std::process::ExitCode {
         eprintln!("edualc: the messaging tool needs the adapter's socket");
         return std::process::ExitCode::from(2);
     };
+    let allow_spawn = std::env::args_os().nth(3).as_deref() != Some(NO_SPAWN_FLAG.as_ref());
     let mut stdout = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else {
@@ -220,9 +286,9 @@ pub fn run() -> std::process::ExitCode {
                     },
                 }),
             ),
-            mcp::Method::ToolsList => response_line(id, Reply::Result(listing())),
+            mcp::Method::ToolsList => response_line(id, Reply::Result(listing(allow_spawn))),
             mcp::Method::ToolsCall => {
-                let Answer { text, error } = called(&socket, message.params);
+                let Answer { text, error } = called(&socket, message.params, allow_spawn);
                 response_line(
                     id,
                     Reply::Result(CallResult {
@@ -251,7 +317,7 @@ pub fn run() -> std::process::ExitCode {
 }
 
 /// Passes a call to the adapter and returns its answer.
-fn called(socket: &std::path::Path, params: Value) -> Answer {
+fn called(socket: &std::path::Path, params: Value, allow_spawn: bool) -> Answer {
     let unreadable = || Answer {
         text: super::outbox::Refusal::Unreadable.to_string(),
         error: true,
@@ -271,6 +337,36 @@ fn called(socket: &std::path::Path, params: Value) -> Answer {
             }
         }
         mcp::CalledTool::ListSessions => Request::List,
+        mcp::CalledTool::StartSession => {
+            if !allow_spawn {
+                return Answer {
+                    text: "Sessions started by another session cannot start further sessions."
+                        .to_owned(),
+                    error: true,
+                };
+            }
+            match serde_json::from_value::<StartSessionInput>(call.arguments) {
+                Ok(StartSessionInput {
+                    backend,
+                    cwd,
+                    model,
+                    prompt,
+                }) => Request::StartSession {
+                    backend,
+                    cwd,
+                    model,
+                    prompt,
+                },
+                Err(_) => {
+                    return Answer {
+                        text: "start_session takes `backend` (claude, agy or opencode), and \
+                               optional `cwd`, `model` and `prompt`."
+                            .to_owned(),
+                        error: true,
+                    };
+                }
+            }
+        }
         mcp::CalledTool::Other => return no_such_tool(),
     };
     asked(socket, &request).unwrap_or_else(|error| Answer {
@@ -314,7 +410,7 @@ mod tests {
     #[test]
     fn calls_the_tool_cant_carry_are_errors() {
         let nowhere = std::path::Path::new("/nonexistent/edualc.sock");
-        let answer = |params: Value| called(nowhere, params);
+        let answer = |params: Value| called(nowhere, params, true);
         let unknown = answer(serde_json::json!({ "name": "delete_everything" }));
         assert!(unknown.error);
         assert_eq!(unknown.text, "edualc has no such tool.");
@@ -327,6 +423,24 @@ mod tests {
             unaddressed.text,
             super::super::outbox::Refusal::Unreadable.to_string()
         );
+        let bad_spawn = answer(serde_json::json!({
+            "name": "start_session",
+            "arguments": { "backend": "unknown" },
+        }));
+        assert!(bad_spawn.error);
+        assert!(bad_spawn.text.contains("start_session"));
+        let nested_spawn = called(
+            nowhere,
+            serde_json::json!({
+                "name": "start_session",
+                "arguments": { "backend": "opencode" },
+            }),
+            false,
+        );
+        assert!(nested_spawn.error);
+        assert!(nested_spawn.text.contains("cannot start further sessions"));
+        assert_eq!(listing(true).tools.len(), 3);
+        assert_eq!(listing(false).tools.len(), 2);
     }
 
     #[test]
@@ -340,6 +454,17 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Request>(r#"{"call":"list"}"#).expect("a list"),
             Request::List
+        );
+        let start = Request::StartSession {
+            backend: Backend::Opencode,
+            cwd: Some(PathBuf::from("/work")),
+            model: Some("opencode/big-pickle".to_owned()),
+            prompt: Some("hello".to_owned()),
+        };
+        let start_line = serde_json::to_string(&start).expect("a start line");
+        assert_eq!(
+            serde_json::from_str::<Request>(&start_line).expect("reads back"),
+            start
         );
         assert!(
             serde_json::from_str::<Request>(r#"{"call":"send","to":"a","message":"b","from":"c"}"#)

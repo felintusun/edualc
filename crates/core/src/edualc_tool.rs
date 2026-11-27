@@ -9,6 +9,9 @@ pub enum EdualcTool {
     /// Lists the sessions running; an agy session calls it as an MCP tool.
     #[strum(serialize = "mcp__edualc__list_sessions")]
     ListSessions,
+    /// Starts a new session in edualc's daemon; an ACP session calls it as an MCP tool.
+    #[strum(serialize = "mcp__edualc__start_session")]
+    StartSession,
     /// Not a tool: edualc asks under this name whether another session's message may come in
     /// (see [`crate::external::tool_input::IncomingMessageInput`]).
     #[strum(serialize = "edualc_incoming_message")]
@@ -25,6 +28,7 @@ mod tests {
         for (tool, name) in [
             (EdualcTool::SendMessage, "mcp__edualc__send_message"),
             (EdualcTool::ListSessions, "mcp__edualc__list_sessions"),
+            (EdualcTool::StartSession, "mcp__edualc__start_session"),
             (EdualcTool::IncomingMessage, "edualc_incoming_message"),
         ] {
             let read = ToolName::from(name.to_owned());

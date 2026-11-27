@@ -50,7 +50,7 @@ impl<F: Frontend> App<F> {
             || self.accepted_in_terminal.contains(&cwd)
         {
             // Trusted here: is it for Claude Code too, unless you said not to?
-            if checks_folder_trust
+            if self.status.backend == crate::provider::Backend::Claude
                 && trust::trusted_in_edualc(&cwd, &self.settings)
                 && !self.settings.not_for_claude_code.contains(&cwd)
             {
@@ -105,6 +105,7 @@ impl<F: Frontend> App<F> {
             model: self.status.chosen_model().map(str::to_owned),
             folder_configuration,
             sign_in: self.status.sign_in_with,
+            origin: crate::provider::Origin::User,
         };
         match Agent::start(&self.link, self.generation, launch) {
             Ok(process) => self.process = Some(process),

@@ -10,9 +10,12 @@ use tokio::time::Instant;
 use crate::agent;
 use crate::driver::{Decoded, Driver};
 use crate::external::wire::System;
-use crate::ids::SessionId;
-use crate::ipc::{FromDaemon, Generation, HostedId, HostedState, StartFailure, Stream};
+use crate::ids::{PromptId, SessionId};
+use crate::ipc::{
+    ActId, FromDaemon, Generation, HostedId, HostedState, SpawnedSession, StartFailure, Stream,
+};
 use crate::provider::Launch;
+use crate::sessions::MessagingName;
 use crate::{snapshots, spawn};
 
 use super::pending::Pending;
@@ -85,11 +88,27 @@ impl Doing {
     }
 }
 
+/// What a running session tells the hub about itself.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum SessionUpdate {
+    State(HostedState),
+    Identified(SessionId),
+}
+
 /// Whom a session tells about itself: the hub, what it does; the changes' keeper, its turns.
 #[derive(Debug)]
 pub(super) struct Reporting {
-    pub(super) states: Option<mpsc::UnboundedSender<(HostedId, HostedState)>>,
+    pub(super) updates: Option<mpsc::UnboundedSender<(HostedId, SessionUpdate)>>,
     pub(super) keeper: mpsc::Sender<snapshots::Job>,
+}
+
+/// Who asked for a detached session, and the first prompt to send once it starts.
+#[derive(Debug)]
+pub(super) struct SpawnReply {
+    pub(super) request: ActId,
+    pub(super) outbox: mpsc::Sender<FromDaemon>,
+    pub(super) prompt: Option<String>,
+    pub(super) parent: Option<String>,
 }
 
 /// Where a session works, and its changes' name.
@@ -125,18 +144,20 @@ pub(super) async fn host(
     runtime: tokio::runtime::Handle,
     commands: mpsc::Receiver<Command>,
     shown: Option<(Generation, mpsc::Sender<FromDaemon>)>,
+    spawn_reply: Option<SpawnReply>,
     reporting: Reporting,
 ) -> Session {
     let session = Session::with_driver(id, Driver::of(launch.backend));
-    let place = Place {
+    let mut place = Place {
         cwd: launch.cwd.clone(),
         session: launch.conversation.id().clone(),
     };
     let spawned = tokio::task::spawn_blocking(move || spawn::spawn(&launch, &runtime)).await;
     let failure = match spawned {
         Ok(Ok(spawned)) => {
+            place.cwd.clone_from(&spawned.cwd);
             return session
-                .event_loop(place, spawned, commands, shown, reporting)
+                .event_loop(place, spawned, commands, shown, spawn_reply, reporting)
                 .await;
         }
         Ok(Err(error)) => StartFailure::from(error),
@@ -146,7 +167,24 @@ pub(super) async fn host(
         }
     };
     if let Some((key, outbox)) = shown {
-        tell(&outbox, FromDaemon::Failed { key, failure }).await;
+        tell(
+            &outbox,
+            FromDaemon::Failed {
+                key,
+                failure: failure.clone(),
+            },
+        )
+        .await;
+    }
+    if let Some(reply) = spawn_reply {
+        tell(
+            &reply.outbox,
+            FromDaemon::Spawned {
+                request: reply.request,
+                result: Err(failure),
+            },
+        )
+        .await;
     }
     session
 }
@@ -248,6 +286,27 @@ impl Session {
         }
     }
 
+    /// Encodes `command` for the process, updates pending state, and queues it on `stdin`.
+    fn deliver_command(
+        &mut self,
+        command: agent::Command,
+        stdin: &mut Option<Input>,
+        last_state: &mut HostedState,
+        updates: Option<&mpsc::UnboundedSender<(HostedId, SessionUpdate)>>,
+    ) {
+        self.pending.sent(&command);
+        self.publish_state(last_state, updates);
+        match self.driver.encode_command(command) {
+            Ok(Some(encoded)) => self.write(stdin, encoded),
+            Ok(None) => {
+                tracing::warn!(id = ?self.id, "a command the program has no input for");
+            }
+            Err(error) => {
+                tracing::warn!(%error, id = ?self.id, "couldn't encode command for driver");
+            }
+        }
+    }
+
     /// Runs the session until the process ends: lines to its input, its output to the window
     /// that shows it, and its end.
     pub(super) async fn event_loop(
@@ -256,14 +315,15 @@ impl Session {
         spawned: spawn::Spawned,
         mut commands: mpsc::Receiver<Command>,
         shown: Option<(Generation, mpsc::Sender<FromDaemon>)>,
+        spawn_reply: Option<SpawnReply>,
         reporting: Reporting,
     ) -> Self {
         let cwd = place.cwd.clone();
-        let Reporting { states, keeper } = reporting;
+        let Reporting { updates, keeper } = reporting;
         let mut doing = Doing::default();
         // What the keeper says a turn changed; this loop keeps a sender, so it stays open.
         let (changed, mut turns_changed) = mpsc::channel(QUEUE);
-        let spawn::Spawned { mut child } = spawned;
+        let spawn::Spawned { mut child, .. } = spawned;
         let Some(pid) = child.id() else {
             return self;
         };
@@ -284,6 +344,36 @@ impl Session {
             .await;
         }
         let mut stdin = child.stdin.take().map(Input::start);
+        // Detached spawns send their first prompt straight away; an agent-delegated prompt is
+        // framed as untrusted peer data rather than a direct prompt from the user. Claude Code's
+        // session id is fixed at launch, whereas ACP sessions answer once `System::Init` gives
+        // the agent's id.
+        let mut waiting_spawn = if let Some(reply) = spawn_reply {
+            if let Some(text) = reply.prompt.filter(|text| !text.trim().is_empty()) {
+                let text = match reply.parent.as_deref() {
+                    Some(parent) => crate::acp::outbox::delegated_prompt(parent, &text),
+                    None => text,
+                };
+                let prompt = agent::Command::Prompt {
+                    id: PromptId::new_random(),
+                    shell: Vec::new(),
+                    images: Vec::new(),
+                    text,
+                };
+                self.deliver_command(prompt, &mut stdin, &mut last_state, updates.as_ref());
+                if let Some(job) = doing.follow(self.pending.in_turn(), &place, &changed) {
+                    keep(&keeper, job).await;
+                }
+            }
+            if self.driver == Driver::Acp {
+                Some((reply.request, reply.outbox))
+            } else {
+                answer_spawned(reply.request, &reply.outbox, self.id, &place).await;
+                None
+            }
+        } else {
+            None
+        };
         let (lines, mut output) = mpsc::channel(QUEUE);
         let pumps = [
             child
@@ -316,19 +406,16 @@ impl Session {
                         self.active = Instant::now();
                         match serde_json::from_str::<agent::Command>(&line) {
                             Ok(command) => {
-                                self.pending.sent(&command);
-                                self.publish_state(&mut last_state, states.as_ref());
-                                if let Some(job) = doing.follow(self.pending.in_turn(), &place, &changed) {
+                                self.deliver_command(
+                                    command,
+                                    &mut stdin,
+                                    &mut last_state,
+                                    updates.as_ref(),
+                                );
+                                if let Some(job) =
+                                    doing.follow(self.pending.in_turn(), &place, &changed)
+                                {
                                     keep(&keeper, job).await;
-                                }
-                                match self.driver.encode_command(command) {
-                                    Ok(Some(encoded)) => self.write(&mut stdin, encoded),
-                                    Ok(None) => {
-                                        tracing::warn!(id = ?self.id, "a command the program has no input for");
-                                    }
-                                    Err(error) => {
-                                        tracing::warn!(%error, id = ?self.id, "couldn't encode command for driver");
-                                    }
                                 }
                             }
                             Err(error) => {
@@ -363,10 +450,18 @@ impl Session {
                             Decoded::Event { event, wire_line } => {
                                 doing.saw(&event);
                                 if let Some(job) = place.saw(&event) {
+                                    if let snapshots::Job::Renamed { to, .. } = &job {
+                                        self.publish_identified(to.clone(), updates.as_ref());
+                                    }
                                     keep(&keeper, job).await;
                                 }
+                                if matches!(event, agent::Event::System(System::Init { .. }))
+                                    && let Some((request, outbox)) = waiting_spawn.take()
+                                {
+                                    answer_spawned(request, &outbox, self.id, &place).await;
+                                }
                                 self.pending.saw(&event, &wire_line, &cwd);
-                                self.publish_state(&mut last_state, states.as_ref());
+                                self.publish_state(&mut last_state, updates.as_ref());
                                 if let Some(job) = doing.follow(self.pending.in_turn(), &place, &changed) {
                                     keep(&keeper, job).await;
                                 }
@@ -441,7 +536,15 @@ impl Session {
                     Decoded::Event { event, wire_line } => {
                         doing.saw(&event);
                         if let Some(job) = place.saw(&event) {
+                            if let snapshots::Job::Renamed { to, .. } = &job {
+                                self.publish_identified(to.clone(), updates.as_ref());
+                            }
                             keep(&keeper, job).await;
+                        }
+                        if matches!(event, agent::Event::System(System::Init { .. }))
+                            && let Some((request, outbox)) = waiting_spawn.take()
+                        {
+                            answer_spawned(request, &outbox, self.id, &place).await;
                         }
                         if let Some((key, outbox)) = &shown {
                             send_line(outbox, *key, Stream::Out, &wire_line).await;
@@ -464,6 +567,18 @@ impl Session {
                 send_line(outbox, *key, Stream::Err, &line).await;
             }
         }
+        if let Some((request, outbox)) = waiting_spawn.take() {
+            tell(
+                &outbox,
+                FromDaemon::Spawned {
+                    request,
+                    result: Err(StartFailure::Acp(
+                        "the session ended before it opened".to_owned(),
+                    )),
+                },
+            )
+            .await;
+        }
         // A turn the process ended in ends with it.
         if let Some(job) = doing.follow(false, &place, &changed) {
             keep(&keeper, job).await;
@@ -477,17 +592,52 @@ impl Session {
     pub(super) fn publish_state(
         &self,
         last: &mut HostedState,
-        states: Option<&mpsc::UnboundedSender<(HostedId, HostedState)>>,
+        updates: Option<&mpsc::UnboundedSender<(HostedId, SessionUpdate)>>,
     ) {
         let next = self.pending.state();
         if next == *last {
             return;
         }
         *last = next.clone();
-        if let Some(tx) = states
-            && tx.send((self.id, next)).is_err()
+        if let Some(tx) = updates
+            && tx.send((self.id, SessionUpdate::State(next))).is_err()
         {
             tracing::debug!(id = ?self.id, "hub ended before state update");
         }
     }
+
+    fn publish_identified(
+        &self,
+        session: SessionId,
+        updates: Option<&mpsc::UnboundedSender<(HostedId, SessionUpdate)>>,
+    ) {
+        if let Some(tx) = updates
+            && tx
+                .send((self.id, SessionUpdate::Identified(session)))
+                .is_err()
+        {
+            tracing::debug!(id = ?self.id, "hub ended before session id update");
+        }
+    }
+}
+
+async fn answer_spawned(
+    request: ActId,
+    outbox: &mpsc::Sender<FromDaemon>,
+    hosted: HostedId,
+    place: &Place,
+) {
+    let name = MessagingName::of(&place.session, &place.cwd).to_string();
+    tell(
+        outbox,
+        FromDaemon::Spawned {
+            request,
+            result: Ok(SpawnedSession {
+                hosted,
+                session: place.session.clone(),
+                name,
+            }),
+        },
+    )
+    .await;
 }

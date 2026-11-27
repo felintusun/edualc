@@ -377,11 +377,17 @@ pub struct AgyArguments {
     #[serde(default)]
     pub includes: Vec<String>,
     pub url: Option<String>,
-    /// edualc's messaging tool's, by its own names.
+    /// edualc's messaging and session-starting tools', by their own names.
     #[serde(rename = "to")]
     pub to: Option<String>,
     #[serde(rename = "message")]
     pub message: Option<String>,
+    #[serde(rename = "backend")]
+    pub backend: Option<crate::provider::Backend>,
+    #[serde(rename = "cwd")]
+    pub cwd: Option<PathBuf>,
+    #[serde(rename = "model")]
+    pub model: Option<String>,
     /// `post_message`'s, to a swarm's board.
     #[serde(rename = "text")]
     pub text: Option<String>,
@@ -432,6 +438,28 @@ pub struct AgyQuestion {
     pub is_multi_select: bool,
 }
 
+/// A project's `opencode.json` / `opencode.jsonc`, in the fields edualc inspects before
+/// trusting a folder.
+#[derive(Debug, Default, Deserialize)]
+pub struct OpencodeProjectConfig {
+    #[serde(default)]
+    pub mcp: std::collections::HashMap<String, OpencodeMcpServer>,
+    #[serde(default)]
+    pub plugin: Vec<String>,
+    #[serde(default)]
+    pub instructions: Vec<String>,
+    #[serde(flatten)]
+    pub other: std::collections::HashMap<String, Value>,
+}
+
+/// One MCP server entry in `opencode.json`.
+#[derive(Debug, Default, Deserialize)]
+pub struct OpencodeMcpServer {
+    #[serde(default)]
+    pub command: Vec<String>,
+    pub url: Option<String>,
+}
+
 /// A tool call's arguments (`rawInput`) as opencode names them, each as far as opencode has
 /// given it.
 #[derive(Debug, Default, Deserialize)]
@@ -459,6 +487,11 @@ pub struct OpencodeArguments {
     #[serde(alias = "subagent_type")]
     pub subagent_type: Option<String>,
     pub name: Option<String>,
+    pub to: Option<String>,
+    pub message: Option<String>,
+    pub backend: Option<crate::provider::Backend>,
+    pub cwd: Option<PathBuf>,
+    pub model: Option<String>,
     #[serde(default)]
     pub todos: Vec<PlanEntry>,
     #[serde(default)]

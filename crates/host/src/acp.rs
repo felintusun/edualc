@@ -5,7 +5,7 @@ mod agents;
 pub(crate) mod brain;
 mod inbox;
 mod listing;
-mod outbox;
+pub(crate) mod outbox;
 mod quotas;
 mod tool;
 pub(crate) mod translate;
@@ -28,10 +28,16 @@ use tokio::sync::mpsc;
 
 use crate::agent;
 use crate::external::agy;
+use crate::external::tool_input::StartSessionInput;
 use crate::external::wire::{BackgroundTask, System};
+use crate::folder::{Folder, FolderError};
 use crate::ids::{RequestId, SessionId};
-use crate::sessions::{ClaudeHome, MessagingName};
+use crate::ipc::{self, ActId, Channel, Deframer, FromDaemon, PROTOCOL, SpawnedSession, ToDaemon};
+use crate::link::{NotGreeted, greeted};
+use crate::provider::{Conversation, FolderConfiguration, Launch, Origin, SignInWith};
+use crate::sessions::{ClaudeHome, MessagingName, same_repository};
 use crate::settings::{self, PeerMessages};
+use crate::trust;
 use agents::on_path;
 use listing::resolve_conversation;
 use outbox::{Job, Outcome, Places, SendArguments};
@@ -66,6 +72,9 @@ struct Args {
     fork: Option<SessionId>,
     #[arg(long)]
     model: Option<String>,
+    /// The session that started this one through `start_session`.
+    #[arg(long = "spawned-by")]
+    spawned_by: Option<String>,
 }
 
 fn session_id(id: &str) -> Result<SessionId, String> {
@@ -182,8 +191,11 @@ enum Heard {
     Agent(Option<String>),
     AgentLog(String),
     /// Another session's message, and whether you want each new sender asked about.
-    Peer(String, PeerMessages),
+    Peer(inbox::IncomingPost, PeerMessages),
     Tool(CallId, tool::Request, OwnedWriteHalf),
+    /// A background tool call's answer, ready to send back to the tool, plus a newly spawned
+    /// peer's messaging name to let in.
+    ToolDone(CallId, tool::Answer, Option<String>),
     Quotas(Option<RequestId>, Result<agy::Quotas, QuotaError>),
 }
 
@@ -195,6 +207,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
         resume,
         fork,
         model,
+        spawned_by,
     } = args;
     let (id, start) = starting(agent, session_id, resume, fork).await?;
     // The name the daemon knows the session by, as it names Claude Code's (see `spawn`).
@@ -209,6 +222,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
         .start(&program, &cwd)
         .map_err(|source| Error::Start(agent, source))?;
     let program = std::env::current_exe().map_err(Error::Program)?;
+    let allow_spawn = spawned_by.is_none();
     let mut translator = Translator::new(
         agent,
         id.clone(),
@@ -218,8 +232,12 @@ async fn adapt(args: Args) -> Result<(), Error> {
         ToolServer {
             program,
             socket: own.tool(),
+            allow_spawn,
         },
     );
+    if let Some(parent) = spawned_by {
+        translator.let_sender_in(parent);
+    }
 
     let (heard, mut hearing) = mpsc::channel::<Heard>(QUEUE);
     let mut agent_in = process.stdin.take();
@@ -236,7 +254,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
     tokio::spawn(hear_lines(tokio::io::stdin(), heard.clone(), |line| {
         Some(Heard::Window(line))
     }));
-    let (posted, posts) = mpsc::channel::<String>(QUEUE);
+    let (posted, posts) = mpsc::channel::<inbox::IncomingPost>(QUEUE);
     tokio::spawn(hear_posts(posts, heard.clone()));
     tokio::spawn(hear_tool_calls(tools, heard.clone()));
     let mut out = Out {
@@ -245,6 +263,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
         program: agent,
         inbox,
         places: Places::of_user(&claude),
+        claude,
         cwd,
         calls: HashMap::new(),
         name,
@@ -262,6 +281,14 @@ async fn adapt(args: Args) -> Result<(), Error> {
             said = hearing.recv() => said,
         };
         let Some(said) = said else { break };
+        if let Heard::ToolDone(call, answer, spawned_peer) = said {
+            if let Some(peer) = spawned_peer {
+                translator.let_sender_in(peer);
+            }
+            translator.tool_told(call, &answer);
+            out.answer(call, answer).await;
+            continue;
+        }
         let ControlFlow::Continue(effects) = out.heard(&mut translator, said) else {
             break;
         };
@@ -349,7 +376,7 @@ async fn hear_lines<Read>(
 
 /// Tells the loop each post to the session's inbox, with how you want new senders let in as
 /// the settings say when it comes.
-async fn hear_posts(mut posts: mpsc::Receiver<String>, heard: mpsc::Sender<Heard>) {
+async fn hear_posts(mut posts: mpsc::Receiver<inbox::IncomingPost>, heard: mpsc::Sender<Heard>) {
     while let Some(post) = posts.recv().await {
         let peer_messages = tokio::task::spawn_blocking(peer_messages)
             .await
@@ -424,6 +451,8 @@ struct Out {
     inbox: inbox::Inbox,
     /// Where the running sessions' records and inboxes are, for the messaging tool.
     places: Places,
+    /// Claude Code's folder, for checking folder trust when starting a Claude Code session.
+    claude: ClaudeHome,
     /// The folder the session works in.
     cwd: PathBuf,
     /// The tool's calls waiting for their answer.
@@ -453,7 +482,9 @@ impl Out {
                 eprintln!("{}: {line}", self.program);
                 Vec::new()
             }
-            Heard::Peer(post, peer_messages) => translator.peer(post, peer_messages),
+            Heard::Peer(post, peer_messages) => {
+                translator.peer(post.content, post.verified_sender.as_deref(), peer_messages)
+            }
             Heard::Tool(call, request, write) => {
                 self.calls.insert(call, write);
                 match request {
@@ -461,8 +492,23 @@ impl Out {
                         translator.tool_called(call, to, message)
                     }
                     tool::Request::List => translator.listing_asked(call),
+                    tool::Request::StartSession {
+                        backend,
+                        cwd,
+                        model,
+                        prompt,
+                    } => translator.start_session_asked(
+                        call,
+                        StartSessionInput {
+                            backend,
+                            cwd,
+                            model,
+                            prompt,
+                        },
+                    ),
                 }
             }
+            Heard::ToolDone(..) => Vec::new(),
             Heard::Quotas(request, told) => translator.quotas_told(request, told),
         };
         ControlFlow::Continue(effects)
@@ -487,8 +533,15 @@ impl Out {
                 },
                 Effect::ToWindow(event) => self.tell(&event).await,
                 Effect::Named(id) => self.named(&id),
-                Effect::Send { call, to, message } => {
-                    let told = self.carried(Job::Send(SendArguments { to, message })).await;
+                Effect::Send {
+                    call,
+                    to,
+                    message,
+                    class,
+                } => {
+                    let told = self
+                        .carried(Job::Send(SendArguments { to, message, class }))
+                        .await;
                     translator.tool_told(call, &told);
                     self.answer(call, told).await;
                 }
@@ -497,10 +550,60 @@ impl Out {
                     translator.tool_told(call, &told);
                     self.answer(call, told).await;
                 }
+                Effect::StartSession { call, input } => self.start_session(call, input),
                 Effect::Subagents { conversation } => self.subagents(conversation).await,
                 Effect::Quotas { request } => self.ask_quotas(request),
             }
         }
+    }
+
+    /// Asks the daemon to start a detached session in the background; the answer comes back
+    /// to the loop.
+    fn start_session(&self, call: CallId, input: StartSessionInput) {
+        let default_cwd = self.cwd.clone();
+        let claude = self.claude.clone();
+        let caller = self.name.to_string();
+        let heard = self.heard.clone();
+        tokio::spawn(async move {
+            let answer = tokio::task::spawn_blocking(move || {
+                spawn_in_daemon(&claude, &default_cwd, caller, input)
+            })
+            .await
+            .unwrap_or_else(|error| Err(SpawnSessionError::Task(error.to_string())));
+            let (told, spawned_peer) = match answer {
+                Ok((program, cwd, spawned)) => {
+                    let peer = spawned.name.clone();
+                    (
+                        tool::Answer {
+                            text: format!(
+                                "Started {program} session in {}.\nName: {}\nSession ID: {}\nUse \
+                                 send_message with to={:?} to talk to it.",
+                                cwd.display(),
+                                spawned.name,
+                                spawned.session,
+                                spawned.name,
+                            ),
+                            error: false,
+                        },
+                        Some(peer),
+                    )
+                }
+                Err(error) => (
+                    tool::Answer {
+                        text: error.to_string(),
+                        error: true,
+                    },
+                    None,
+                ),
+            };
+            if heard
+                .send(Heard::ToolDone(call, told, spawned_peer))
+                .await
+                .is_err()
+            {
+                tracing::debug!("a start_session finished after the adapter's loop ended");
+            }
+        });
     }
 
     /// Asks the agent for its plan's quotas in the background; the answer comes back to the
@@ -582,6 +685,107 @@ impl Out {
         self.name = MessagingName::of(id, &self.cwd);
         if let Err(error) = self.inbox.rename(id, &self.name) {
             tracing::warn!(%error, "couldn't publish the session under the agent's id");
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+enum SpawnSessionError {
+    #[error(transparent)]
+    Folder(#[from] FolderError),
+    #[error(
+        "start_session stays within this project and its git worktrees; {} is outside {}",
+        target.display(),
+        allowed.display()
+    )]
+    OutsideProject { target: PathBuf, allowed: PathBuf },
+    #[error("couldn't reach edualc's daemon: {0}")]
+    Ipc(#[from] ipc::Error),
+    #[error(transparent)]
+    Greet(#[from] NotGreeted),
+    #[error("{0}")]
+    Start(#[from] ipc::StartFailure),
+    #[error("edualc's daemon ended before starting the session")]
+    Closed,
+    #[error("edualc failed while starting the session: {0}")]
+    Task(String),
+}
+
+/// Connects to the running daemon and asks it to start a detached session within the caller's
+/// project or git worktrees.
+fn spawn_in_daemon(
+    claude: &ClaudeHome,
+    default_cwd: &std::path::Path,
+    parent: String,
+    input: StartSessionInput,
+) -> Result<(&'static str, PathBuf, SpawnedSession), SpawnSessionError> {
+    let cwd = Folder::at(input.cwd.unwrap_or_else(|| default_cwd.to_path_buf()))?.into_path();
+    if !same_repository(default_cwd, &cwd) {
+        return Err(SpawnSessionError::OutsideProject {
+            target: cwd,
+            allowed: default_cwd.to_path_buf(),
+        });
+    }
+    let folder = ipc::Folder::open()?;
+    let mut channel = Channel::connect(&folder)?;
+    let mut deframer = Deframer::default();
+    channel.send(&ToDaemon::Hello { protocol: PROTOCOL })?;
+    let hello = channel.recv(&mut deframer)?;
+    let hosted = channel.recv(&mut deframer)?;
+    let greeting = greeted(hello, hosted)?;
+    let trusted = greeting
+        .settings
+        .as_ref()
+        .is_ok_and(|settings| trust::trusted_in_edualc(&cwd, settings))
+        || trust::accepted_in_terminal(claude, &cwd);
+    let folder_configuration =
+        if !input.backend.capabilities(SignInWith::Account).folder_trust || trusted {
+            FolderConfiguration::Read
+        } else {
+            FolderConfiguration::Skipped
+        };
+    let request = ActId::default().next();
+    let launch = Launch {
+        backend: input.backend,
+        cwd: cwd.clone(),
+        conversation: Conversation::New(SessionId::new_random()),
+        model: input.model,
+        folder_configuration,
+        sign_in: SignInWith::Account,
+        origin: Origin::Session { parent },
+    };
+    channel.send(&ToDaemon::Spawn {
+        request,
+        launch,
+        prompt: input.prompt,
+    })?;
+    loop {
+        match channel.recv(&mut deframer)? {
+            FromDaemon::Spawned {
+                request: answered,
+                result,
+            } if answered == request => {
+                return Ok((input.backend.program(), cwd, result?));
+            }
+            FromDaemon::ShuttingDown => return Err(SpawnSessionError::Closed),
+            FromDaemon::Hello { .. }
+            | FromDaemon::Started { .. }
+            | FromDaemon::Failed { .. }
+            | FromDaemon::Output { .. }
+            | FromDaemon::Ended { .. }
+            | FromDaemon::Done { .. }
+            | FromDaemon::Trusted { .. }
+            | FromDaemon::ClaudeTrust { .. }
+            | FromDaemon::Hosted(_)
+            | FromDaemon::Answer { .. }
+            | FromDaemon::OverviewChunk { .. }
+            | FromDaemon::Lines { .. }
+            | FromDaemon::Changed(_)
+            | FromDaemon::SettingsNotKept(_)
+            | FromDaemon::ApiKeyStored { .. }
+            | FromDaemon::Created { .. }
+            | FromDaemon::TurnChanged { .. }
+            | FromDaemon::Spawned { .. } => {}
         }
     }
 }

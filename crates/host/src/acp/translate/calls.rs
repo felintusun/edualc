@@ -10,7 +10,9 @@ use crate::external::acp::{
     self, AgyArguments, Chunk, OpencodeArguments, OpencodeQuestionOption, ToolCall, ToolContent,
     ToolStatus,
 };
-use crate::external::tool_input::{AgentInput, KnownCall};
+use crate::external::tool_input::{
+    AgentInput, KnownCall, ListSessionsInput, SendMessageInput, StartSessionInput,
+};
 use crate::external::wire::{
     ContentBlock, DENIED, Question, QuestionOption, Questions, ToolName, UserContent, UserLine,
 };
@@ -45,7 +47,13 @@ impl Translator {
         if let Some(id) = self.open_call(&ToolName::Edualc(EdualcTool::SendMessage)) {
             self.calls.insert(call, id);
         }
-        vec![Effect::Send { call, to, message }]
+        let class = crate::acp::outbox::PermissionClass::of_mode(self.mode.as_deref());
+        vec![Effect::Send {
+            call,
+            to,
+            message,
+            class,
+        }]
     }
 
     /// Lists the running sessions for the agent's messaging tool, without asking.
@@ -54,6 +62,14 @@ impl Translator {
             self.calls.insert(call, id);
         }
         vec![Effect::List(call)]
+    }
+
+    /// Starts a new detached session in edualcd for the agent's tool.
+    pub fn start_session_asked(&mut self, call: CallId, input: StartSessionInput) -> Vec<Effect> {
+        if let Some(id) = self.open_call(&ToolName::Edualc(EdualcTool::StartSession)) {
+            self.calls.insert(call, id);
+        }
+        vec![Effect::StartSession { call, input }]
     }
 
     /// Returns the agent's id for the call of `tool` under way that has no answer yet.
@@ -420,6 +436,28 @@ fn opencode_extra_tool(name: &str, call: &ToolCall, raw: &Value) -> Option<(Tool
             }),
             raw.clone(),
         )),
+        "edualc_send_message" | "mcp__edualc__send_message" => Some(as_known(
+            &KnownCall::SendMessage(SendMessageInput {
+                to: given.to.unwrap_or_default(),
+                message: given.message.unwrap_or_default(),
+            }),
+            raw.clone(),
+        )),
+        "edualc_list_sessions" | "mcp__edualc__list_sessions" => Some(as_known(
+            &KnownCall::ListSessions(ListSessionsInput {}),
+            raw.clone(),
+        )),
+        "edualc_start_session" | "mcp__edualc__start_session" => given.backend.map(|backend| {
+            as_known(
+                &KnownCall::StartSession(StartSessionInput {
+                    backend,
+                    cwd: given.cwd,
+                    model: given.model,
+                    prompt: given.prompt,
+                }),
+                raw.clone(),
+            )
+        }),
         "question" => {
             let questions = Questions {
                 questions: given

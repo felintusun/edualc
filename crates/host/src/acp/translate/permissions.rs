@@ -196,23 +196,26 @@ impl Translator {
             ));
             return effects;
         }
-        let permission_suggestions = asked
-            .options
-            .iter()
-            .any(|option| option.kind == OptionKind::AllowAlways)
-            .then(|| {
-                serde_json::to_value(Suggestion::AddRules {
-                    rules: vec![Rule {
-                        tool_name: name.to_string(),
-                        rule_content: None,
-                    }],
-                    destination: RuleDestination::Session,
-                })
-                .ok()
+        // Starting another session is always approved one at a time, never remembered for the
+        // session.
+        let permission_suggestions = (name != ToolName::Edualc(EdualcTool::StartSession)
+            && asked
+                .options
+                .iter()
+                .any(|option| option.kind == OptionKind::AllowAlways))
+        .then(|| {
+            serde_json::to_value(Suggestion::AddRules {
+                rules: vec![Rule {
+                    tool_name: name.to_string(),
+                    rule_content: None,
+                }],
+                destination: RuleDestination::Session,
             })
-            .flatten()
-            .into_iter()
-            .collect();
+            .ok()
+        })
+        .flatten()
+        .into_iter()
+        .collect();
         let request = RequestId::from(self.local_id("permission"));
         self.permissions.insert(
             request.clone(),

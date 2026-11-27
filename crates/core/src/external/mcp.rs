@@ -49,6 +49,7 @@ pub struct CallParams {
 pub enum CalledTool {
     SendMessage,
     ListSessions,
+    StartSession,
     #[serde(other)]
     Other,
 }

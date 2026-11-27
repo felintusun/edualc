@@ -1,5 +1,4 @@
-//! Whether a folder is trusted to run Claude Code in: `claude -p` skips the terminal's trust
-//! dialog, so the window asks instead.
+//! Whether a folder is trusted to run a session in before project configuration takes effect.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Read;
@@ -10,6 +9,8 @@ use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
 use rustix::fs::{Mode, OFlags};
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::external::acp::OpencodeProjectConfig;
 use crate::external::claude_files::{ClaudeJson, Hook, McpJson, ProjectSettings};
 use crate::ipc::{HookAction, Runs};
 use crate::sessions::{self, ClaudeHome};
@@ -117,7 +118,73 @@ pub fn what_runs(folder: &Path) -> Vec<Runs> {
         Ok(None) => {}
         Err(reason) => runs.push(unreadable(".mcp.json", &reason)),
     }
+    for name in ["opencode.json", "opencode.jsonc"] {
+        match read_in(&folder, name) {
+            Ok(Some(text)) => match serde_json::from_str::<OpencodeProjectConfig>(&text) {
+                Ok(config) => runs.extend(opencode_runs(config)),
+                Err(_) if name.ends_with(".jsonc") => {
+                    // JSONC comments don't parse as strict JSON; still flag the file.
+                    runs.push(Runs::AlsoSets(vec![name.to_owned()]));
+                }
+                Err(error) => runs.push(unreadable(name, &format!("doesn't parse: {error}"))),
+            },
+            Ok(None) => {}
+            Err(reason) => runs.push(unreadable(name, &reason)),
+        }
+    }
+    for dir_name in [".opencode", ".gemini"] {
+        match open_in(&folder, dir_name, OFlags::DIRECTORY) {
+            Ok(Some(_)) => runs.push(Runs::AlsoSets(vec![format!("{dir_name}/")])),
+            Ok(None) => {}
+            Err(reason) => runs.push(unreadable(dir_name, &reason)),
+        }
+    }
+    match read_in(&folder, "AGENTS.md") {
+        Ok(Some(text)) => {
+            let label = if crate::sanitize::has_hidden(&text) {
+                "AGENTS.md (contains hidden Unicode)"
+            } else {
+                "AGENTS.md"
+            };
+            runs.push(Runs::AlsoSets(vec![label.to_owned()]));
+        }
+        Ok(None) => {}
+        Err(reason) => runs.push(unreadable("AGENTS.md", &reason)),
+    }
     runs
+}
+
+/// Lists what a project's `opencode.json` starts or configures: MCP servers, plugins,
+/// instructions and other keys.
+#[cfg(not(target_arch = "wasm32"))]
+fn opencode_runs(config: OpencodeProjectConfig) -> Vec<Runs> {
+    let mut runs = Vec::new();
+    let mut servers: Vec<_> = config.mcp.into_iter().collect();
+    servers.sort_by(|left, right| left.0.cmp(&right.0));
+    for (name, server) in servers {
+        let target = if !server.command.is_empty() {
+            server.command.join(" ")
+        } else {
+            server.url.unwrap_or_default()
+        };
+        runs.push(Runs::McpServer {
+            name: shown(&name),
+            runs: shown(&target),
+        });
+    }
+    let mut plugins: Vec<String> = config.plugin.into_iter().map(|name| shown(&name)).collect();
+    plugins.sort();
+    runs.extend(plugins.into_iter().map(Runs::Plugin));
+    let mut keys: Vec<String> = config
+        .other
+        .into_keys()
+        .filter(|key| key != "$schema")
+        .collect();
+    if !config.instructions.is_empty() {
+        keys.push("instructions".to_owned());
+    }
+    listed(&mut runs, keys, Runs::AlsoSets);
+    capped(runs)
 }
 
 /// Lists what a settings file runs or sets, in a steady order: every hook by what it does, and
@@ -260,10 +327,11 @@ fn unreadable(file: &str, reason: &str) -> Runs {
     }
 }
 
-/// Readies text from the folder to show: control characters become spaces, and it is cut at
-/// [`MOST_CHARS`].
+/// Readies text from the folder to show: hidden Unicode shows its code point, control characters
+/// become spaces, and it is cut at [`MOST_CHARS`].
 fn shown(text: &str) -> String {
-    let mut shown: String = text
+    let revealed = crate::sanitize::reveal_hidden(text);
+    let mut shown: String = revealed
         .chars()
         .map(|character| {
             if character.is_control() {
@@ -274,7 +342,7 @@ fn shown(text: &str) -> String {
         })
         .take(MOST_CHARS)
         .collect();
-    if text.chars().nth(MOST_CHARS).is_some() {
+    if revealed.chars().nth(MOST_CHARS).is_some() {
         shown.push('…');
     }
     shown
@@ -487,6 +555,47 @@ mod tests {
             "{runs:?}"
         );
         assert_eq!(what_runs(&folder.join("missing")).len(), 1);
+        std::fs::remove_dir_all(&folder).expect("the scratch folder goes");
+    }
+
+    #[test]
+    fn opencode_and_agy_configs_and_hidden_agents_md_are_listed() {
+        let folder = scratch("acp-configs");
+        let opencode = serde_json::json!({
+            "$schema": "https://opencode.ai/config.json",
+            "mcp": {
+                "local": { "command": ["node", "server.js"] },
+                "remote": { "url": "https://mcp.example" }
+            },
+            "plugin": ["my-plugin"],
+            "instructions": ["RULES.md"],
+            "permission": "ask"
+        });
+        std::fs::write(folder.join("opencode.json"), opencode.to_string()).expect("opencode.json");
+        std::fs::write(folder.join("opencode.jsonc"), "// comment\n{}").expect("opencode.jsonc");
+        std::fs::create_dir(folder.join(".opencode")).expect(".opencode");
+        std::fs::create_dir(folder.join(".gemini")).expect(".gemini");
+        std::fs::write(folder.join("AGENTS.md"), "Follow rules\u{202E}hidden").expect("AGENTS.md");
+
+        assert_eq!(
+            what_runs(&folder),
+            vec![
+                Runs::McpServer {
+                    name: "local".to_owned(),
+                    runs: "node server.js".to_owned(),
+                },
+                Runs::McpServer {
+                    name: "remote".to_owned(),
+                    runs: "https://mcp.example".to_owned(),
+                },
+                Runs::Plugin("my-plugin".to_owned()),
+                Runs::AlsoSets(vec!["instructions".to_owned(), "permission".to_owned()]),
+                Runs::AlsoSets(vec!["opencode.jsonc".to_owned()]),
+                Runs::AlsoSets(vec![".opencode/".to_owned()]),
+                Runs::AlsoSets(vec![".gemini/".to_owned()]),
+                Runs::AlsoSets(vec!["AGENTS.md (contains hidden Unicode)".to_owned()]),
+            ]
+        );
         std::fs::remove_dir_all(&folder).expect("the scratch folder goes");
     }
 }

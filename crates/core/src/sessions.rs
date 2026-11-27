@@ -172,6 +172,65 @@ pub fn belongs_to_project(session_cwd: &Path, project_cwd: &Path) -> bool {
     gitdir.starts_with(project_cwd.join(".git"))
 }
 
+/// Returns whether `target` is inside `caller` or shares a git repository (such as a linked
+/// worktree) with `caller`. Used to confine session spawning to the caller's own project.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn same_repository(caller: &Path, target: &Path) -> bool {
+    let caller = caller
+        .canonicalize()
+        .unwrap_or_else(|_| caller.to_path_buf());
+    let target = target
+        .canonicalize()
+        .unwrap_or_else(|_| target.to_path_buf());
+    if target == caller
+        || target.starts_with(&caller)
+        || belongs_to_project(&target, &caller)
+        || belongs_to_project(&caller, &target)
+    {
+        return true;
+    }
+    match (git_common_dir(&caller), git_common_dir(&target)) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
+/// Returns the canonical common `.git` directory containing `path`, following a linked
+/// worktree's `gitdir:` file and `commondir` pointer.
+#[cfg(not(target_arch = "wasm32"))]
+fn git_common_dir(path: &Path) -> Option<PathBuf> {
+    for ancestor in path.ancestors() {
+        let dot_git = ancestor.join(".git");
+        let Ok(metadata) = std::fs::metadata(&dot_git) else {
+            continue;
+        };
+        if metadata.is_dir() {
+            return Some(dot_git.canonicalize().unwrap_or(dot_git));
+        }
+        if !metadata.is_file() {
+            continue;
+        }
+        let pointer = read_small(&dot_git, GIT_POINTER_BYTES)?;
+        let raw_gitdir = pointer.strip_prefix("gitdir:").map(str::trim)?;
+        let gitdir = if Path::new(raw_gitdir).is_absolute() {
+            PathBuf::from(raw_gitdir)
+        } else {
+            ancestor.join(raw_gitdir)
+        };
+        if let Some(common) = read_small(&gitdir.join("commondir"), GIT_POINTER_BYTES) {
+            let trimmed = common.trim();
+            let resolved = if Path::new(trimmed).is_absolute() {
+                PathBuf::from(trimmed)
+            } else {
+                gitdir.join(trimmed)
+            };
+            return Some(resolved.canonicalize().unwrap_or(resolved));
+        }
+        return Some(gitdir.canonicalize().unwrap_or(gitdir));
+    }
+    None
+}
+
 /// A `.git` file or a `HEAD` names a path or a branch.
 const GIT_POINTER_BYTES: u64 = 4096;
 /// Reads a small regular file's text. A FIFO would block, and a device or a huge file could be
@@ -230,6 +289,11 @@ mod tests {
             ("w", "feature")
         );
         assert_eq!(linked_worktree(&dir), None);
+        assert!(same_repository(&worktree, &worktree));
+        let other = std::env::temp_dir().join(format!("edualc-other-{}", std::process::id()));
+        std::fs::create_dir_all(&other).expect("an unrelated folder");
+        assert!(!same_repository(&worktree, &other));
+        std::fs::remove_dir_all(&other).expect("the unrelated folder goes");
         std::fs::remove_dir_all(&dir).expect("the scratch directory goes");
     }
 

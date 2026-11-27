@@ -120,6 +120,10 @@ pub(super) fn tool_prompt(
                 incoming.map_or_default(|incoming| incoming.message),
             )
         }
+        (ToolName::Edualc(EdualcTool::StartSession), _) => (
+            format!("Allow {agent} to {}?", view.title.to_lowercase()),
+            view.summary,
+        ),
         (ToolName::Bash, _) => {
             let bash = tools::read::<BashInput>(tool, input);
             // Claude can ask for a command to run outside Claude Code's own sandbox.
@@ -155,8 +159,8 @@ pub(super) fn tool_prompt(
         ),
     };
     ToolPrompt {
-        title,
-        summary,
+        title: crate::sanitize::reveal_hidden(&title).into_owned(),
+        summary: crate::sanitize::reveal_hidden(&summary).into_owned(),
         summary_reads_as: view.summary_reads_as,
     }
 }

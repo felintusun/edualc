@@ -7,8 +7,8 @@ use serde_json::Value;
 
 use crate::external::tool_input::{
     AgentInput, BashInput, EditInput, GlobInput, GrepInput, IncomingMessageInput, MultiEditInput,
-    NotebookEditInput, ReadInput, SendMessageInput, SkillInput, TodoStatus, TodoWriteInput,
-    WebFetchInput, WebSearchInput, WriteInput,
+    NotebookEditInput, ReadInput, SendMessageInput, SkillInput, StartSessionInput, TodoStatus,
+    TodoWriteInput, WebFetchInput, WebSearchInput, WriteInput,
 };
 use crate::external::wire::{PlanInput, Questions, ToolName};
 
@@ -273,6 +273,44 @@ pub(super) fn list_sessions(call: &Describing, view: &mut ToolView) {
     view.summary = format!("edualc  {}", compact(call.input, 120));
     if call.full {
         view.detail = pretty(call.input);
+    }
+}
+
+/// Starting a new session with edualc's tool.
+pub(super) fn start_session(call: &Describing, view: &mut ToolView) {
+    view.summary_reads_as = Writing::Prose;
+    if let Some(StartSessionInput {
+        backend,
+        cwd,
+        model,
+        prompt,
+    }) = call.input()
+    {
+        view.title = format!("Start {} session", backend.program());
+        let mut parts = Vec::new();
+        if let Some(folder) = cwd.as_deref() {
+            parts.push(call.path(folder));
+        }
+        if let Some(model) = model.as_deref().filter(|model| !model.is_empty()) {
+            parts.push(model.to_owned());
+        }
+        if let Some(prompt) = prompt.as_deref().filter(|prompt| !prompt.trim().is_empty()) {
+            parts.push(first_line(prompt));
+        }
+        view.summary = parts.join(" · ");
+        if call.full {
+            let mut lines = Vec::new();
+            if let Some(folder) = cwd.as_deref() {
+                lines.push(format!("Folder: {}", folder.display()));
+            }
+            if let Some(model) = model.as_deref().filter(|model| !model.is_empty()) {
+                lines.push(format!("Model: {model}"));
+            }
+            if let Some(prompt) = prompt.as_deref().filter(|prompt| !prompt.trim().is_empty()) {
+                lines.push(prompt.to_owned());
+            }
+            view.detail = lines.join("\n\n");
+        }
     }
 }
 

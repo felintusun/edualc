@@ -97,6 +97,7 @@ pub fn describe(name: &ToolName, input: &Value, cwd: &Path, depth: Depth) -> Too
         ToolName::Edualc(EdualcTool::SendMessage) => cards::edualc_message,
         ToolName::Edualc(EdualcTool::IncomingMessage) => cards::incoming_message,
         ToolName::Edualc(EdualcTool::ListSessions) => cards::list_sessions,
+        ToolName::Edualc(EdualcTool::StartSession) => cards::start_session,
         ToolName::Other(tool) if tool.starts_with("mcp__") => cards::mcp,
         ToolName::BashOutput
         | ToolName::KillShell
@@ -106,6 +107,7 @@ pub fn describe(name: &ToolName, input: &Value, cwd: &Path, depth: Depth) -> Too
     };
     card(&call, &mut view);
     cut_long_diff(&mut view);
+    reveal_hidden_in_view(&mut view);
     view
 }
 
@@ -139,7 +141,23 @@ pub fn describe_acp(call: &AcpCall, cwd: &Path, depth: Depth) -> ToolView {
         }
     }
     cut_long_diff(&mut view);
+    reveal_hidden_in_view(&mut view);
     view
+}
+
+fn reveal_hidden_in_view(view: &mut ToolView) {
+    let clean = |text: &mut String| {
+        if let std::borrow::Cow::Owned(revealed) = crate::sanitize::reveal_hidden(text) {
+            *text = revealed;
+        }
+    };
+    clean(&mut view.title);
+    clean(&mut view.summary);
+    clean(&mut view.detail);
+    clean(&mut view.markdown);
+    for (_, line) in &mut view.diff {
+        clean(line);
+    }
 }
 
 fn cut_long_diff(view: &mut ToolView) {
@@ -539,6 +557,26 @@ mod tests {
             "Ping 2 from A.\nMore.\n\nTo uds:/run/user/1000/cc-socks/2164.sock"
         );
         assert_eq!(by_address.summary_reads_as, Writing::Prose);
+    }
+
+    #[test]
+    fn start_session_card_names_the_program_and_folder() {
+        let view = describe(
+            &ToolName::Edualc(EdualcTool::StartSession),
+            &json!({
+                "backend": "opencode",
+                "cwd": "/work/sub",
+                "model": "opencode/big-pickle",
+                "prompt": "Run the tests\nand report",
+            }),
+            Path::new("/work"),
+            Depth::Full,
+        );
+        assert_eq!(view.title, "Start opencode session");
+        assert_eq!(view.summary, "sub · opencode/big-pickle · Run the tests …");
+        assert!(view.detail.contains("Folder: /work/sub"));
+        assert!(view.detail.contains("Model: opencode/big-pickle"));
+        assert!(view.detail.contains("Run the tests\nand report"));
     }
 
     #[test]

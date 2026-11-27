@@ -1241,7 +1241,7 @@ component EditArea inherits Rectangle {
 }
 
 // In place of the composer while a session another process runs is shown.
-// Before Claude Code starts in a folder not trusted yet: what it would run there.
+// Before a session starts in a folder not trusted yet: what the folder would run there.
 component TrustBar inherits Rectangle {
     border-radius: Theme.radius-l;
     border-width: 1px;
@@ -1258,7 +1258,9 @@ component TrustBar inherits Rectangle {
                 y: (parent.height - self.height) / 2;
             }
             Text {
-                text: "Do you trust the files in " + Session.project + "? Claude Code runs its hooks and settings on start.";
+                text: Session.program == "Claude Code"
+                    ? "Do you trust the files in " + Session.project + "? Claude Code runs its hooks and settings on start."
+                    : "Do you trust the files in " + Session.project + "? " + Session.program + " reads its settings on start.";
                 color: Theme.text;
                 wrap: word-wrap;
                 vertical-alignment: center;
@@ -1294,7 +1296,11 @@ component TrustBar inherits Rectangle {
         }
         // As the terminal's dialog lets one go on without them; asked again at the next start.
         Small {
-            text: "Without its settings, no MCP servers or claude.ai connectors run either, yours included. Trusting it also trusts it for Claude Code in the terminal.";
+            text: Session.program == "Claude Code"
+                ? "Without its settings, no MCP servers or claude.ai connectors run either, yours included. Trusting it also trusts it for Claude Code in the terminal."
+                : Session.program == "opencode"
+                ? "Without its settings, this folder's opencode.json and .opencode/ don't apply."
+                : "agy has no option to skip this folder's settings; open another folder if you don't trust it.";
             wrap: word-wrap;
         }
         FlexboxLayout {
@@ -1302,13 +1308,18 @@ component TrustBar inherits Rectangle {
             flex-wrap: FlexboxLayoutWrap.wrap;
             alignment: LayoutAlignment.end;
             spacing: Theme.space-s;
-            TextButton {
+            other := TextButton {
                 text: "Open another folder";
+                init => {
+                    if Session.program == "agy" {
+                        self.focus();
+                    }
+                }
                 clicked => { Sessions.browse-project(); }
             }
             // The focus comes here as the question shows, never to "Trust this folder": a stray
-            // Enter starts Claude Code with none of the folder's settings.
-            without := TextButton {
+            // Enter never trusts an untrusted folder.
+            if Session.program != "agy": without := TextButton {
                 text: "Start without its settings";
                 init => { self.focus(); }
                 clicked => { Session.start-without-folder-settings(); }

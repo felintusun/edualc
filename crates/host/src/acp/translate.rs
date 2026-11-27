@@ -19,7 +19,7 @@ use crate::external::acp::{
     PermissionAsked, PlanEntry, PlanStatus, Prompted, RpcError, StopReason, ToolCall, ToolStatus,
 };
 use crate::external::agy;
-use crate::external::tool_input::{Todo, TodoStatus, TodoWriteInput};
+use crate::external::tool_input::{StartSessionInput, Todo, TodoStatus, TodoWriteInput};
 use crate::external::wire::{
     self, Account, ApiMessage, AssistantError, CommandInfo, ContentBlock, ControlResponse,
     IncomingRequest, Initialized, ModeId, ModelInfo, ModelUsage, ProgramMode, ProgramModes,
@@ -32,7 +32,7 @@ pub(super) use calls::named;
 pub(crate) use usage::plan_limits;
 
 use super::Agent;
-use super::outbox::unwrapped;
+use super::outbox::{PermissionClass, acp_peer_prompt, unwrapped};
 use calls::{Entry, tool_result_effects};
 use forms::Form;
 use permissions::Permission;
@@ -58,12 +58,13 @@ pub enum Start {
     Fork(String),
 }
 
-/// How the agent starts edualc's messaging tool: this program, and the socket at which the
-/// tool reaches the adapter.
+/// How the agent starts edualc's messaging tool: this program, the socket at which the tool
+/// reaches the adapter, and whether this session may start further sessions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolServer {
     pub program: PathBuf,
     pub socket: PathBuf,
+    pub allow_spawn: bool,
 }
 
 /// What the translator asks its caller to do.
@@ -81,9 +82,15 @@ pub enum Effect {
         call: CallId,
         to: String,
         message: String,
+        class: PermissionClass,
     },
     /// The running sessions, to answer the call with.
     List(CallId),
+    /// Start a new detached session in edualcd, then answer the call with its name.
+    StartSession {
+        call: CallId,
+        input: StartSessionInput,
+    },
     /// The subagents agy keeps for `conversation` may have changed; if they did, the window is
     /// told their tasks (see [`super::brain`]).
     Subagents { conversation: String },
@@ -279,10 +286,14 @@ impl Translator {
 
     /// Returns the MCP servers the agent starts for the session: edualc's messaging tool.
     fn mcp_servers(&self) -> Vec<acp::McpServer> {
+        let mut args = vec![PathBuf::from(super::TOOL_FLAG), self.tool.socket.clone()];
+        if !self.tool.allow_spawn {
+            args.push(PathBuf::from(super::tool::NO_SPAWN_FLAG));
+        }
         vec![acp::McpServer {
             name: "edualc".to_owned(),
             command: self.tool.program.clone(),
-            args: vec![PathBuf::from(super::TOOL_FLAG), self.tool.socket.clone()],
+            args,
             env: Vec::new(),
         }]
     }
@@ -484,6 +495,12 @@ impl Translator {
                     self.apply_config_options(&opened.config_options);
                 }
                 self.phase = Phase::Ready(session.clone());
+                effects.push(Effect::ToWindow(Event::System(System::Init {
+                    session_id: self.id.clone(),
+                    model: self.model.clone().unwrap_or_default(),
+                    permission_mode: Mode::Unknown(self.mode.clone().unwrap_or_default()),
+                    cwd: self.cwd.clone(),
+                })));
                 if let Some(model) = self.model.clone() {
                     effects.push(self.set_model_request(session, model, None));
                 }
@@ -750,22 +767,49 @@ impl Translator {
         }
     }
 
-    /// Takes another session's message from the inbox. It comes in if you let its sender in,
-    /// or `peer_messages` lets all in; otherwise it waits while the window asks.
-    pub fn peer(&mut self, content: String, peer_messages: PeerMessages) -> Vec<Effect> {
-        let (name, body) = unwrapped(&content);
+    /// Allows future messages from a verified `sender` (such as a parent or spawned worker
+    /// session) to come in without asking.
+    pub fn let_sender_in(&mut self, sender: String) {
+        self.senders_let_in.insert(sender);
+    }
+
+    /// Takes another session's message from the inbox. It comes in if `verified_sender` was let
+    /// in, or `peer_messages` lets all in; otherwise it waits while the window asks.
+    pub fn peer(
+        &mut self,
+        content: String,
+        verified_sender: Option<&str>,
+        peer_messages: PeerMessages,
+    ) -> Vec<Effect> {
+        let (claimed, body) = unwrapped(&content);
         let let_in = match peer_messages {
             PeerMessages::LetAllIn => true,
-            PeerMessages::AskEachSender => name
-                .as_ref()
-                .is_some_and(|name| self.senders_let_in.contains(name)),
+            PeerMessages::AskEachSender => {
+                verified_sender.is_some_and(|name| self.senders_let_in.contains(name))
+            }
         };
         if let_in {
             return self.came_in(content);
         }
-        // A sender without a name can't be let in for later: each of its messages is asked.
-        let request = match IncomingRequest::incoming_message(name.as_deref(), body) {
-            Ok(request) => request,
+        // Only a sender verified by its running session record can be remembered for later; an
+        // unverified sender is asked every time.
+        let shown_sender = verified_sender.or(claimed.as_deref());
+        let request = match IncomingRequest::incoming_message(verified_sender, body) {
+            Ok(mut request) => {
+                if verified_sender.is_none()
+                    && let Some(claimed) = shown_sender
+                    && let IncomingRequest::CanUseTool { input, .. } = &mut request
+                    && let Ok(mut parsed) = serde_json::from_value::<
+                        crate::external::tool_input::IncomingMessageInput,
+                    >(input.clone())
+                {
+                    parsed.from = format!("{claimed} (unverified)");
+                    if let Ok(updated) = serde_json::to_value(parsed) {
+                        *input = updated;
+                    }
+                }
+                request
+            }
             Err(error) => {
                 tracing::warn!(%error, "a message waiting to come in can't be asked about: turned down");
                 return Vec::new();
@@ -819,7 +863,9 @@ impl Translator {
         }))];
         let prompt = match queued {
             Queued::User(prompt) => prompt,
-            Queued::Peer(text) => vec![acp::PromptBlock::Text { text }],
+            Queued::Peer(text) => vec![acp::PromptBlock::Text {
+                text: acp_peer_prompt(&text),
+            }],
         };
         self.busy = true;
         self.turn_tools = 0;
@@ -1450,6 +1496,7 @@ mod tests {
             ToolServer {
                 program: PathBuf::from("/usr/bin/edualc"),
                 socket: PathBuf::from("/run/user/1000/edualc-agy/tool.sock"),
+                allow_spawn: true,
             },
         )
     }
@@ -1463,6 +1510,7 @@ mod tests {
                 | Effect::Named(_)
                 | Effect::Send { .. }
                 | Effect::List(_)
+                | Effect::StartSession { .. }
                 | Effect::Subagents { .. }
                 | Effect::Quotas { .. } => None,
             })
@@ -1478,6 +1526,7 @@ mod tests {
                 | Effect::Named(_)
                 | Effect::Send { .. }
                 | Effect::List(_)
+                | Effect::StartSession { .. }
                 | Effect::Subagents { .. }
                 | Effect::Quotas { .. } => None,
             })
@@ -1626,6 +1675,7 @@ mod tests {
         ));
         effects.extend(translator.peer(
             "<cross-session-message from=\"calm-heron\">hello</cross-session-message>".to_owned(),
+            Some("calm-heron"),
             PeerMessages::LetAllIn,
         ));
         effects.extend(translator.window_said(&said(&Command::Shell {
@@ -2124,7 +2174,11 @@ mod tests {
             .and_then(|line| line.get("id").cloned())
             .expect("prompted");
         let envelope = "<cross-session-message from-name=\"tidy-otter-work-12\" from-mode=\"prompting\">\nHi there\n</cross-session-message>";
-        let peer = translator.peer(envelope.to_owned(), PeerMessages::LetAllIn);
+        let peer = translator.peer(
+            envelope.to_owned(),
+            Some("tidy-otter-work-12"),
+            PeerMessages::LetAllIn,
+        );
         let shown = window_lines(&peer);
         assert_eq!(
             shown.first().and_then(|line| line.pointer("/origin/name")),
@@ -2144,7 +2198,7 @@ mod tests {
             .expect("the peer's message prompted");
         assert_eq!(
             next.pointer("/params/prompt/0/text"),
-            Some(&json!(envelope))
+            Some(&json!(acp_peer_prompt(envelope)))
         );
     }
 
@@ -2156,9 +2210,11 @@ mod tests {
                 "<cross-session-message from-name=\"{name}\" from-mode=\"prompting\">\n{text}\n</cross-session-message>"
             )
         };
-        let asked = window_lines(
-            &translator.peer(from("tidy-otter", "First"), PeerMessages::AskEachSender),
-        );
+        let asked = window_lines(&translator.peer(
+            from("tidy-otter", "First"),
+            Some("tidy-otter"),
+            PeerMessages::AskEachSender,
+        ));
         let [card] = asked.as_slice() else {
             panic!("one question: {asked:?}");
         };
@@ -2189,9 +2245,11 @@ mod tests {
         ));
         assert!(turned_down.is_empty(), "{turned_down:?}");
 
-        let asked = window_lines(
-            &translator.peer(from("tidy-otter", "Second"), PeerMessages::AskEachSender),
-        );
+        let asked = window_lines(&translator.peer(
+            from("tidy-otter", "Second"),
+            Some("tidy-otter"),
+            PeerMessages::AskEachSender,
+        ));
         let request = asked
             .first()
             .and_then(|card| card.get("request_id"))
@@ -2206,18 +2264,35 @@ mod tests {
                 .iter()
                 .find_map(|line| line.pointer("/params/prompt/0/text"))
                 .cloned(),
-            Some(json!(from("tidy-otter", "Second")))
+            Some(json!(acp_peer_prompt(&from("tidy-otter", "Second"))))
         );
 
-        let unasked = translator.peer(from("tidy-otter", "Third"), PeerMessages::AskEachSender);
+        let unasked = translator.peer(
+            from("tidy-otter", "Third"),
+            Some("tidy-otter"),
+            PeerMessages::AskEachSender,
+        );
         assert!(
             window_lines(&unasked)
                 .iter()
                 .all(|line| line.get("type") != Some(&json!("control_request"))),
-            "the sender was let in"
+            "the verified sender was let in"
         );
-        let other =
-            window_lines(&translator.peer(from("calm-heron", "Hi"), PeerMessages::AskEachSender));
+        // A spoofed from-name without a verified PID record is still asked.
+        let spoofed = window_lines(&translator.peer(
+            from("tidy-otter", "Spoofed"),
+            None,
+            PeerMessages::AskEachSender,
+        ));
+        assert_eq!(
+            spoofed.first().and_then(|line| line.get("type")),
+            Some(&json!("control_request"))
+        );
+        let other = window_lines(&translator.peer(
+            from("calm-heron", "Hi"),
+            Some("calm-heron"),
+            PeerMessages::AskEachSender,
+        ));
         assert_eq!(
             other.first().and_then(|line| line.get("type")),
             Some(&json!("control_request"))
@@ -2330,7 +2405,7 @@ mod tests {
         assert!(
             matches!(
                 sent.as_slice(),
-                [Effect::Send { call: CallId(4), to, message }] if to == "calm-heron" && message == "hi"
+                [Effect::Send { call: CallId(4), to, message, class: PermissionClass::Prompting }] if to == "calm-heron" && message == "hi"
             ),
             "one message sent, and nothing else: {sent:?}"
         );
@@ -2465,6 +2540,7 @@ mod tests {
                     | Effect::Named(_)
                     | Effect::Send { .. }
                     | Effect::List(_)
+                    | Effect::StartSession { .. }
                     | Effect::Quotas { .. } => None,
                 })
                 .collect::<Vec<_>>()

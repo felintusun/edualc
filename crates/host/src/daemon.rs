@@ -311,6 +311,7 @@ mod tests {
             model: None,
             folder_configuration: FolderConfiguration::Read,
             sign_in: crate::provider::SignInWith::Account,
+            origin: crate::provider::Origin::User,
         }
     }
 
@@ -328,7 +329,7 @@ mod tests {
 
     fn reporting() -> Reporting {
         Reporting {
-            states: None,
+            updates: None,
             keeper: no_keeper(),
         }
     }
@@ -466,6 +467,19 @@ mod tests {
             connection.handle(ToDaemon::EndHosted { hosted }),
             vec![Effect::Hub(Ask::EndHosted { hosted })],
             "any session, shown here or not"
+        );
+        let request = crate::ipc::ActId::default().next();
+        assert_eq!(
+            connection.handle(ToDaemon::Spawn {
+                request,
+                launch: launch(),
+                prompt: Some("hi".to_owned()),
+            }),
+            vec![Effect::Hub(Ask::Spawn {
+                request,
+                launch: launch(),
+                prompt: Some("hi".to_owned()),
+            })]
         );
     }
 
@@ -944,6 +958,7 @@ mod tests {
             .kill_on_drop(true);
         spawn::Spawned {
             child: command.spawn().expect("cat runs"),
+            cwd: PathBuf::from("/tmp"),
         }
     }
 
@@ -956,8 +971,9 @@ mod tests {
         );
         let (_orders, commands) = mpsc::channel(8);
         let (keeper, mut jobs) = mpsc::channel(8);
+        let (updates_tx, mut updates_rx) = mpsc::unbounded_channel();
         let reporting = Reporting {
-            states: None,
+            updates: Some(updates_tx),
             keeper,
         };
         Session::new(HostedId::default().next())
@@ -966,6 +982,7 @@ mod tests {
                 running("printf", &["%s\\n", &init]),
                 commands,
                 None,
+                None,
                 reporting,
             )
             .await;
@@ -973,6 +990,55 @@ mod tests {
             panic!("the keeper hears the agent's id");
         };
         assert_eq!((from, to.as_str()), (first, agents));
+        assert!(matches!(
+            updates_rx.try_recv(),
+            Ok((_, super::session::SessionUpdate::Identified(id))) if id.as_str() == agents
+        ));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_detached_acp_spawn_answers_with_the_agents_renamed_session() {
+        let agents = "66666666-7777-4888-9999-aaaaaaaaaaaa";
+        let init = format!(
+            r#"{{"System":{{"subtype":"init","session_id":"{agents}","model":"big-pickle","permissionMode":"default","cwd":"/tmp"}}}}"#
+        );
+        let (_orders, commands) = mpsc::channel(8);
+        let (outbox, mut answers) = mpsc::channel(8);
+        let request = crate::ipc::ActId::default().next();
+        let hosted = HostedId::default().next();
+        let place = Place {
+            cwd: PathBuf::from("/tmp"),
+            session: launch().conversation.id().clone(),
+        };
+        Session::with_driver(hosted, Driver::Acp)
+            .event_loop(
+                place,
+                running("printf", &["%s\\n", &init]),
+                commands,
+                None,
+                Some(super::session::SpawnReply {
+                    request,
+                    outbox,
+                    prompt: None,
+                    parent: None,
+                }),
+                reporting(),
+            )
+            .await;
+        let expected_id = SessionId::try_from(agents.to_owned()).expect("a session id");
+        let expected_name =
+            crate::sessions::MessagingName::of(&expected_id, Path::new("/tmp")).to_string();
+        assert_eq!(
+            answers.try_recv().ok(),
+            Some(FromDaemon::Spawned {
+                request,
+                result: Ok(crate::ipc::SpawnedSession {
+                    hosted,
+                    session: expected_id,
+                    name: expected_name,
+                }),
+            })
+        );
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -1010,7 +1076,7 @@ mod tests {
             orders.send(Command::Line(bye)).await.expect("queued");
         });
         let session = Session::new(HostedId::default().next())
-            .event_loop(place(), process, commands, None, reporting())
+            .event_loop(place(), process, commands, None, None, reporting())
             .await;
         attach.await.expect("the attaching task");
         assert_eq!(session.lines_in, 1);
@@ -1044,6 +1110,7 @@ mod tests {
                     place,
                     running("sleep", &["30"]),
                     commands,
+                    None,
                     None,
                     reporting(),
                 )

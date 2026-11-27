@@ -23,17 +23,16 @@ so you can copy what you still need from it. Their transcripts are in `~/.claude
 
 ![A cloned folder's hook, environment and MCP server, listed before anything runs](screenshots/trust.webp)
 
-A folder's hooks and settings take effect the moment Claude Code starts there. In a terminal,
-Claude Code asks first whether you trust the folder, but the mode edualc runs it in (`claude -p`)
-skips that question. So the window asks instead, for any folder that neither you in a terminal
-nor this window has trusted. Trusting it here trusts it for Claude Code in the terminal too, as
-the card says: edualc records it in `~/.claude.json`, as the terminal's question would, since
-Claude Code applies a folder's own permission rules only in a folder it counts as trusted. For a
-folder you trusted here before, a bar asks once whether to trust it for Claude Code too; "Not for
-this folder" is kept.
+A folder's hooks, MCP servers and project instructions take effect the moment a session starts
+there. In a terminal, Claude Code asks first whether you trust the folder, while `claude -p`,
+agy and opencode don't. So the window asks instead, for any folder that neither you in a terminal
+nor this window has trusted. For Claude Code, trusting a folder here records it in
+`~/.claude.json` too, as the card says, since Claude Code applies a folder's own permission rules
+only in a folder it counts as trusted. For a folder you trusted here before, a bar asks once
+whether to trust it for Claude Code too; "Not for this folder" is kept.
 
-It lists what the folder's `.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json`
-would run or set:
+It lists what the folder's `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`,
+`opencode.json`, `opencode.jsonc`, `.opencode/`, `.gemini/` and `AGENTS.md` would run or set:
 
 - hooks, with what they do: the command they run, the URL they send to, the MCP tool they call,
   or that they ask a model;
@@ -198,10 +197,17 @@ the name holds from the first start.
 
 ### Messages that wait to be let in
 
-Messages from other sessions to an agy or opencode session come in without asking. In the
-settings you can have each new sender's first message wait until you let it in instead. The
-session then shows it on a card: let it in, turn it down, or let in that sender's messages for
-the rest of the session. A message you turn down never reaches the agent, and its turn goes on.
+By default, each new sender's first message to an agy or opencode session waits until you let it
+in. The session shows it on a card: let it in, turn it down, or let in that sender's messages
+for the rest of the session. A message you turn down never reaches the agent, and its turn goes
+on. A sender whose process matches no session record is marked as unverified and can't be allowed
+for the rest of the session. In the settings you can let all messages come in without asking
+instead.
+
+An agy or opencode session can also ask your permission (via its `start_session` tool) to start
+a new Claude Code, agy or opencode session in the same repository. The new session and its parent
+can message each other straight away, and a session started by another session can't start
+further sessions.
 
 Messages to a Claude Code session follow Claude Code's own `crossSessionInbound` setting. By
 default Claude Code holds a message from a session that bypasses permissions when yours asks, or
@@ -405,8 +411,8 @@ program: a new session with another program starts with that program's default.
   as each turn ends.
 - **Context:** how full the model's context is, as agy and opencode tell it, shows as it does for
   Claude Code.
-- **Not available with agy:** shell commands (`!`), side questions (`/btw`), plan review comments,
-  and the trust question.
+- **Not available with agy:** shell commands (`!`), side questions (`/btw`), and plan review
+  comments.
 
 ### opencode
 

@@ -143,7 +143,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 43;
+pub const PROTOCOL: u32 = 44;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -209,6 +209,13 @@ pub enum ToDaemon {
     Start {
         key: Generation,
         launch: Launch,
+    },
+    /// Starts a session without attaching a window to it, optionally sending a first prompt;
+    /// answered by [`FromDaemon::Spawned`] with the same `request`.
+    Spawn {
+        request: ActId,
+        launch: Launch,
+        prompt: Option<String>,
     },
     /// A piece of a serialized [`crate::agent::Command`] for the session; the last piece ends it.
     Command {
@@ -500,6 +507,21 @@ pub enum FromDaemon {
         key: Generation,
         summary: crate::changes::Summary,
     },
+    /// A detached session started, or why it didn't; answers [`ToDaemon::Spawn`].
+    Spawned {
+        request: ActId,
+        result: Result<SpawnedSession, StartFailure>,
+    },
+}
+
+/// A session started in the daemon with no window attached yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpawnedSession {
+    pub hosted: HostedId,
+    pub session: SessionId,
+    /// The name other sessions message it by.
+    pub name: String,
 }
 
 /// The clipboard's image, decoded, or why there is none.

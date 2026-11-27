@@ -126,13 +126,16 @@ impl<F: Frontend> App<F> {
                 return;
             }
         };
-        // As the card says: trusted for Claude Code too, so its permission rules apply.
-        self.ask_daemon(
-            Act::TrustForClaudeCode {
-                folder: cwd.clone(),
-            },
-            Acting::Desktop,
-        );
+        // As the card says: for Claude Code, trusted in `~/.claude.json` too so its permission
+        // rules apply.
+        if self.status.backend == crate::provider::Backend::Claude {
+            self.ask_daemon(
+                Act::TrustForClaudeCode {
+                    folder: cwd.clone(),
+                },
+                Acting::Desktop,
+            );
+        }
         self.change_settings(settings::Change::Trust(cwd));
         self.launch(resume, FolderConfiguration::Read);
         self.view.focus_composer();
@@ -202,11 +205,21 @@ impl<F: Frontend> App<F> {
                 return;
             }
         };
-        self.chat.info(
-            "Started without this folder's settings: its hooks, permissions, environment and \
-             MCP servers don't apply, and neither do your own MCP servers or claude.ai \
-             connectors.",
-        );
+        let note = match self.status.backend {
+            crate::provider::Backend::Claude => {
+                "Started without this folder's settings: its hooks, permissions, environment and \
+                 MCP servers don't apply, and neither do your own MCP servers or claude.ai \
+                 connectors."
+            }
+            crate::provider::Backend::Opencode => {
+                "Started without this folder's settings: its opencode.json and .opencode/ \
+                 don't apply."
+            }
+            crate::provider::Backend::Agy => {
+                "Started with this folder's settings: agy has no option to skip them."
+            }
+        };
+        self.chat.info(note);
         self.launch(resume, FolderConfiguration::Skipped);
         self.view.focus_composer();
     }

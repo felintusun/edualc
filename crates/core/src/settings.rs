@@ -79,9 +79,9 @@ pub struct RecentProject {
 #[serde(rename_all = "snake_case")]
 pub enum PeerMessages {
     /// You're asked before the first message from each sender, in each session.
+    #[default]
     AskEachSender,
     /// Every message comes in without asking, as between Claude Code's own sessions.
-    #[default]
     LetAllIn,
 }
 
@@ -882,7 +882,7 @@ new_projects_in = \"/work\"
             Change::SendWith(SendKey::CtrlEnter),
             Change::HanText(CjkLanguage::Korean),
             Change::NewProjectsIn(Some(PathBuf::from("/work"))),
-            Change::PeerMessages(PeerMessages::AskEachSender),
+            Change::PeerMessages(PeerMessages::LetAllIn),
             Change::ProjectSort(ProjectSort::Recent),
         ];
         let mut expected = Settings::default();

@@ -4183,9 +4183,13 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn opencode_can_fork_watched_session_and_takes_system_commands() {
-        let mut test = TestApp::start(None, Settings::default());
-        test.app.begin(Vec::new(), Vec::new(), None, None, None);
         let proj = PathBuf::from("/tmp/proj-opencode-fork");
+        let settings = Settings {
+            trusted_folders: vec![proj.clone()],
+            ..Settings::default()
+        };
+        let mut test = TestApp::start(None, settings);
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
         let id = SessionId::new_random();
         let live = LiveSession {
             pid: 0,

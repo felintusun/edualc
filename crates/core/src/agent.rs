@@ -354,6 +354,7 @@ mod tests {
             model: None,
             folder_configuration: FolderConfiguration::Read,
             sign_in: SignInWith::Account,
+            origin: crate::provider::Origin::User,
         };
 
         let mut prompted = Agent::start(&link, Generation::default(), launch()).expect("sent");

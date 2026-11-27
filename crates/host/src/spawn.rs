@@ -50,6 +50,8 @@ pub enum Error {
 #[derive(Debug)]
 pub struct Spawned {
     pub child: Child,
+    /// The canonicalized folder the process runs in.
+    pub cwd: PathBuf,
 }
 
 /// Starts the process; `runtime` is the daemon's, which the process's pipes and exit are waited
@@ -140,6 +142,7 @@ pub fn spawn(launch: &Launch, runtime: &tokio::runtime::Handle) -> Result<Spawne
     let _in_runtime = runtime.enter();
     Ok(Spawned {
         child: command.spawn().map_err(Error::Start)?,
+        cwd,
     })
 }
 
@@ -172,6 +175,14 @@ fn spawn_acp(
     if let Some(model) = &launch.model {
         command.arg(format!("--model={}", model_name(model)?));
     }
+    if let crate::provider::Origin::Session { parent } = &launch.origin {
+        command.arg(format!("--spawned-by={parent}"));
+    }
+    if launch.backend == crate::provider::Backend::Opencode
+        && launch.folder_configuration == FolderConfiguration::Skipped
+    {
+        command.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+    }
     for variable in INHERITED_SESSION {
         command.env_remove(variable);
     }
@@ -184,6 +195,7 @@ fn spawn_acp(
     let _in_runtime = runtime.enter();
     Ok(Spawned {
         child: command.spawn().map_err(Error::Adapter)?,
+        cwd: cwd.to_path_buf(),
     })
 }
 

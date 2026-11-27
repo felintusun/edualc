@@ -113,7 +113,8 @@ impl Connected {
                     | FromDaemon::OverviewChunk { .. }
                     | FromDaemon::SettingsNotKept(_)
                     | FromDaemon::Created { .. }
-                    | FromDaemon::TurnChanged { .. }) => early.push(message),
+                    | FromDaemon::TurnChanged { .. }
+                    | FromDaemon::Spawned { .. }) => early.push(message),
                 }
             }
         };

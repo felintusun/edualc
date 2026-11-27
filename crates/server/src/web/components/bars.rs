@@ -36,19 +36,26 @@ pub fn WatchBar() -> Element {
     }
 }
 
-/// Before Claude Code starts in a folder not trusted yet: what it would run there.
+/// Before a session starts in a folder not trusted yet: what the folder would run there.
 #[component]
 pub fn TrustBar() -> Element {
     let view = use_context::<View>();
     let dialogs = use_context::<super::pages::DialogOpen>();
     let session = view.session.read();
     let runs = !session.trust_runs.is_empty();
+    let is_claude = session.program == "Claude Code";
+    let is_opencode = session.program == "opencode";
+    let is_agy = session.program == "agy";
     rsx! {
         div { class: "dock-bar warned",
             div { class: "dock-bar-heading",
                 Icon { icon: Lucide::ShieldExclamationPoint, class: "warning" }
                 div { class: "dock-bar-text",
-                    "Do you trust the files in {session.project}? Claude Code runs its hooks and settings on start."
+                    if is_claude {
+                        "Do you trust the files in {session.project}? Claude Code runs its hooks and settings on start."
+                    } else {
+                        "Do you trust the files in {session.project}? {session.program} reads its settings on start."
+                    }
                 }
             }
             // What it would run, as read from its settings and .mcp.json (plain text, as
@@ -69,18 +76,33 @@ pub fn TrustBar() -> Element {
             }
             // As the terminal's dialog lets one go on without them; asked again at the next start.
             div { class: "dock-bar-note",
-                "Without its settings, no MCP servers or claude.ai connectors run either, yours included. Trusting it also trusts it for Claude Code in the terminal."
+                if is_claude {
+                    "Without its settings, no MCP servers or claude.ai connectors run either, yours included. Trusting it also trusts it for Claude Code in the terminal."
+                } else if is_opencode {
+                    "Without its settings, this folder's opencode.json and .opencode/ don't apply."
+                } else {
+                    "agy has no option to skip this folder's settings; open another folder if you don't trust it."
+                }
             }
             div { class: "dock-bar-actions",
                 // The dialog of folders, over the question, which stays if none is chosen.
-                Button { onclick: move |_| dialogs.open_folder(view), "Open another folder" }
-                // The focus comes here as the question shows, never to "Trust this folder": a
-                // stray Enter starts Claude Code with none of the folder's settings.
-                button {
-                    class: "button",
-                    onmounted: take_focus,
-                    onclick: move |_| view.act(Action::StartWithoutFolderSettings),
-                    "Start without its settings"
+                if is_agy {
+                    button {
+                        class: "button",
+                        onmounted: take_focus,
+                        onclick: move |_| dialogs.open_folder(view),
+                        "Open another folder"
+                    }
+                } else {
+                    Button { onclick: move |_| dialogs.open_folder(view), "Open another folder" }
+                    // The focus comes here as the question shows, never to "Trust this folder": a
+                    // stray Enter never trusts an untrusted folder.
+                    button {
+                        class: "button",
+                        onmounted: take_focus,
+                        onclick: move |_| view.act(Action::StartWithoutFolderSettings),
+                        "Start without its settings"
+                    }
                 }
                 Button {
                     primary: true,

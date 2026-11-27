@@ -204,6 +204,18 @@ pub struct IncomingMessageInput {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListSessionsInput {}
 
+/// edualc's tool starting a new session in the daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartSessionInput {
+    pub backend: crate::provider::Backend,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+}
+
 /// A tool call the window knows, by the tool it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KnownCall {
@@ -217,6 +229,7 @@ pub enum KnownCall {
     Questions(Questions),
     SendMessage(SendMessageInput),
     ListSessions(ListSessionsInput),
+    StartSession(StartSessionInput),
 }
 
 impl KnownCall {
@@ -233,6 +246,7 @@ impl KnownCall {
             Self::Questions(_) => ToolName::AskUserQuestion,
             Self::SendMessage(_) => ToolName::Edualc(EdualcTool::SendMessage),
             Self::ListSessions(_) => ToolName::Edualc(EdualcTool::ListSessions),
+            Self::StartSession(_) => ToolName::Edualc(EdualcTool::StartSession),
         }
     }
 
@@ -253,6 +267,7 @@ impl KnownCall {
             Self::Questions(input) => serde_json::to_value(input),
             Self::SendMessage(input) => serde_json::to_value(input),
             Self::ListSessions(input) => serde_json::to_value(input),
+            Self::StartSession(input) => serde_json::to_value(input),
         }
     }
 }

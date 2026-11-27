@@ -6,13 +6,17 @@ use std::process::Stdio;
 use tokio::process::{Child, Command};
 
 use crate::external::acp::{AgyArguments, AgyQuestion, RpcError, SwarmAction, ToolCall};
-use crate::external::tool_input::{AgentInput, KnownCall, ListSessionsInput, SendMessageInput};
+use crate::external::tool_input::{
+    AgentInput, KnownCall, ListSessionsInput, SendMessageInput, StartSessionInput,
+};
 use crate::external::wire::{Question, QuestionOption, Questions};
 
 /// The tool agy sees edualc's messaging tool as, by the MCP server's name and the tool's.
 const AGY_SEND: &str = "mcp_edualc_send_message";
 /// edualc's tool listing the sessions, as agy names it.
 const AGY_LIST: &str = "mcp_edualc_list_sessions";
+/// edualc's tool starting a new session, as agy names it.
+const AGY_START: &str = "mcp_edualc_start_session";
 
 /// The agents edualc runs through the Agent Client Protocol, and what each does its own way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum, strum::Display)]
@@ -125,6 +129,14 @@ impl Agent {
                         message: given.message.unwrap_or_default(),
                     })),
                     AGY_LIST => Some(KnownCall::ListSessions(ListSessionsInput {})),
+                    AGY_START => given.backend.map(|backend| {
+                        KnownCall::StartSession(StartSessionInput {
+                            backend,
+                            cwd: given.cwd,
+                            model: given.model,
+                            prompt: given.prompt,
+                        })
+                    }),
                     // A swarm's board, read as a message to it.
                     "post_message" => Some(KnownCall::SendMessage(SendMessageInput {
                         to: "the board".to_owned(),

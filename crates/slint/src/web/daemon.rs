@@ -37,6 +37,7 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
             // Nothing is written to a disk, and nothing in the demo changes but by the script;
             // the page's daemon serves this window alone, and ends with the page.
             ToDaemon::Hello { .. }
+            | ToDaemon::Spawn { .. }
             | ToDaemon::Attach { .. }
             | ToDaemon::Detach { .. }
             | ToDaemon::EndHosted { .. }

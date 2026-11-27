@@ -7,12 +7,12 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use crate::ids::SessionId;
-use crate::ipc::{FromDaemon, Generation, Hosted, HostedId, HostedState, StartFailure};
+use crate::ipc::{ActId, FromDaemon, Generation, Hosted, HostedId, HostedState, StartFailure};
 use crate::provider::{Launch, SignInWith};
 use crate::snapshots;
 
 use super::connection::{Ask, WindowId};
-use super::session::{Command, Reporting, host};
+use super::session::{Command, Reporting, SessionUpdate, SpawnReply, host};
 use super::{QUEUE, tell};
 
 /// What the hub is told.
@@ -57,6 +57,13 @@ pub(super) struct Hub {
 pub(super) enum Step {
     /// A new session, as `id`, shown under the window's key.
     Start { id: HostedId, launch: Launch },
+    /// A new detached session, as `id`, answered to the caller once open.
+    Spawn {
+        id: HostedId,
+        request: ActId,
+        launch: Launch,
+        prompt: Option<String>,
+    },
     /// To a session.
     Tell { id: HostedId, command: Order },
     /// Something the window is told.
@@ -86,7 +93,8 @@ impl Hub {
     ) -> Self {
         let mut windows: BTreeMap<WindowId, mpsc::Sender<FromDaemon>> = BTreeMap::new();
         let mut orders: BTreeMap<HostedId, mpsc::Sender<Command>> = BTreeMap::new();
-        let (states_tx, mut state_updates) = mpsc::unbounded_channel::<(HostedId, HostedState)>();
+        let (updates_tx, mut session_updates) =
+            mpsc::unbounded_channel::<(HostedId, SessionUpdate)>();
         let mut tasks = JoinSet::new();
         // Which session each task runs: one that panics gives back no `Session` to say.
         let mut hosting: BTreeMap<tokio::task::Id, HostedId> = BTreeMap::new();
@@ -117,8 +125,42 @@ impl Hub {
                                         runtime.clone(),
                                         commands,
                                         shown,
+                                        None,
                                         Reporting {
-                                            states: Some(states_tx.clone()),
+                                            updates: Some(updates_tx.clone()),
+                                            keeper: keeper.clone(),
+                                        },
+                                    ));
+                                    hosting.insert(task.id(), id);
+                                }
+                                Step::Spawn {
+                                    id,
+                                    request,
+                                    launch,
+                                    prompt,
+                                } => {
+                                    let (order, commands) = mpsc::channel(QUEUE);
+                                    orders.insert(id, order);
+                                    let parent = match &launch.origin {
+                                        crate::provider::Origin::User => None,
+                                        crate::provider::Origin::Session { parent } => {
+                                            Some(parent.clone())
+                                        }
+                                    };
+                                    let task = tasks.spawn(host(
+                                        id,
+                                        launch,
+                                        runtime.clone(),
+                                        commands,
+                                        None,
+                                        Some(SpawnReply {
+                                            request,
+                                            outbox: outbox.clone(),
+                                            prompt,
+                                            parent,
+                                        }),
+                                        Reporting {
+                                            updates: Some(updates_tx.clone()),
                                             keeper: keeper.clone(),
                                         },
                                     ));
@@ -140,7 +182,10 @@ impl Hub {
                     // The daemon ends: the sessions' orders close, and each ends.
                     None => break,
                 },
-                Some((id, state)) = state_updates.recv() => self.set_state(id, state),
+                Some((id, update)) = session_updates.recv() => match update {
+                    SessionUpdate::State(state) => self.set_state(id, state),
+                    SessionUpdate::Identified(session) => self.identify(id, session),
+                },
                 Some(ended) = tasks.join_next_with_id() => {
                     let task = match &ended {
                         Ok((task, _)) => *task,
@@ -202,7 +247,7 @@ impl Hub {
                         }
                         shutting_down = true;
                     }
-                    Step::Start { .. } | Step::Answer(_) => {}
+                    Step::Start { .. } | Step::Spawn { .. } | Step::Answer(_) => {}
                 }
             }
             running.send_replace(self.sessions.len());
@@ -248,6 +293,34 @@ impl Hub {
                     },
                 );
                 vec![Step::Start { id, launch }, Step::Changed]
+            }
+            Ask::Spawn {
+                request,
+                launch,
+                prompt,
+            } => {
+                self.last = self.last.next();
+                let id = self.last;
+                self.sessions.insert(
+                    id,
+                    Kept {
+                        cwd: launch.cwd.clone(),
+                        session: launch.conversation.id().clone(),
+                        backend: launch.backend,
+                        sign_in: launch.sign_in,
+                        shown: None,
+                        state: HostedState::Idle,
+                    },
+                );
+                vec![
+                    Step::Spawn {
+                        id,
+                        request,
+                        launch,
+                        prompt,
+                    },
+                    Step::Changed,
+                ]
             }
             Ask::Line { key, line } => match self.shown_as(window, key) {
                 Some(id) => vec![Step::Tell {
@@ -346,6 +419,17 @@ impl Hub {
             return Vec::new();
         }
         kept.state = state;
+        vec![Step::Changed]
+    }
+
+    pub(super) fn identify(&mut self, id: HostedId, session: SessionId) -> Vec<Step> {
+        let Some(kept) = self.sessions.get_mut(&id) else {
+            return Vec::new();
+        };
+        if kept.session == session {
+            return Vec::new();
+        }
+        kept.session = session;
         vec![Step::Changed]
     }
 

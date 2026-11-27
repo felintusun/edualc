@@ -35,6 +35,14 @@ pub enum Error {
     NoStart,
 }
 
+/// A message posted into the inbox, paired with the sender's name if the connecting process's
+/// PID matches a running session record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomingPost {
+    pub content: String,
+    pub verified_sender: Option<String>,
+}
+
 /// The inbox, open: its socket listens, and its record and key are published until it is
 /// dropped.
 #[derive(Debug)]
@@ -42,6 +50,8 @@ pub struct Inbox {
     listener: UnixListener,
     token: Token,
     published: Published,
+    /// Where running sessions' records live, to verify a peer's PID against its record.
+    sessions: PathBuf,
     /// What the record says, to say it again under another id.
     record: SessionRecord,
 }
@@ -150,6 +160,7 @@ impl Inbox {
             listener,
             token,
             published,
+            sessions,
             record,
         };
         inbox.publish()?;
@@ -181,7 +192,7 @@ impl Inbox {
 
     /// Takes the next peer's connection and reads what it posts, in a task of its own: each
     /// message, once the peer authenticated, goes to `posted`.
-    pub async fn take(&self, posted: &mpsc::Sender<String>) {
+    pub async fn take(&self, posted: &mpsc::Sender<IncomingPost>) {
         let stream = match self.listener.accept().await {
             Ok((stream, _)) => stream,
             Err(error) => {
@@ -190,7 +201,8 @@ impl Inbox {
             }
         };
         let token = Token(self.token.0.clone());
-        tokio::spawn(read_posted(stream, token, posted.clone()));
+        let sessions = self.sessions.clone();
+        tokio::spawn(read_posted(stream, token, sessions, posted.clone()));
     }
 
     pub fn socket(&self) -> &Path {
@@ -199,7 +211,18 @@ impl Inbox {
 }
 
 /// Reads what one peer posts: an `auth` line with the token, then messages.
-async fn read_posted(stream: UnixStream, token: Token, posted: mpsc::Sender<String>) {
+async fn read_posted(
+    stream: UnixStream,
+    token: Token,
+    sessions: PathBuf,
+    posted: mpsc::Sender<IncomingPost>,
+) {
+    let verified_sender = stream
+        .peer_cred()
+        .ok()
+        .and_then(|cred| cred.pid())
+        .and_then(|pid| u32::try_from(pid).ok())
+        .and_then(|pid| super::outbox::verified_sender(&sessions, pid));
     let mut lines = BufReader::new(stream.take(POSTED_BYTES)).lines();
     let authenticated = match lines.next_line().await {
         Ok(Some(line)) => match serde_json::from_str::<InboxLine>(&line) {
@@ -226,7 +249,14 @@ async fn read_posted(stream: UnixStream, token: Token, posted: mpsc::Sender<Stri
         let Some(text) = message.into_text() else {
             continue;
         };
-        if posted.send(text).await.is_err() {
+        if posted
+            .send(IncomingPost {
+                content: text,
+                verified_sender: verified_sender.clone(),
+            })
+            .await
+            .is_err()
+        {
             return;
         }
     }
