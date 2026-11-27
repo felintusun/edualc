@@ -138,28 +138,31 @@ pub fn build_with(
     let paths: Vec<&Path> = entries.iter().map(|entry| entry.path.as_path()).collect();
     let names = distinct_names(&paths);
 
+    let project_paths: HashSet<PathBuf> = entries.iter().map(|entry| entry.path.clone()).collect();
     let mut cards = Vec::with_capacity(entries.len());
-    let mut waiting = Vec::new();
-    let mut matched_hosted: HashSet<HostedId> = HashSet::new();
-    let mut matched_live: HashSet<SessionId> = HashSet::new();
+    let mut build = CardBuild {
+        live,
+        hosted,
+        project_paths: &project_paths,
+        matched_hosted: HashSet::new(),
+        matched_live: HashSet::new(),
+        waiting: Vec::new(),
+    };
 
     for (entry, name) in entries.into_iter().zip(names) {
         let mark = options.marks.get(&entry.path);
         let pinned = mark == Some(&ProjectMark::Pinned);
         let hidden = mark == Some(&ProjectMark::Hidden);
-        let card = build_card(
-            &entry,
-            &name,
-            pinned,
-            hidden,
-            live,
-            hosted,
-            &mut matched_hosted,
-            &mut matched_live,
-            &mut waiting,
-        );
+        let card = build_card(&entry, &name, pinned, hidden, &mut build);
         cards.push(card);
     }
+
+    let CardBuild {
+        matched_hosted,
+        mut matched_live,
+        mut waiting,
+        ..
+    } = build;
 
     // Waiting sessions whose folder wasn't turned into a card (for instance `$HOME`) keep
     // showing under "Needs you" so nothing waiting for an answer goes unseen.
@@ -335,47 +338,61 @@ fn matches_known_project(projects: &[ProjectOverview], hosted: &Hosted) -> bool 
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "card assembly takes the project, its flags, the live/hosted/waiting slices, and dedup sets"
-)]
+/// Shared state across project cards so each hosted or live session is claimed by at most one
+/// card and counted once in `waiting`.
+struct CardBuild<'a> {
+    live: &'a [LiveSession],
+    hosted: &'a [Hosted],
+    project_paths: &'a HashSet<PathBuf>,
+    matched_hosted: HashSet<HostedId>,
+    matched_live: HashSet<SessionId>,
+    waiting: Vec<WaitingItem>,
+}
+
 fn build_card(
     project: &ProjectOverview,
     project_name: &str,
     pinned: bool,
     hidden: bool,
-    live: &[LiveSession],
-    hosted: &[Hosted],
-    matched_hosted: &mut HashSet<HostedId>,
-    matched_live: &mut HashSet<SessionId>,
-    waiting: &mut Vec<WaitingItem>,
+    build: &mut CardBuild<'_>,
 ) -> Card {
     let saved_by_id: BTreeMap<&SessionId, &SessionInfo> = project
         .sessions
         .iter()
         .map(|session| (&session.id, session))
         .collect();
-    let live_by_id: BTreeMap<&SessionId, &LiveSession> =
-        live.iter().map(|session| (&session.id, session)).collect();
+    let live_by_id: BTreeMap<&SessionId, &LiveSession> = build
+        .live
+        .iter()
+        .map(|session| (&session.id, session))
+        .collect();
 
     let mut sessions = Vec::new();
     let mut active_ids: HashSet<SessionId> = HashSet::new();
     let mut needs_you = 0_usize;
     let mut running = 0_usize;
 
-    let project_hosted: Vec<&Hosted> = hosted
+    // A running session belongs to the card for its own working folder when one exists; only
+    // when no card exists for `item.cwd` does a parent repository card claim it via `saved_by_id`.
+    let project_hosted: Vec<&Hosted> = build
+        .hosted
         .iter()
-        .filter(|item| item.cwd == project.path || saved_by_id.contains_key(&item.session))
+        .filter(|item| {
+            !build.matched_hosted.contains(&item.id)
+                && (item.cwd == project.path
+                    || (!build.project_paths.contains(&item.cwd)
+                        && saved_by_id.contains_key(&item.session)))
+        })
         .collect();
 
     for item in project_hosted {
-        matched_hosted.insert(item.id);
+        build.matched_hosted.insert(item.id);
         running += 1;
         let matching_live = live_by_id.get(&item.session).copied();
         let matching_saved = saved_by_id.get(&item.session).copied();
         // Claude Code's record of the same process isn't listed again below.
         active_ids.insert(item.session.clone());
-        matched_live.insert(item.session.clone());
+        build.matched_live.insert(item.session.clone());
         let state = match &item.state {
             HostedState::Waiting { .. } => LiveStatus::Waiting,
             HostedState::Busy => LiveStatus::Busy,
@@ -401,7 +418,7 @@ fn build_card(
 
         if let HostedState::Waiting { question, since } = &item.state {
             needs_you += 1;
-            waiting.push(WaitingItem {
+            build.waiting.push(WaitingItem {
                 opens: SessionRef::of(item),
                 project_path: project.path.clone(),
                 project_name: project_name.to_owned(),
@@ -412,7 +429,7 @@ fn build_card(
             });
         } else if state == LiveStatus::Waiting {
             needs_you += 1;
-            waiting.push(WaitingItem {
+            build.waiting.push(WaitingItem {
                 opens: SessionRef::of(item),
                 project_path: project.path.clone(),
                 project_name: project_name.to_owned(),
@@ -434,11 +451,14 @@ fn build_card(
         });
     }
 
-    for item in live {
-        if item.cwd != project.path || active_ids.contains(&item.id) {
+    for item in build.live {
+        if item.cwd != project.path
+            || active_ids.contains(&item.id)
+            || build.matched_live.contains(&item.id)
+        {
             continue;
         }
-        matched_live.insert(item.id.clone());
+        build.matched_live.insert(item.id.clone());
         active_ids.insert(item.id.clone());
         running += 1;
         let matching_saved = saved_by_id.get(&item.id).copied();
@@ -460,7 +480,7 @@ fn build_card(
 
         if item.status == LiveStatus::Waiting {
             needs_you += 1;
-            waiting.push(WaitingItem {
+            build.waiting.push(WaitingItem {
                 opens: SessionRef::Session(item.id.clone()),
                 project_path: project.path.clone(),
                 project_name: project_name.to_owned(),
@@ -907,5 +927,45 @@ mod tests {
         );
         let recent_names: Vec<&str> = recent_only.cards.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(recent_names, ["newer", "hidden", "brand-new", "older"]);
+    }
+
+    #[test]
+    fn worktree_session_listed_in_two_projects_counts_once_in_waiting() {
+        // A worktree session appears in both the main repo's and the worktree's saved lists.
+        let projects = [
+            project(
+                "/code/repo",
+                200,
+                vec![saved(9, "Bolero harnesses", 200, None)],
+            ),
+            project(
+                "/code/repo-fuzz",
+                200,
+                vec![saved(9, "Bolero harnesses", 200, None)],
+            ),
+        ];
+        let hosted = [hosted_session(
+            1,
+            9,
+            "/code/repo-fuzz",
+            HostedState::Waiting {
+                question: "Allow opencode to run this command?".to_owned(),
+                since: time(195),
+            },
+        )];
+        let live = [live_session(9, "/code/repo-fuzz", LiveStatus::Waiting)];
+        let built = build(&projects, &live, &hosted, None);
+
+        assert_eq!(built.waiting.len(), 1);
+        assert_eq!(
+            built.waiting.first().map(|w| w.project_name.as_str()),
+            Some("repo-fuzz")
+        );
+        let counts: Vec<(&str, usize, usize)> = built
+            .cards
+            .iter()
+            .map(|c| (c.name.as_str(), c.needs_you, c.running))
+            .collect();
+        assert_eq!(counts, [("repo-fuzz", 1, 1), ("repo", 0, 0)]);
     }
 }
