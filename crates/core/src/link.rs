@@ -194,6 +194,7 @@ impl Inbox {
                     | ipc::Answer::Changes(_)
                     | ipc::Answer::Diff(_)
                     | ipc::Answer::ProviderUsage(_)
+                    | ipc::Answer::ProgramDefaults(_)
                     | ipc::Answer::Saved(_)) => other,
                 };
                 Some(Event::Answered {

@@ -552,7 +552,12 @@ fn SettingsPanel() -> Element {
                                     *slot = Some(event);
                                 }
                             },
-                            onclick: move |_| shown.set(tab),
+                            onclick: move |_| {
+                                shown.set(tab);
+                                if tab == SettingsTab::Programs {
+                                    view.act(Action::LoadProgramDefaults);
+                                }
+                            },
                             // The arrow keys go from tab to tab, as a tab list's do.
                             onkeydown: move |event: KeyboardEvent| {
                                 let count = SettingsTab::ALL.len();
@@ -592,6 +597,9 @@ fn SettingsPanel() -> Element {
                             SettingsTab::Input => rsx! {
                                 InputSettings { send_key, zoom_percent, notifications, han }
                             },
+                            SettingsTab::Programs => rsx! {
+                                ProgramDefaultsSettings {}
+                            },
                             SettingsTab::Account => rsx! {
                                 Account {}
                             },
@@ -630,16 +638,18 @@ fn SettingsPanel() -> Element {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SettingsTab {
     Input,
+    Programs,
     Account,
     Daemon,
 }
 
 impl SettingsTab {
-    const ALL: [Self; 3] = [Self::Input, Self::Account, Self::Daemon];
+    const ALL: [Self; 4] = [Self::Input, Self::Programs, Self::Account, Self::Daemon];
 
     fn label(self) -> &'static str {
         match self {
             Self::Input => "Input",
+            Self::Programs => "Programs",
             Self::Account => "Account",
             Self::Daemon => "Daemon",
         }
@@ -648,8 +658,92 @@ impl SettingsTab {
     fn index(self) -> usize {
         match self {
             Self::Input => 0,
-            Self::Account => 1,
-            Self::Daemon => 2,
+            Self::Programs => 1,
+            Self::Account => 2,
+            Self::Daemon => 3,
+        }
+    }
+}
+
+/// Each program's own default model and mode, saved to its own settings file.
+#[component]
+fn ProgramDefaultsSettings() -> Element {
+    let view = use_context::<View>();
+    let preferences = view.preferences.read();
+    rsx! {
+        h3 { class: "settings-heading", "Default model and mode" }
+        p { class: "small",
+            "Saved to each program's own settings file, so terminal sessions use the same defaults."
+        }
+        for row in preferences.program_defaults.iter().cloned() {
+            {
+                let backend = match row.program {
+                    edualc_core::present::model::Program::Claude
+                    | edualc_core::present::model::Program::ClaudeApiKey => {
+                        edualc_core::provider::Backend::Claude
+                    }
+                    edualc_core::present::model::Program::Agy => {
+                        edualc_core::provider::Backend::Agy
+                    }
+                    edualc_core::present::model::Program::Opencode => {
+                        edualc_core::provider::Backend::Opencode
+                    }
+                };
+                rsx! {
+                    h4 { key: "{row.label}", class: "settings-heading spaced", "{row.label}" }
+                    if row.loading {
+                        p { class: "small", "Loading models and modes…" }
+                    } else if !row.available {
+                        p { class: "small", "Not found on PATH." }
+                    } else {
+                        div { class: "account-lines",
+                            label { class: "account-line",
+                                span { class: "label", "Model" }
+                                select {
+                                    class: "field",
+                                    value: "{row.model_index}",
+                                    onchange: move |event| {
+                                        if let Ok(index) = event.value().parse::<usize>() {
+                                            view.act(Action::SetProgramDefaultModel { backend, index });
+                                        }
+                                    },
+                                    for (idx, item) in row.models.iter().enumerate() {
+                                        option {
+                                            key: "{idx}",
+                                            value: "{idx}",
+                                            selected: i32::try_from(idx).ok() == Some(row.model_index),
+                                            "{item.title}"
+                                        }
+                                    }
+                                }
+                            }
+                            label { class: "account-line",
+                                span { class: "label", "Mode" }
+                                select {
+                                    class: "field",
+                                    value: "{row.mode_index}",
+                                    onchange: move |event| {
+                                        if let Ok(index) = event.value().parse::<usize>() {
+                                            view.act(Action::SetProgramDefaultMode { backend, index });
+                                        }
+                                    },
+                                    for (idx, item) in row.modes.iter().enumerate() {
+                                        option {
+                                            key: "{idx}",
+                                            value: "{idx}",
+                                            selected: i32::try_from(idx).ok() == Some(row.mode_index),
+                                            "{item.title}"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !row.note.is_empty() {
+                        p { class: "small", "{row.note}" }
+                    }
+                }
+            }
         }
     }
 }

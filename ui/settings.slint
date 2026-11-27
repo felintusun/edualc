@@ -4,9 +4,9 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { FocusArea, HanLanguage, PeerMessages, SendKey, SignInState } from "types.slint";
+import { FocusArea, HanLanguage, PeerMessages, Program, SendKey, SignInState } from "types.slint";
 import { Focus, Preferences, Session } from "state.slint";
-import { AreaFence, Caption, Field, Icon, IconButton, Pressable, Small, TextButton, Title } from "widgets.slint";
+import { AreaFence, Caption, Field, Icon, IconButton, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 
 // One of a setting's choices: its name, what it means, and whether it is the one in use.
 export component Choice inherits Pressable {
@@ -62,7 +62,7 @@ component Explanation inherits Small {
 }
 
 // The settings' groups, one shown at a time.
-enum SettingsTab { input, sessions, account, daemon }
+enum SettingsTab { input, programs, sessions, account, daemon }
 
 export component SettingsPanel inherits Rectangle {
     callback close;
@@ -71,6 +71,7 @@ export component SettingsPanel inherits Rectangle {
     property <SettingsTab> shown-tab: SettingsTab.input;
     property <[{tab: SettingsTab, label: string}]> tabs: [
         { tab: SettingsTab.input, label: "Input" },
+        { tab: SettingsTab.programs, label: "Programs" },
         { tab: SettingsTab.sessions, label: "Sessions" },
         { tab: SettingsTab.account, label: "Account" },
         { tab: SettingsTab.daemon, label: "Daemon" },
@@ -143,7 +144,12 @@ export component SettingsPanel inherits Rectangle {
                 accessible-item-selected: entry.tab == root.shown-tab;
                 accessible-item-index: index;
                 accessible-item-count: root.tabs.length;
-                clicked => { root.shown-tab = entry.tab; }
+                clicked => {
+                    root.shown-tab = entry.tab;
+                    if entry.tab == SettingsTab.programs {
+                        Preferences.load-program-defaults();
+                    }
+                }
                 HorizontalLayout {
                     padding-left: Theme.space-m;
                     padding-right: Theme.space-m;
@@ -261,6 +267,93 @@ export component SettingsPanel inherits Rectangle {
                         detail: "Noto Sans CJK KR";
                         chosen: Preferences.han-language == HanLanguage.korean;
                         clicked => { Preferences.choose-han-language(HanLanguage.korean); }
+                    }
+                }
+                if root.shown-tab == SettingsTab.programs: VerticalLayout {
+                    spacing: Theme.space-s;
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            spacing: Theme.space-xs;
+                            Heading {
+                                text: "Default model and mode";
+                            }
+                            Explanation {
+                                text: "Saved to each program's own settings file, so terminal sessions use the same defaults.";
+                            }
+                        }
+                        IconButton {
+                            icon: @image-url("@lucide/refresh-cw.svg");
+                            label: "Refresh programs";
+                            y: 0px;
+                            clicked => { Preferences.load-program-defaults(); }
+                        }
+                    }
+                    for row in Preferences.program-defaults: Rectangle {
+                        background: Theme.card;
+                        border-radius: Theme.radius-m;
+                        border-width: 1px;
+                        border-color: Theme.divider;
+                        VerticalLayout {
+                            padding: Theme.space-m;
+                            spacing: Theme.space-s;
+                            Heading {
+                                text: row.label;
+                            }
+                            if row.loading: Small {
+                                text: "Loading models and modes…";
+                            }
+                            if !row.loading && !row.available: Small {
+                                text: "Not found on PATH.";
+                            }
+                            if !row.loading && row.available: VerticalLayout {
+                                spacing: Theme.space-xs;
+                                HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Small {
+                                        text: "Model";
+                                        width: 5.5rem;
+                                        vertical-alignment: center;
+                                    }
+                                    MenuButton {
+                                        horizontal-stretch: 1;
+                                        below: true;
+                                        heading: row.label + " default model";
+                                        icon: @image-url("@lucide/sparkles.svg");
+                                        model: row.models;
+                                        current-index: row.model-index;
+                                        selected(index) => {
+                                            Preferences.choose-default-model(row.program, index);
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Small {
+                                        text: "Mode";
+                                        width: 5.5rem;
+                                        vertical-alignment: center;
+                                    }
+                                    MenuButton {
+                                        horizontal-stretch: 1;
+                                        below: true;
+                                        heading: row.label + " default mode";
+                                        icon: @image-url("@lucide/shield.svg");
+                                        model: row.modes;
+                                        current-index: row.mode-index;
+                                        selected(index) => {
+                                            Preferences.choose-default-mode(row.program, index);
+                                        }
+                                    }
+                                }
+                            }
+                            if row.note != "": Explanation {
+                                text: row.note;
+                                color: Theme.danger-text;
+                            }
+                        }
                     }
                 }
                 if root.shown-tab == SettingsTab.sessions: VerticalLayout {

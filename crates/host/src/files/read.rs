@@ -131,6 +131,20 @@ pub async fn answer(
         }
         return;
     }
+    if let Read::ProgramDefaults { backend } = read {
+        let defaults = super::read_program_defaults(home, backend).await;
+        if outbox
+            .send(FromDaemon::Answer {
+                request,
+                answer: Answer::ProgramDefaults(defaults),
+            })
+            .await
+            .is_err()
+        {
+            tracing::debug!("a window gone before its program defaults answer");
+        }
+        return;
+    }
     let external = match &read {
         Read::Live => query_catalog(&catalog, true).await,
         Read::Projects | Read::Overview | Read::Sessions { .. } | Read::Saved(_) => {
@@ -143,7 +157,8 @@ pub async fn answer(
         | Read::Folder(_)
         | Read::Changes { .. }
         | Read::Diff { .. }
-        | Read::ProviderUsage { .. } => Vec::new(),
+        | Read::ProviderUsage { .. }
+        | Read::ProgramDefaults { .. } => Vec::new(),
     };
     let pieces = outbox.clone();
     let answered =
@@ -253,8 +268,10 @@ fn read_for(
                 .map(crate::changes::Diff::fitted)
                 .map_err(|error| unkept(&error))
         })),
-        Read::ProviderUsage { .. } => {
-            unreachable!("ProviderUsage is handled asynchronously in files::answer")
+        Read::ProviderUsage { .. } | Read::ProgramDefaults { .. } => {
+            unreachable!(
+                "ProviderUsage and ProgramDefaults are handled asynchronously in files::answer"
+            )
         }
         Read::Saved(id) => {
             let saved = sessions::saved(home, &id);

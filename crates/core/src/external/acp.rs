@@ -1007,6 +1007,43 @@ pub struct Request {
     pub call: ClientCall,
 }
 
+/// `~/.gemini/antigravity-cli/settings.json`, keeping keys edualc doesn't edit.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct AgyUserSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, rename = "agentMode", skip_serializing_if = "Option::is_none")]
+    pub agent_mode: Option<String>,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, serde_json::Value>,
+}
+
+/// `~/.config/opencode/opencode.json` or `.jsonc`, keeping keys edualc doesn't edit.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct OpencodeUserSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_agent: Option<String>,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, serde_json::Value>,
+}
+
+/// One agent returned by `opencode debug agents`.
+#[derive(Debug, Default, Deserialize)]
+pub struct OpencodeAgentInfo {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
 /// A message edualc sends that asks for no answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Notice {

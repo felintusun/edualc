@@ -357,13 +357,17 @@ edualc changes only the key you changed and keeps your comments. What edualc kee
 (folders opened, pinned, hidden or trusted, the composer's height) is in
 `~/.local/state/edualc/state.json`.
 
-The settings are in four tabs:
+The settings are in five tabs:
 
 - **Input:** Enter sends, or Ctrl+Enter does, if you'd rather Enter started a new line; text size
   (zoom, 70% to 200%, also with Ctrl+=, Ctrl+- and Ctrl+0); and the
   language of text in Han characters alone: Chinese, Japanese and Korean draw many Han characters
   differently, so a message with kana is set as Japanese and one with Hangul as Korean, and here
   you choose how a message in Han characters alone is set.
+- **Programs:** each program's own default model and mode, read from and written to its own
+  settings file (`~/.claude/settings.json`, `~/.gemini/antigravity-cli/settings.json`, or
+  `~/.config/opencode/opencode.json`), with the available models and modes asked from each program
+  at runtime. Terminal sessions use the same defaults.
 - **Sessions:** whether desktop notifications fire when another session starts waiting for you,
   whether messages from other sessions come in at once or wait until you let each
   new sender in (see [Messages that wait to be let in](#messages-that-wait-to-be-let-in)), and the

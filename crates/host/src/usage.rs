@@ -27,7 +27,7 @@ pub(crate) fn available_backends() -> Vec<Backend> {
         .collect()
 }
 
-fn is_available(backend: Backend) -> bool {
+pub(crate) fn is_available(backend: Backend) -> bool {
     match backend {
         Backend::Claude => find_executable(&claude::program()).is_some(),
         Backend::Agy => find_executable(OsStr::new("agy")).is_some(),

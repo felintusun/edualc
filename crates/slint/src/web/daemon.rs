@@ -99,6 +99,15 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
                 crate::ipc::ProviderUsage::Unavailable
             }
         }),
+        Read::ProgramDefaults { backend } => Answer::ProgramDefaults(crate::ipc::ProgramDefaults {
+            backend,
+            available: false,
+            model: None,
+            models: Vec::new(),
+            mode: None,
+            modes: Vec::new(),
+            note: Some("The browser demo has no program settings to edit.".to_owned()),
+        }),
         // The demo keeps nothing between its runs: a session shown before isn't there.
         Read::Saved(_) => Answer::Saved(crate::sessions::Saved::Nowhere),
     };
@@ -147,6 +156,12 @@ fn acted(events: &Sender<Event>, request: ActId, act: Act) {
         Act::CreateProject { .. } => Event::ProjectCreated {
             request,
             result: Err(crate::ipc::CreateProjectError::InBrowser),
+        },
+        Act::SetProgramDefault { .. } => Event::Acted {
+            request,
+            result: Err(ActFailure::ProgramDefault(
+                "the browser demo edits no program settings".to_owned(),
+            )),
         },
         // Not answered.
         Act::ChangesLooked { .. } | Act::MarkReviewed { .. } | Act::UnmarkReviewed { .. } => {

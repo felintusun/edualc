@@ -62,6 +62,11 @@ impl ClaudeHome {
         &self.global_config
     }
 
+    /// Returns `~/.claude/settings.json` (or `settings.json` in `$CLAUDE_CONFIG_DIR`).
+    pub fn user_settings(&self) -> PathBuf {
+        self.dir.join("settings.json")
+    }
+
     /// Returns the folder of the records of the sessions running.
     pub fn records(&self) -> PathBuf {
         self.dir.join("sessions")

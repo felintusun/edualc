@@ -143,7 +143,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 45;
+pub const PROTOCOL: u32 = 46;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -358,6 +358,8 @@ pub enum Read {
         backend: crate::provider::Backend,
         cwd: Option<PathBuf>,
     },
+    /// A program's own default model and mode and the choices it offers: `Answer::ProgramDefaults`.
+    ProgramDefaults { backend: crate::provider::Backend },
     /// Where a session's transcript is kept, and the folder it was started in: `Answer::Saved`.
     /// The Android app asks this to open a session before it knows the folder.
     Saved(SessionId),
@@ -424,7 +426,44 @@ pub enum Answer {
     Changes(Result<crate::changes::ChangeSet, Unkept>),
     Diff(Result<crate::changes::Diff, Unkept>),
     ProviderUsage(ProviderUsage),
+    ProgramDefaults(ProgramDefaults),
     Saved(Saved),
+}
+
+/// A choice offered for a program's default model or mode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefaultOption {
+    /// The value written to the program's own settings file.
+    pub value: String,
+    /// What the window shows.
+    pub label: String,
+    /// Extra detail shown beside or under the label.
+    pub detail: String,
+}
+
+/// A program's own default model and mode, read from its settings file, with the choices the
+/// program offers at runtime.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProgramDefaults {
+    pub backend: crate::provider::Backend,
+    pub available: bool,
+    pub model: Option<String>,
+    pub models: Vec<DefaultOption>,
+    pub mode: Option<String>,
+    pub modes: Vec<DefaultOption>,
+    pub note: Option<String>,
+}
+
+/// Which default of a program you changed in Settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ProgramDefaultChange {
+    /// `None` clears the key so the program uses its own default.
+    Model(Option<String>),
+    /// `None` clears the key so the program uses its own default.
+    Mode(Option<String>),
 }
 
 /// What the daemon tells the window.
@@ -750,6 +789,9 @@ pub enum ActFailure {
     /// Claude Code's settings couldn't be read or written, in the daemon's words.
     #[error("couldn't record the folder as trusted for Claude Code: {0}")]
     ClaudeCodeTrust(String),
+    /// A program's own settings file couldn't be read or written.
+    #[error("{0}")]
+    ProgramDefault(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -815,6 +857,11 @@ pub enum Act {
     CreateProject {
         parent: PathBuf,
         name: ProjectName,
+    },
+    /// Updates a program's own default model or mode in its settings file; answered by `Done`.
+    SetProgramDefault {
+        backend: crate::provider::Backend,
+        change: ProgramDefaultChange,
     },
     /// Records that you looked at a session's changes, so "since you last looked" starts now.
     /// Not answered.

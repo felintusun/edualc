@@ -252,6 +252,75 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.notifications = enabled;
     }
 
+    /// Updates the Programs tab rows in Settings from each program's saved defaults and choices.
+    pub(crate) fn set_program_defaults(&mut self, entries: &[crate::app::ProgramDefaultState]) {
+        self.preferences.program_defaults = entries
+            .iter()
+            .map(|entry| {
+                let mut models = Vec::with_capacity(entry.models.len() + 2);
+                models.push(model::MenuItem {
+                    title: "Program default".to_owned(),
+                    description: "Use the program's own default".to_owned(),
+                });
+                models.extend(entry.models.iter().map(|opt| model::MenuItem {
+                    title: opt.label.clone(),
+                    description: opt.detail.clone(),
+                }));
+                let model_index = crate::app::ProgramDefaultState::selected_index(
+                    entry.model.as_deref(),
+                    &entry.models,
+                );
+                if model_index == models.len()
+                    && let Some(saved) = entry.model.as_deref()
+                {
+                    models.push(model::MenuItem {
+                        title: saved.to_owned(),
+                        description: "Saved in settings".to_owned(),
+                    });
+                }
+
+                let mut modes = Vec::with_capacity(entry.modes.len() + 2);
+                modes.push(model::MenuItem {
+                    title: "Program default".to_owned(),
+                    description: "Use the program's own default".to_owned(),
+                });
+                modes.extend(entry.modes.iter().map(|opt| model::MenuItem {
+                    title: opt.label.clone(),
+                    description: opt.detail.clone(),
+                }));
+                let mode_index = crate::app::ProgramDefaultState::selected_index(
+                    entry.mode.as_deref(),
+                    &entry.modes,
+                );
+                if mode_index == modes.len()
+                    && let Some(saved) = entry.mode.as_deref()
+                {
+                    modes.push(model::MenuItem {
+                        title: saved.to_owned(),
+                        description: "Saved in settings".to_owned(),
+                    });
+                }
+
+                let program = match entry.backend {
+                    crate::provider::Backend::Claude => model::Program::Claude,
+                    crate::provider::Backend::Agy => model::Program::Agy,
+                    crate::provider::Backend::Opencode => model::Program::Opencode,
+                };
+                model::ProgramDefaultRow {
+                    program,
+                    label: entry.backend.program().to_owned(),
+                    available: entry.available,
+                    loading: entry.loading,
+                    models,
+                    model_index: i32::try_from(model_index).unwrap_or(0),
+                    modes,
+                    mode_index: i32::try_from(mode_index).unwrap_or(0),
+                    note: entry.note.clone().unwrap_or_default(),
+                }
+            })
+            .collect();
+    }
+
     /// Sets how many sessions a shutdown would end.
     pub fn set_running_sessions(&mut self, count: usize) {
         self.preferences.running_sessions = i32::try_from(count).unwrap_or(i32::MAX);

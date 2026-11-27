@@ -788,6 +788,30 @@ impl ToSlint for present::UsageTab {
     }
 }
 
+impl ToSlint for present::ProgramDefaultRow {
+    type Slint = slint_ui::ProgramDefaultRow;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::ProgramDefaultRow {
+            program: self.program.to_slint(images),
+            label: self.label.to_slint(images),
+            available: self.available.to_slint(images),
+            loading: self.loading.to_slint(images),
+            models: self.models.to_slint(images),
+            model_index: self.model_index.to_slint(images),
+            modes: self.modes.to_slint(images),
+            mode_index: self.mode_index.to_slint(images),
+            note: self.note.to_slint(images),
+        }
+    }
+    fn sync(&self, old: &Self, shown: Self::Slint, images: &Drawing) -> Self::Slint {
+        let mut row = self.to_slint(images);
+        row.models =
+            resync(&shown.models, &old.models, &self.models, images).unwrap_or(shown.models);
+        row.modes = resync(&shown.modes, &old.modes, &self.modes, images).unwrap_or(shown.modes);
+        row
+    }
+}
+
 impl ToSlint for present::SwitcherItem {
     type Slint = slint_ui::SwitcherItem;
     fn to_slint(&self, images: &Drawing) -> Self::Slint {
@@ -1433,6 +1457,20 @@ pub(super) fn apply_preferences(
     }
     if old.is_none_or(|old| old.new_projects_in != new.new_projects_in) {
         global.set_new_projects_in(new.new_projects_in.to_slint(images));
+    }
+    match old {
+        Some(old) if old.program_defaults != new.program_defaults => {
+            if let Some(model) = resync(
+                &global.get_program_defaults(),
+                &old.program_defaults,
+                &new.program_defaults,
+                images,
+            ) {
+                global.set_program_defaults(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_program_defaults(new.program_defaults.to_slint(images)),
     }
 }
 

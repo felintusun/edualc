@@ -281,6 +281,35 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     preferences.on_remove_api_key(actions.on(|| Action::RemoveApiKey));
     preferences.on_set_new_projects_in(actions.on_text(Action::SetNewProjectsIn));
     preferences.on_browse_new_projects_in(actions.on(|| Action::BrowseNewProjectsIn));
+    preferences.on_load_program_defaults(actions.on(|| Action::LoadProgramDefaults));
+    preferences.on_choose_default_model({
+        let actions = actions.clone();
+        move |program, index| {
+            let Ok(index) = usize::try_from(index) else {
+                return;
+            };
+            let backend = match program {
+                Program::Claude | Program::ClaudeApiKey => crate::provider::Backend::Claude,
+                Program::Agy => crate::provider::Backend::Agy,
+                Program::Opencode => crate::provider::Backend::Opencode,
+            };
+            actions.send(Action::SetProgramDefaultModel { backend, index });
+        }
+    });
+    preferences.on_choose_default_mode({
+        let actions = actions.clone();
+        move |program, index| {
+            let Ok(index) = usize::try_from(index) else {
+                return;
+            };
+            let backend = match program {
+                Program::Claude | Program::ClaudeApiKey => crate::provider::Backend::Claude,
+                Program::Agy => crate::provider::Backend::Agy,
+                Program::Opencode => crate::provider::Backend::Opencode,
+            };
+            actions.send(Action::SetProgramDefaultMode { backend, index });
+        }
+    });
 
     let nav = window.global::<Nav>();
     nav.on_open_start(actions.on(|| Action::OpenStart));

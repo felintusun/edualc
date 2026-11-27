@@ -530,6 +530,19 @@ pub struct UsageTab {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProgramDefaultRow {
+    pub program: Program,
+    pub label: String,
+    pub available: bool,
+    pub loading: bool,
+    pub models: Vec<MenuItem>,
+    pub model_index: i32,
+    pub modes: Vec<MenuItem>,
+    pub mode_index: i32,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SwitcherItem {
     pub project_name: String,
     pub project_folder: String,
@@ -719,6 +732,7 @@ pub struct Preferences {
     pub api_key_kept: bool,
     pub api_key_note: String,
     pub new_projects_in: String,
+    pub program_defaults: Vec<ProgramDefaultRow>,
 }
 
 /// The `Usage` global's state.

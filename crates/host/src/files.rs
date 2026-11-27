@@ -3,6 +3,7 @@
 
 mod catalog;
 mod claude_trust;
+mod defaults;
 mod read;
 mod watch;
 
@@ -13,6 +14,7 @@ use tokio::sync::mpsc;
 
 pub use catalog::{Catalog, keep_catalog};
 pub(crate) use claude_trust::{ClaudeTrustError, trust_for_claude_code, trusted_for_claude_code};
+pub(crate) use defaults::{read_program_defaults, write_program_default};
 pub use read::answer;
 pub use watch::{Order, watch};
 

@@ -42,6 +42,7 @@ mod modes;
 mod peek;
 mod places;
 mod process;
+mod program_defaults;
 mod protocol;
 mod session;
 mod side;
@@ -54,6 +55,8 @@ pub use changes::{ChangesView, LineComment, Listed, Picked, comments_on, rows as
 pub use modes::{ChosenMode, Mode, Modes, PermissionMode};
 pub use peek::{CommandOutput, Conversation, Followed, Peek, PeekView, Step, StepKind};
 pub use process::SignIn;
+pub(crate) use program_defaults::ProgramDefaultState;
+use program_defaults::ProgramDefaultsPanel;
 pub use side::{Answer, SideChat, SideView};
 pub use tasks::{Place, Running, TaskProgress, Tasks};
 
@@ -193,6 +196,8 @@ pub enum Event {
         backend: provider::Backend,
         usage: ipc::ProviderUsage,
     },
+    /// A program's own default model and mode and runtime choices, for Settings.
+    ProgramDefaultsRead(ipc::ProgramDefaults),
     /// The network line to edualcd was lost and is being reached again. What was asked on it
     /// goes unanswered; the sessions it ran for this window run on there.
     LineLost,
@@ -268,6 +273,8 @@ enum Acting {
     CreatingProject,
     /// Storing or removing the Anthropic API key in the keyring.
     ApiKey,
+    /// Writing a program's default model or mode to its own settings file.
+    ProgramDefault(provider::Backend),
 }
 
 /// An API key as the user pasted it, not yet checked: cleared from memory once dropped, and
@@ -410,6 +417,18 @@ pub enum Action {
     PeerMessages(settings::PeerMessages),
     /// Turns desktop notifications when another session waits for you on or off.
     Notifications(bool),
+    /// Reads each program's own default model and mode and asks each program for its options.
+    LoadProgramDefaults,
+    /// Writes a program's default model to its own settings file (`0` clears to program default).
+    SetProgramDefaultModel {
+        backend: provider::Backend,
+        index: usize,
+    },
+    /// Writes a program's default mode to its own settings file (`0` clears to program default).
+    SetProgramDefaultMode {
+        backend: provider::Backend,
+        index: usize,
+    },
     /// Sets the language of text in Han characters alone.
     HanLanguage(crate::cjk::CjkLanguage),
     /// Sets the composer's height in logical pixels; `None` fits it to its text.
@@ -904,6 +923,8 @@ enum Reading {
     },
     /// A program's usage, for the usage panel.
     ProviderUsage { backend: provider::Backend },
+    /// A program's own default model and mode, for Settings.
+    ProgramDefaults,
 }
 
 impl Reading {
@@ -1008,6 +1029,12 @@ impl Reading {
                 };
                 Some(Event::ProviderUsageRead { backend, usage })
             }
+            Self::ProgramDefaults => {
+                let ipc::Answer::ProgramDefaults(defaults) = answer else {
+                    return None;
+                };
+                Some(Event::ProgramDefaultsRead(defaults))
+            }
         }
     }
 }
@@ -1080,6 +1107,7 @@ pub struct App<F: Frontend> {
     /// The runs of tool calls opened, by their first call; the others are folded.
     open_runs: HashSet<usize>,
     usage: UsagePanel,
+    program_defaults: ProgramDefaultsPanel,
     /// A start held back until the folder is trusted.
     trust_gate: TrustGate,
     claude_trust_ask: ClaudeTrustAsk,
@@ -1174,6 +1202,8 @@ impl<F: Frontend> App<F> {
         for candidate in provider::Backend::ALL {
             usage.for_backend_mut(candidate).available = available_backends.contains(&candidate);
         }
+        let program_defaults = ProgramDefaultsPanel::new(&available_backends);
+        view.set_program_defaults(&program_defaults.entries);
         Self {
             view,
             images: images::Images::start(events.clone()),
@@ -1225,6 +1255,7 @@ impl<F: Frontend> App<F> {
             own_listed: None,
             open_runs: HashSet::new(),
             usage,
+            program_defaults,
             trust_gate: TrustGate::Open,
             claude_trust_ask: ClaudeTrustAsk::Not,
             accepted_in_terminal: HashSet::new(),
@@ -1495,6 +1526,9 @@ impl<F: Frontend> App<F> {
             Event::ProviderUsageRead { backend, usage } => {
                 self.provider_usage_read(backend, usage);
             }
+            Event::ProgramDefaultsRead(defaults) => {
+                self.program_defaults_read(defaults);
+            }
         }
         ControlFlow::Continue(())
     }
@@ -1685,6 +1719,13 @@ impl<F: Frontend> App<F> {
                 self.settings.notifications = enabled;
                 self.view.set_notifications(enabled);
                 self.change_settings(settings::Change::Notifications(enabled));
+            }
+            Action::LoadProgramDefaults => self.load_program_defaults(),
+            Action::SetProgramDefaultModel { backend, index } => {
+                self.set_program_default_model(backend, index);
+            }
+            Action::SetProgramDefaultMode { backend, index } => {
+                self.set_program_default_mode(backend, index);
             }
             Action::HanLanguage(language) => {
                 self.view.set_han_language(language);
@@ -2012,6 +2053,9 @@ impl<F: Frontend> App<F> {
     fn acted(&mut self, request: ActId, result: Result<(), ActFailure>) {
         match (self.acting.remove(&request), result) {
             (Some(Acting::ApiKey), result) => self.api_key_changed(result),
+            (Some(Acting::ProgramDefault(backend)), result) => {
+                self.program_default_saved(backend, result);
+            }
             (Some(Acting::Desktop), Err(failure)) => {
                 tracing::warn!(%failure, "the daemon didn't do it");
                 self.chat.error(failure.to_string());
@@ -4347,5 +4391,82 @@ mod tests {
                 .iter()
                 .any(|seat| matches!(seat, Seat::Notify { .. }))
         );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn program_defaults_load_select_and_clear() {
+        let mut test = TestApp::start(None, Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        drop(test.drain_daemon());
+
+        test.send(Event::Action(Action::LoadProgramDefaults));
+        assert!(test.drain_daemon().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::Read {
+                read: Read::ProgramDefaults {
+                    backend: provider::Backend::Claude,
+                },
+                ..
+            }
+        )));
+
+        test.send(Event::ProgramDefaultsRead(ipc::ProgramDefaults {
+            backend: provider::Backend::Claude,
+            available: true,
+            model: Some("opus[1m]".to_owned()),
+            models: vec![ipc::DefaultOption {
+                value: "sonnet".to_owned(),
+                label: "Sonnet 5.5".to_owned(),
+                detail: "Fast".to_owned(),
+            }],
+            mode: Some("acceptEdits".to_owned()),
+            modes: vec![ipc::DefaultOption {
+                value: "acceptEdits".to_owned(),
+                label: "Accept edits".to_owned(),
+                detail: "Edits without asking".to_owned(),
+            }],
+            note: None,
+        }));
+        let claude = test
+            .latest_preferences()
+            .program_defaults
+            .first()
+            .expect("claude row")
+            .clone();
+        assert_eq!(claude.models.len(), 3);
+        assert_eq!(claude.model_index, 2);
+        assert_eq!(claude.mode_index, 1);
+
+        // Selecting index 1 writes the listed option; index 0 clears to program default.
+        test.send(Event::Action(Action::SetProgramDefaultModel {
+            backend: provider::Backend::Claude,
+            index: 1,
+        }));
+        assert!(test.drain_daemon().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::Act {
+                act: Act::SetProgramDefault {
+                    backend: provider::Backend::Claude,
+                    change: ipc::ProgramDefaultChange::Model(Some(model)),
+                },
+                ..
+            } if model == "sonnet"
+        )));
+
+        test.send(Event::Action(Action::SetProgramDefaultMode {
+            backend: provider::Backend::Claude,
+            index: 0,
+        }));
+        assert!(test.drain_daemon().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::Act {
+                act: Act::SetProgramDefault {
+                    backend: provider::Backend::Claude,
+                    change: ipc::ProgramDefaultChange::Mode(None),
+                },
+                ..
+            }
+        )));
     }
 }

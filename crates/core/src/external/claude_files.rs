@@ -296,6 +296,30 @@ impl InboxMessage {
     }
 }
 
+/// `~/.claude/settings.json`, keeping keys edualc doesn't edit.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct ClaudeUserSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<ClaudeUserPermissions>,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The `permissions` object of `~/.claude/settings.json`.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct ClaudeUserPermissions {
+    #[serde(
+        default,
+        rename = "defaultMode",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub default_mode: Option<String>,
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, serde_json::Value>,
+}
+
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Role {

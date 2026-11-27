@@ -398,6 +398,19 @@ export struct UsageTab {
     sections: [StatSection],
 }
 
+// One program's own default model and mode in Settings.
+export struct ProgramDefaultRow {
+    program: Program,
+    label: string,
+    available: bool,
+    loading: bool,
+    models: [MenuItem],
+    model-index: int,
+    modes: [MenuItem],
+    mode-index: int,
+    note: string,
+}
+
 // A session shown in the quick session switcher (Ctrl+K inside a session).
 export struct SwitcherItem {
     project-name: string,

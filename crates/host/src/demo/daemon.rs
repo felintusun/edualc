@@ -147,6 +147,15 @@ fn read_for(outbox: &Sender<FromDaemon>, request: ActId, read: Read) {
                 crate::ipc::ProviderUsage::Unavailable
             }
         }),
+        Read::ProgramDefaults { backend } => Answer::ProgramDefaults(crate::ipc::ProgramDefaults {
+            backend,
+            available: false,
+            model: None,
+            models: Vec::new(),
+            mode: None,
+            modes: Vec::new(),
+            note: Some("The demo has no program settings to edit.".to_owned()),
+        }),
     };
     tell(outbox, FromDaemon::Answer { request, answer });
 }
@@ -188,6 +197,12 @@ fn acted(outbox: &Sender<FromDaemon>, request: ActId, act: Act) {
         Act::CreateProject { .. } => FromDaemon::Created {
             request,
             result: Err(crate::ipc::CreateProjectError::InBrowser),
+        },
+        Act::SetProgramDefault { .. } => FromDaemon::Done {
+            request,
+            result: Err(ActFailure::ProgramDefault(
+                "the demo edits no program settings".to_owned(),
+            )),
         },
         // Not answered.
         Act::ChangesLooked { .. } | Act::MarkReviewed { .. } | Act::UnmarkReviewed { .. } => {
