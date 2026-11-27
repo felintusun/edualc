@@ -359,11 +359,13 @@ edualc changes only the key you changed and keeps your comments. What edualc kee
 
 The settings are in four tabs:
 
-- **Input:** Enter sends, or Ctrl+Enter does, if you'd rather Enter started a new line. And the
+- **Input:** Enter sends, or Ctrl+Enter does, if you'd rather Enter started a new line; text size
+  (zoom, 70% to 200%, also with Ctrl+=, Ctrl+- and Ctrl+0); and the
   language of text in Han characters alone: Chinese, Japanese and Korean draw many Han characters
   differently, so a message with kana is set as Japanese and one with Hangul as Korean, and here
   you choose how a message in Han characters alone is set.
-- **Sessions:** whether messages from other sessions come in at once or wait until you let each
+- **Sessions:** whether desktop notifications fire when another session starts waiting for you,
+  whether messages from other sessions come in at once or wait until you let each
   new sender in (see [Messages that wait to be let in](#messages-that-wait-to-be-let-in)), and the
   folder **New project…** makes new projects in.
 - **Account:** your Claude Code sign-in details, and an Anthropic API key to store in your

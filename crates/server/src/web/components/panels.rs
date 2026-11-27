@@ -493,6 +493,8 @@ fn SettingsPanel() -> Element {
     let mut tabs = use_signal(|| [const { None::<MountedEvent> }; SettingsTab::ALL.len()]);
     let send_key = preferences.send_key;
     let han = preferences.han_language;
+    let zoom_percent = preferences.zoom_percent;
+    let notifications = preferences.notifications;
     rsx! {
         div {
             class: "overlay",
@@ -588,7 +590,7 @@ fn SettingsPanel() -> Element {
                         onmounted: move |event| last.set(Some(event)),
                         match shown() {
                             SettingsTab::Input => rsx! {
-                                InputSettings { send_key, han }
+                                InputSettings { send_key, zoom_percent, notifications, han }
                             },
                             SettingsTab::Account => rsx! {
                                 Account {}
@@ -652,9 +654,15 @@ impl SettingsTab {
     }
 }
 
-/// How the draft is sent, and the language of text in Han characters alone.
+/// How the draft is sent, text size, notifications, and the language of text in Han characters
+/// alone.
 #[component]
-fn InputSettings(send_key: SendKey, han: HanLanguage) -> Element {
+fn InputSettings(
+    send_key: SendKey,
+    zoom_percent: i32,
+    notifications: bool,
+    han: HanLanguage,
+) -> Element {
     let view = use_context::<View>();
     rsx! {
         h3 { id: "send-key", class: "settings-heading", "Sending" }
@@ -672,6 +680,46 @@ fn InputSettings(send_key: SendKey, han: HanLanguage) -> Element {
                 detail: "",
                 chosen: send_key == SendKey::CtrlEnter,
                 onclick: move |()| view.act(Action::SendWith(settings::SendKey::CtrlEnter)),
+            }
+        }
+        h3 { id: "zoom-level", class: "settings-heading spaced", "Text size" }
+        div { class: "settings-actions",
+            Button {
+                disabled: zoom_percent <= 70,
+                onclick: move |_| view.act(Action::Zoom(settings::Zoom::Out)),
+                "−"
+            }
+            span { class: "small", "{zoom_percent}%" }
+            Button {
+                disabled: zoom_percent >= 200,
+                onclick: move |_| view.act(Action::Zoom(settings::Zoom::In)),
+                "+"
+            }
+            if zoom_percent != 100 {
+                Button {
+                    onclick: move |_| view.act(Action::Zoom(settings::Zoom::Reset)),
+                    "Reset"
+                }
+            }
+        }
+        h3 { id: "notifications", class: "settings-heading spaced", "Notifications" }
+        p { class: "small",
+            "When another session starts waiting for you."
+        }
+        div { class: "choices", role: "radiogroup", "aria-labelledby": "notifications",
+            Choice {
+                id: "notify-on",
+                title: "Show notifications",
+                detail: "",
+                chosen: notifications,
+                onclick: move |()| view.act(Action::Notifications(true)),
+            }
+            Choice {
+                id: "notify-off",
+                title: "Off",
+                detail: "",
+                chosen: !notifications,
+                onclick: move |()| view.act(Action::Notifications(false)),
             }
         }
         // Kana and Hangul tell a text's language themselves; Han characters alone don't.

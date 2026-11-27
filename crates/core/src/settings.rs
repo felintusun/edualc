@@ -32,6 +32,8 @@ pub struct Settings {
     /// Whether a message from another session comes in at once, or only once you let its
     /// sender in. Messages edualc doesn't carry follow the receiving program's own rules.
     pub peer_messages: PeerMessages,
+    /// Whether desktop notifications fire when another session starts waiting for you.
+    pub notifications: bool,
     /// Project folders pinned, hidden or removed on the start page.
     pub project_marks: BTreeMap<PathBuf, ProjectMark>,
     /// How project cards on the start page are sorted.
@@ -126,6 +128,7 @@ impl Default for Settings {
             send_with: SendKey::default(),
             han_text: None,
             peer_messages: PeerMessages::default(),
+            notifications: true,
             project_marks: BTreeMap::new(),
             project_sort: ProjectSort::default(),
             show_hidden_projects: false,
@@ -218,6 +221,7 @@ pub enum Change {
     /// A folder trusted here that you don't want trusted for Claude Code, nor asked about.
     NotForClaudeCode(PathBuf),
     PeerMessages(PeerMessages),
+    Notifications(bool),
     TogglePinProject(PathBuf),
     ToggleHideProject(PathBuf),
     /// Takes a folder off the start page, its files and transcripts kept, until it is opened
@@ -257,6 +261,7 @@ impl Settings {
                 }
             }
             Change::PeerMessages(peer_messages) => self.peer_messages = peer_messages,
+            Change::Notifications(enabled) => self.notifications = enabled,
             Change::TogglePinProject(folder) => self.toggle_mark(folder, ProjectMark::Pinned),
             Change::ToggleHideProject(folder) => self.toggle_mark(folder, ProjectMark::Hidden),
             Change::RemoveProject(folder) => {
@@ -290,6 +295,7 @@ struct Config {
     han_text: Option<CjkLanguage>,
     new_projects_in: Option<PathBuf>,
     peer_messages: PeerMessages,
+    notifications: bool,
     project_sort: ProjectSort,
 }
 
@@ -310,6 +316,7 @@ impl From<&Settings> for Config {
             han_text: settings.han_text,
             new_projects_in: settings.new_projects_in.clone(),
             peer_messages: settings.peer_messages,
+            notifications: settings.notifications,
             project_sort: settings.project_sort,
         }
     }
@@ -326,6 +333,7 @@ enum ConfigKey {
     HanText,
     NewProjectsIn,
     PeerMessages,
+    Notifications,
     ProjectSort,
 }
 
@@ -371,6 +379,7 @@ impl Settings {
             send_with: config.send_with,
             han_text: config.han_text,
             peer_messages: config.peer_messages,
+            notifications: config.notifications,
             project_marks: state.project_marks,
             project_sort: config.project_sort,
             show_hidden_projects: state.show_hidden_projects,
@@ -391,6 +400,7 @@ impl Change {
             Self::HanText(_) => Some(ConfigKey::HanText),
             Self::NewProjectsIn(_) => Some(ConfigKey::NewProjectsIn),
             Self::PeerMessages(_) => Some(ConfigKey::PeerMessages),
+            Self::Notifications(_) => Some(ConfigKey::Notifications),
             Self::ProjectSort(_) => Some(ConfigKey::ProjectSort),
             Self::ComposerHeight(_)
             | Self::Trust(_)
@@ -469,6 +479,7 @@ impl From<Legacy> for Settings {
             send_with: legacy.send_with,
             han_text: legacy.han_text,
             peer_messages: legacy.peer_messages,
+            notifications: true,
             project_marks,
             project_sort: legacy.project_sort,
             show_hidden_projects: legacy.show_hidden_projects,
@@ -883,6 +894,7 @@ new_projects_in = \"/work\"
             Change::HanText(CjkLanguage::Korean),
             Change::NewProjectsIn(Some(PathBuf::from("/work"))),
             Change::PeerMessages(PeerMessages::LetAllIn),
+            Change::Notifications(false),
             Change::ProjectSort(ProjectSort::Recent),
         ];
         let mut expected = Settings::default();

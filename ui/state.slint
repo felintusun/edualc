@@ -405,6 +405,11 @@ export global Preferences {
     in-out property <bool> open;
     in property <SendKey> send-key;
     callback choose-send-key(SendKey);
+    // The text size relative to the desktop's, in percent (70 to 200).
+    in property <int> zoom-percent: 100;
+    // Whether desktop notifications fire when another session starts waiting for you.
+    in property <bool> notifications: true;
+    callback set-notifications(bool);
     in property <PeerMessages> peer-messages;
     callback choose-peer-messages(PeerMessages);
     // The language text with Han characters alone is drawn in, as in use (the one chosen, or

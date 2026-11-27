@@ -1410,6 +1410,12 @@ pub(super) fn apply_preferences(
     if old.is_none_or(|old| old.send_key != new.send_key) {
         global.set_send_key(new.send_key.to_slint(images));
     }
+    if old.is_none_or(|old| old.zoom_percent != new.zoom_percent) {
+        global.set_zoom_percent(new.zoom_percent.to_slint(images));
+    }
+    if old.is_none_or(|old| old.notifications != new.notifications) {
+        global.set_notifications(new.notifications.to_slint(images));
+    }
     if old.is_none_or(|old| old.peer_messages != new.peer_messages) {
         global.set_peer_messages(new.peer_messages.to_slint(images));
     }

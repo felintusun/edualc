@@ -195,6 +195,42 @@ export component SettingsPanel inherits Rectangle {
                     Rectangle {
                         height: Theme.space-m;
                     }
+                    Heading {
+                        text: "Text size";
+                    }
+                    Explanation {
+                        text: "Ctrl+=, Ctrl+- and Ctrl+0 zoom from anywhere.";
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        alignment: start;
+                        TextButton {
+                            text: "−";
+                            enabled: Preferences.zoom-percent > 70;
+                            opacity: Preferences.zoom-percent > 70 ? 1 : 0.72;
+                            clicked => { Session.zoom(-1); }
+                        }
+                        Text {
+                            text: Preferences.zoom-percent + "%";
+                            color: Theme.text;
+                            min-width: 3.5rem;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TextButton {
+                            text: "+";
+                            enabled: Preferences.zoom-percent < 200;
+                            opacity: Preferences.zoom-percent < 200 ? 1 : 0.72;
+                            clicked => { Session.zoom(1); }
+                        }
+                        if Preferences.zoom-percent != 100: TextButton {
+                            text: "Reset";
+                            clicked => { Session.zoom(0); }
+                        }
+                    }
+                    Rectangle {
+                        height: Theme.space-m;
+                    }
                     // Kana and Hangul tell a text's language themselves; Han characters alone don't.
                     Heading {
                         text: "Text in Han characters alone";
@@ -229,6 +265,25 @@ export component SettingsPanel inherits Rectangle {
                 }
                 if root.shown-tab == SettingsTab.sessions: VerticalLayout {
                     spacing: Theme.space-xs;
+                    Heading {
+                        text: "Notifications";
+                    }
+                    Explanation {
+                        text: "When another session starts waiting for you.";
+                    }
+                    Choice {
+                        title: "Show notifications";
+                        chosen: Preferences.notifications;
+                        clicked => { Preferences.set-notifications(true); }
+                    }
+                    Choice {
+                        title: "Off";
+                        chosen: !Preferences.notifications;
+                        clicked => { Preferences.set-notifications(false); }
+                    }
+                    Rectangle {
+                        height: Theme.space-m;
+                    }
                     Heading {
                         text: "Messages from other sessions";
                     }

@@ -408,6 +408,8 @@ pub enum Action {
     SendWith(settings::SendKey),
     /// Sets how messages from other sessions come in.
     PeerMessages(settings::PeerMessages),
+    /// Turns desktop notifications when another session waits for you on or off.
+    Notifications(bool),
     /// Sets the language of text in Han characters alone.
     HanLanguage(crate::cjk::CjkLanguage),
     /// Sets the composer's height in logical pixels; `None` fits it to its text.
@@ -1152,12 +1154,14 @@ impl<F: Frontend> App<F> {
             .effective_projects_dir()
             .map_or_default(|dir| dir.to_string_lossy().into_owned());
         view.set_text_size(desktop_text_size * settings.scale());
+        view.set_zoom_percent(settings.zoom_percent);
         view.set_composer_height(settings.composer_height_px);
         view.set_new_projects_in(&projects_dir);
         view.set_new_project_parent(&projects_dir);
         view.set_look(settings.look);
         view.set_send_key(settings.send_with);
         view.set_peer_messages(settings.peer_messages);
+        view.set_notifications(settings.notifications);
         view.set_han_language(settings.han_language());
         let location = match cwd {
             Some(cwd) => Location::Session(cwd),
@@ -1655,6 +1659,7 @@ impl<F: Frontend> App<F> {
                 self.settings.zoom(zoom);
                 self.view
                     .set_text_size(self.desktop_text_size * self.settings.scale());
+                self.view.set_zoom_percent(self.settings.zoom_percent);
                 self.change_settings(settings::Change::ZoomPercent(self.settings.zoom_percent));
             }
             Action::SwitchLook => {
@@ -1675,6 +1680,11 @@ impl<F: Frontend> App<F> {
             Action::PeerMessages(peer_messages) => {
                 self.view.set_peer_messages(peer_messages);
                 self.change_settings(settings::Change::PeerMessages(peer_messages));
+            }
+            Action::Notifications(enabled) => {
+                self.settings.notifications = enabled;
+                self.view.set_notifications(enabled);
+                self.change_settings(settings::Change::Notifications(enabled));
             }
             Action::HanLanguage(language) => {
                 self.view.set_han_language(language);
@@ -2124,7 +2134,7 @@ impl<F: Frontend> App<F> {
                 .notified
                 .get(&session.id)
                 .is_some_and(|at| now.duration_since(*at) < NOTIFY_AGAIN);
-            if started_waiting && !recently {
+            if self.settings.notifications && started_waiting && !recently {
                 self.notified.insert(session.id.clone(), now);
                 let summary = format!("{} needs you", session.name);
                 let body = session.cwd.display().to_string();
@@ -3280,6 +3290,8 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     struct RecordingFrontend {
         navs: std::sync::mpsc::Sender<crate::present::model::Nav>,
+        preferences: std::sync::mpsc::Sender<crate::present::model::Preferences>,
+        seats: std::sync::mpsc::Sender<Seat>,
         commands: std::sync::mpsc::Sender<Command>,
     }
 
@@ -3340,8 +3352,11 @@ mod tests {
         fn preferences(
             &mut self,
             _old: Option<&crate::present::model::Preferences>,
-            _preferences: &crate::present::model::Preferences,
+            preferences: &crate::present::model::Preferences,
         ) {
+            if self.preferences.send(preferences.clone()).is_err() {
+                // Tests stop reading updates when the harness drops.
+            }
         }
         fn usage(
             &mut self,
@@ -3362,6 +3377,11 @@ mod tests {
                 // Tests stop reading commands when the harness drops.
             }
         }
+        fn seat(&mut self, seat: Seat) {
+            if self.seats.send(seat).is_err() {
+                // Tests stop reading seat actions when the harness drops.
+            }
+        }
         fn draft(&self) -> String {
             String::new()
         }
@@ -3373,6 +3393,9 @@ mod tests {
         to_daemon: Receiver<ToDaemon>,
         navs: std::sync::mpsc::Receiver<crate::present::model::Nav>,
         last_nav: crate::present::model::Nav,
+        preferences: std::sync::mpsc::Receiver<crate::present::model::Preferences>,
+        last_preferences: crate::present::model::Preferences,
+        seats: std::sync::mpsc::Receiver<Seat>,
         commands: std::sync::mpsc::Receiver<Command>,
         _events_rx: Receiver<Event>,
     }
@@ -3383,10 +3406,14 @@ mod tests {
             let (events_tx, events_rx) = async_channel::bounded(64);
             let (link_tx, link_rx) = async_channel::bounded(link::QUEUE);
             let (nav_tx, nav_rx) = std::sync::mpsc::channel();
+            let (pref_tx, pref_rx) = std::sync::mpsc::channel();
+            let (seat_tx, seat_rx) = std::sync::mpsc::channel();
             let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
             let app = App::new(
                 RecordingFrontend {
                     navs: nav_tx,
+                    preferences: pref_tx,
+                    seats: seat_tx,
                     commands: cmd_tx,
                 },
                 events_tx,
@@ -3409,6 +3436,9 @@ mod tests {
                 to_daemon: link_rx,
                 navs: nav_rx,
                 last_nav: crate::present::model::Nav::default(),
+                preferences: pref_rx,
+                last_preferences: crate::present::model::Preferences::default(),
+                seats: seat_rx,
                 commands: cmd_rx,
                 _events_rx: events_rx,
             }
@@ -3426,6 +3456,17 @@ mod tests {
 
         fn drain_commands(&self) -> Vec<Command> {
             self.commands.try_iter().collect()
+        }
+
+        fn drain_seats(&self) -> Vec<Seat> {
+            self.seats.try_iter().collect()
+        }
+
+        fn latest_preferences(&mut self) -> &crate::present::model::Preferences {
+            for next in self.preferences.try_iter() {
+                self.last_preferences = next;
+            }
+            &self.last_preferences
         }
 
         fn latest_nav(&mut self) -> &crate::present::model::Nav {
@@ -4255,5 +4296,56 @@ mod tests {
             .map(|c| c.name.as_str())
             .collect();
         assert_eq!(names, ["init", "review"]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn notifications_toggle_and_zoom_update_preferences() {
+        let mut test = TestApp::start(None, Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        assert_eq!(test.latest_preferences().zoom_percent, 100);
+        assert!(test.latest_preferences().notifications);
+
+        test.send(Event::Action(Action::Zoom(Zoom::In)));
+        assert_eq!(test.latest_preferences().zoom_percent, 110);
+        test.send(Event::Action(Action::Zoom(Zoom::Reset)));
+        assert_eq!(test.latest_preferences().zoom_percent, 100);
+
+        // Turning notifications off suppresses desktop alerts when another session starts waiting.
+        test.send(Event::Action(Action::Notifications(false)));
+        assert!(!test.latest_preferences().notifications);
+        let id = SessionId::new_random();
+        let make_live = |status| LiveSession {
+            pid: 9999,
+            started: String::new(),
+            id: id.clone(),
+            cwd: PathBuf::from("/tmp/proj-notify"),
+            name: "other-session".to_owned(),
+            title: None,
+            kind: sessions::LiveKind::Interactive,
+            status,
+            worktree: None,
+            agents: 0,
+            backend: provider::Backend::Claude,
+        };
+        test.send(Event::LiveListed(vec![make_live(LiveStatus::Busy)]));
+        test.send(Event::LiveListed(vec![make_live(LiveStatus::Waiting)]));
+        assert!(
+            !test
+                .drain_seats()
+                .iter()
+                .any(|seat| matches!(seat, Seat::Notify { .. }))
+        );
+
+        // Turning notifications back on restores alerts on the next waiting transition.
+        test.send(Event::Action(Action::Notifications(true)));
+        assert!(test.latest_preferences().notifications);
+        test.send(Event::LiveListed(vec![make_live(LiveStatus::Busy)]));
+        test.send(Event::LiveListed(vec![make_live(LiveStatus::Waiting)]));
+        assert!(
+            test.drain_seats()
+                .iter()
+                .any(|seat| matches!(seat, Seat::Notify { .. }))
+        );
     }
 }

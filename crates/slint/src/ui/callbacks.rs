@@ -161,6 +161,10 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
             }));
         }
     });
+    window.global::<Preferences>().on_set_notifications({
+        let actions = actions.clone();
+        move |enabled| actions.send(Action::Notifications(enabled))
+    });
     window
         .global::<Preferences>()
         .on_shut_down(actions.on(|| Action::ShutDown));

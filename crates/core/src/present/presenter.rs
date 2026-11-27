@@ -244,6 +244,14 @@ impl<F: Frontend> Presenter<F> {
         };
     }
 
+    pub fn set_zoom_percent(&mut self, percent: u16) {
+        self.preferences.zoom_percent = i32::from(percent);
+    }
+
+    pub fn set_notifications(&mut self, enabled: bool) {
+        self.preferences.notifications = enabled;
+    }
+
     /// Sets how many sessions a shutdown would end.
     pub fn set_running_sessions(&mut self, count: usize) {
         self.preferences.running_sessions = i32::try_from(count).unwrap_or(i32::MAX);

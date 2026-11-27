@@ -711,6 +711,8 @@ pub struct Nav {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Preferences {
     pub send_key: SendKey,
+    pub zoom_percent: i32,
+    pub notifications: bool,
     pub peer_messages: PeerMessages,
     pub han_language: HanLanguage,
     pub running_sessions: i32,
