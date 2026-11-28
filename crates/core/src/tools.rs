@@ -116,7 +116,7 @@ pub fn describe(name: &ToolName, input: &Value, cwd: &Path, depth: Depth) -> Too
 /// command's working folder goes unsaid when it is the session's.
 pub fn describe_acp(call: &AcpCall, cwd: &Path, depth: Depth) -> ToolView {
     let mut view = ToolView {
-        title: call.title.clone(),
+        title: first_line(&call.title),
         ..ToolView::default()
     };
     view.summary = call
@@ -138,6 +138,8 @@ pub fn describe_acp(call: &AcpCall, cwd: &Path, depth: Depth) -> ToolView {
             && !input.as_object().is_some_and(serde_json::Map::is_empty)
         {
             view.detail = pretty(input);
+        } else if view.detail.is_empty() && call.diffs.is_empty() && call.title.contains('\n') {
+            view.detail.clone_from(&call.title);
         }
     }
     cut_long_diff(&mut view);
@@ -318,7 +320,8 @@ fn with_place(what: &str, place: &str) -> String {
     }
 }
 
-fn first_line(text: &str) -> String {
+/// Returns the first non-empty line of `text`, with ` …` when more lines follow.
+pub fn first_line(text: &str) -> String {
     let mut lines = text.lines();
     let first = lines.next().unwrap_or("").to_owned();
     if lines.next().is_some() {
@@ -628,5 +631,19 @@ mod tests {
         assert!(edit.diff.contains(&(DiffKind::Removed, "two".to_owned())));
         assert!(edit.diff.contains(&(DiffKind::Added, "TWO".to_owned())));
         assert_eq!(edit.detail, "", "the change, not the arguments");
+
+        // Multi-line ACP commands stay on one line in the card header; full title stays available.
+        let multiline = AcpCall {
+            title: "git commit -m \"Title\n\nBody line\"".to_owned(),
+            kind: Some(AcpKind::Execute),
+            locations: Vec::new(),
+            diffs: Vec::new(),
+            input: None,
+            status: AcpStatus::InProgress,
+            output: None,
+        };
+        let described = describe_acp(&multiline, cwd, Depth::Full);
+        assert_eq!(described.title, "git commit -m \"Title …");
+        assert_eq!(described.detail, "git commit -m \"Title\n\nBody line\"");
     }
 }

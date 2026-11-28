@@ -89,7 +89,10 @@ pub(super) fn acp_prompt(
             _,
         ) => (format!("Allow {agent} to go ahead?"), tools::Writing::Prose),
     };
-    let summary = [view.title, view.summary]
+    // Keep the full command or title in the permission prompt even when the collapsed card
+    // header shows only its first line.
+    let full_title = crate::sanitize::reveal_hidden(&call.title).into_owned();
+    let summary = [full_title, view.summary]
         .into_iter()
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()

@@ -163,7 +163,7 @@ impl<F: Frontend> App<F> {
             } => {
                 self.chat.acp_call(&id, &call, parent_tool_use_id.as_ref());
                 if parent_tool_use_id.is_none() {
-                    self.status.doing = Doing::Calling(call.title);
+                    self.status.doing = Doing::Calling(crate::tools::first_line(&call.title));
                 }
             }
             agent::Event::PermissionAsked {

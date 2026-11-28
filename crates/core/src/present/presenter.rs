@@ -527,7 +527,7 @@ impl<F: Frontend> Presenter<F> {
         } else {
             status.doing.to_string()
         };
-        session.status = doing;
+        session.status = crate::tools::first_line(&doing);
     }
 
     /// Shows the session's status. `asking` holds what the folder would run while you are asked
@@ -1404,5 +1404,16 @@ mod tests {
                 .title
                 .starts_with("opencode's plan is ready.")
         );
+    }
+
+    #[test]
+    fn activity_status_collapses_multiline_commands_to_one_line() {
+        let mut presenter = Presenter::new(NavSpy::default(), false);
+        let status = Status {
+            doing: Doing::Calling("git commit -m \"Title\n\nBody paragraph\"".to_owned()),
+            ..Status::default()
+        };
+        presenter.render_activity(&status, false, false);
+        assert_eq!(presenter.session.status, "git commit -m \"Title …");
     }
 }

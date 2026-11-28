@@ -345,8 +345,11 @@ component ToolCard inherits Rectangle {
                     font-weight: 600;
                     color: Theme.text;
                     vertical-alignment: center;
+                    overflow: elide;
+                    min-width: 0px;
+                    horizontal-stretch: root.entry.tool-summary == "" ? 1 : 0;
                 }
-                Text {
+                if root.entry.tool-summary != "": Text {
                     text: root.entry.tool-summary;
                     color: Theme.text-secondary;
                     font-family: root.entry.tool-summary-prose ? Theme.sans : Theme.mono;
