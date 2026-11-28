@@ -75,7 +75,9 @@ pub fn to_input(command: agent::Command) -> Option<Input> {
             request,
         },
         agent::Command::ControlResponse { response } => Input::ControlResponse { response },
-        agent::Command::Choose { .. } => return None,
+        agent::Command::Choose { .. }
+        | agent::Command::EditQueued { .. }
+        | agent::Command::CancelQueued { .. } => return None,
     })
 }
 

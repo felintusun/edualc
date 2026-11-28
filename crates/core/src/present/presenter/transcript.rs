@@ -6,15 +6,15 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::call::Call;
-use crate::chat::{self, Body, Change, Chat};
+use crate::chat::{self, Body, Change, Chat, Delivery};
 use crate::cjk::CjkLanguage;
 use crate::external::tool_input::BashInput;
 use crate::external::wire::{PlanInput, ToolName};
 use crate::grouping::{self, Grouping, RunState};
 use crate::markdown::{self, Block};
 use crate::present::model::{
-    BlockKind, DiffKind, DiffLine, Entry, EntryKind, GroupRole, ImageState, MdBlock, ShownImage,
-    TableRow, ToolState,
+    BlockKind, DeliveryState, DiffKind, DiffLine, Entry, EntryKind, GroupRole, ImageState, MdBlock,
+    ShownImage, TableRow, ToolState,
 };
 use crate::present::{EntriesChange, Frontend, Styled};
 use crate::tools;
@@ -232,7 +232,9 @@ impl<F: Frontend> Presenter<F> {
         cwd: &Path,
         open_runs: &HashSet<usize>,
         runs_toggled: bool,
+        editable_queue: bool,
     ) {
+        self.transcript.editing_prompt = chat.editing_prompt.is_some();
         if changes.is_empty() && !runs_toggled {
             return;
         }
@@ -262,7 +264,7 @@ impl<F: Frontend> Presenter<F> {
                 .entries
                 .iter()
                 .enumerate()
-                .map(|(index, entry)| self.row(chat, index, entry, cwd))
+                .map(|(index, entry)| self.row(chat, index, entry, cwd, editable_queue))
                 .collect();
             self.frontend
                 .entries(EntriesChange::Reset(self.entries.clone()));
@@ -271,7 +273,7 @@ impl<F: Frontend> Presenter<F> {
         // New entries, in order; then the changed ones and those their run changed for.
         while let Some(entry) = chat.entries.get(self.entries.len()) {
             let at = self.entries.len();
-            let row = self.row(chat, at, entry, cwd);
+            let row = self.row(chat, at, entry, cwd, editable_queue);
             self.entries.push(row.clone());
             self.frontend.entries(EntriesChange::Push(row));
             rebuilt.remove(&at);
@@ -281,7 +283,7 @@ impl<F: Frontend> Presenter<F> {
             let Some(entry) = chat.entries.get(index) else {
                 continue;
             };
-            let row = self.row(chat, index, entry, cwd);
+            let row = self.row(chat, index, entry, cwd, editable_queue);
             if let Some(shown) = self.entries.get_mut(index)
                 && *shown != row
             {
@@ -291,7 +293,14 @@ impl<F: Frontend> Presenter<F> {
         }
     }
 
-    fn row(&self, chat: &Chat, index: usize, entry: &chat::Entry, cwd: &Path) -> Entry {
+    fn row(
+        &self,
+        chat: &Chat,
+        index: usize,
+        entry: &chat::Entry,
+        cwd: &Path,
+        editable_queue: bool,
+    ) -> Entry {
         let han = self.han;
         let mut row = Entry {
             index: i32::try_from(index).unwrap_or(i32::MAX),
@@ -318,10 +327,28 @@ impl<F: Frontend> Presenter<F> {
             Some(Grouping::Alone) | None => {}
         }
         match &entry.body {
-            Body::User(text) => {
+            Body::User {
+                text,
+                prompt,
+                delivery,
+            } => {
                 row.kind = EntryKind::User;
                 row.body = Styled::plain(text);
                 row.cjk = cjk(text, han);
+                row.delivery = match delivery {
+                    None => DeliveryState::None,
+                    Some(Delivery::Waiting) => DeliveryState::Waiting,
+                    Some(Delivery::Queued) => DeliveryState::Queued,
+                    Some(Delivery::Seen) => DeliveryState::Seen,
+                    Some(Delivery::Cancelled) => DeliveryState::Cancelled,
+                };
+                row.can_edit = editable_queue
+                    && prompt.is_some()
+                    && delivery.is_some_and(Delivery::is_pending);
+                row.editing = row.can_edit && chat.editing_prompt == Some(index);
+                if row.editing {
+                    row.edit_text.clone_from(text);
+                }
             }
             Body::Assistant(text) => {
                 row.kind = EntryKind::Assistant;

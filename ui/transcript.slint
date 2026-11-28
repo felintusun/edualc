@@ -5,9 +5,9 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BlockKind, Cjk, CjkChars, DiffKind, DiffLine, Entry, EntryKind, GroupRole, HanLanguage, ImageState, MdBlock, ShownImage, ToolState } from "types.slint";
+import { BlockKind, Cjk, CjkChars, DeliveryState, DiffKind, DiffLine, Entry, EntryKind, GroupRole, HanLanguage, ImageState, MdBlock, ShownImage, ToolState } from "types.slint";
 import { Changes, Clipboard, Preferences, Transcript } from "state.slint";
-import { Caption, CodeBox, Icon, IconButton, Pressable, Selectable, Small, TableCell } from "widgets.slint";
+import { Caption, CodeBox, Icon, IconButton, Pressable, Selectable, Small, TableCell, TextButton } from "widgets.slint";
 
 // A table as wide as its cells need, up to the column. Narrower, its cells wrap, each column
 // giving up width by its share of `column-stretch`, down to its longest word; past that the
@@ -434,26 +434,173 @@ component ToolCard inherits Rectangle {
     }
 }
 
-component UserBubble inherits HorizontalLayout {
+// Inline editor for a queued ACP message that has not been picked up by the agent yet.
+component QueuedPromptEditor inherits Rectangle {
+    in property <string> text;
+    callback save(string);
+    callback cancel;
+    property <CjkChars> han-cjk: {
+        language: Preferences.han-language == HanLanguage.japanese ? Cjk.japanese
+            : Preferences.han-language == HanLanguage.simplified-chinese ? Cjk.simplified-chinese
+            : Preferences.han-language == HanLanguage.traditional-chinese ? Cjk.traditional-chinese
+            : Cjk.korean,
+        main: false,
+    };
+    property <length> line: one-line.preferred-height;
+    border-radius: Theme.radius-m;
+    border-width: 1px;
+    border-color: Theme.accent;
+    background: Theme.field;
+    one-line := Text {
+        visible: false;
+        text: " ";
+        font-family: input.font-family;
+        language: Theme.language-tag(root.han-cjk);
+        line-height-factor: Theme.line-factor(root.han-cjk);
+    }
+    measure := Text {
+        visible: false;
+        width: input.width;
+        text: input.text + input.preedit-text + " ";
+        font-family: input.font-family;
+        language: input.language;
+        line-height-factor: input.line-height-factor;
+        wrap: word-wrap;
+    }
+    init => {
+        input.focus();
+        input.set-selection-offsets(2147483647, 2147483647);
+    }
+    VerticalLayout {
+        padding: Theme.space-s;
+        spacing: Theme.space-s;
+        input := TextInput {
+            height: max(measure.preferred-height, 2 * root.line);
+            text: root.text;
+            single-line: false;
+            wrap: word-wrap;
+            color: Theme.text;
+            font-family: Theme.sans;
+            language: Theme.language-tag(root.han-cjk);
+            line-height-factor: Theme.line-factor(root.han-cjk);
+            selection-background-color: Theme.selection;
+            selection-foreground-color: Theme.selection-text;
+            accessible-label: "Edit queued message";
+            key-pressed(event) => {
+                if self.preedit-text != "" {
+                    return reject;
+                }
+                if event.text == Key.Return && event.modifiers.control {
+                    root.save(self.text);
+                    return accept;
+                }
+                if event.text == Key.Escape {
+                    root.cancel();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Caption {
+                text: "Ctrl+Enter to save, Esc to cancel";
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+            }
+            TextButton {
+                text: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            TextButton {
+                text: "Save";
+                primary: true;
+                clicked => { root.save(input.text); }
+            }
+        }
+    }
+}
+
+component UserBubble inherits VerticalLayout {
     in property <Entry> entry;
     in property <int> index;
-    alignment: end;
-    Rectangle {
-        max-width: root.width * 0.85;
-        border-radius: Theme.bubble-radius;
-        background: Theme.bubble;
-        HorizontalLayout {
-            padding-left: Theme.space-l;
-            padding-right: Theme.space-l;
-            padding-top: 10px;
-            padding-bottom: 10px;
-            Selectable {
-                text: root.entry.body;
-                key: "e\{root.index}:text";
-                cjk: root.entry.cjk;
-                default-font-size: 1rem * Theme.message;
-                line-height-factor: Theme.line-factor(root.entry.cjk);
+    spacing: 2px;
+    if !root.entry.editing: HorizontalLayout {
+        alignment: end;
+        Rectangle {
+            max-width: root.width * 0.85;
+            border-radius: Theme.bubble-radius;
+            background: Theme.bubble;
+            opacity: root.entry.delivery == DeliveryState.cancelled ? 0.55 : 1.0;
+            HorizontalLayout {
+                padding-left: Theme.space-l;
+                padding-right: Theme.space-l;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                Selectable {
+                    text: root.entry.body;
+                    key: "e\{root.index}:text";
+                    cjk: root.entry.cjk;
+                    default-font-size: 1rem * Theme.message;
+                    line-height-factor: Theme.line-factor(root.entry.cjk);
+                }
             }
+        }
+    }
+    if root.entry.editing: HorizontalLayout {
+        alignment: end;
+        QueuedPromptEditor {
+            width: min(root.width * 0.85, 520px);
+            text: root.entry.edit-text;
+            save(text) => { Transcript.save-queued(root.index, text); }
+            cancel => { Transcript.cancel-edit-queued(); }
+        }
+    }
+    if !root.entry.editing && root.entry.delivery != DeliveryState.none: HorizontalLayout {
+        alignment: end;
+        padding-right: Theme.space-xs;
+        spacing: Theme.space-xs;
+        Icon {
+            source: root.entry.delivery == DeliveryState.seen ? @image-url("@lucide/check.svg")
+                : root.entry.delivery == DeliveryState.cancelled ? @image-url("@lucide/circle-slash.svg")
+                : @image-url("@lucide/clock.svg");
+            width: 12px;
+            tint: root.entry.delivery == DeliveryState.queued ? Theme.warning-text
+                : root.entry.delivery == DeliveryState.waiting ? Theme.text-tertiary
+                : Theme.text-faint;
+            y: (parent.height - self.height) / 2;
+        }
+        Caption {
+            text: root.entry.delivery == DeliveryState.waiting ? "Waiting"
+                : root.entry.delivery == DeliveryState.queued ? "Queued"
+                : root.entry.delivery == DeliveryState.seen ? "Seen"
+                : "Cancelled";
+            color: root.entry.delivery == DeliveryState.queued ? Theme.warning-text
+                : root.entry.delivery == DeliveryState.waiting ? Theme.text-tertiary
+                : Theme.text-faint;
+            vertical-alignment: center;
+        }
+        if root.entry.can-edit: IconButton {
+            icon: @image-url("@lucide/pencil.svg");
+            label: "Edit queued message";
+            width: 22px;
+            height: 22px;
+            icon-size: 12px;
+            tint: Theme.text-tertiary;
+            clicked => { Transcript.edit-queued(root.index); }
+        }
+        if root.entry.can-edit: IconButton {
+            icon: @image-url("@lucide/x.svg");
+            label: "Cancel queued message";
+            width: 22px;
+            height: 22px;
+            icon-size: 12px;
+            tint: Theme.text-tertiary;
+            clicked => { Transcript.cancel-queued(root.index); }
         }
     }
 }

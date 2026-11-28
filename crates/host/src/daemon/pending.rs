@@ -317,7 +317,8 @@ impl Pending {
             | agent::Event::RateLimits(_)
             | agent::Event::ControlRequest { .. }
             | agent::Event::PermissionAsked { .. }
-            | agent::Event::ControlAnswered(_) => {}
+            | agent::Event::ControlAnswered(_)
+            | agent::Event::PromptEdited { .. } => {}
             agent::Event::CommandLifecycle { prompt, state } => self.turns.told(*prompt, *state),
         }
     }
@@ -345,7 +346,10 @@ impl Pending {
                     "Working".clone_into(&mut self.doing);
                 }
             }
-            agent::Command::Shell { .. } | agent::Command::ControlRequest { .. } => {}
+            agent::Command::Shell { .. }
+            | agent::Command::ControlRequest { .. }
+            | agent::Command::EditQueued { .. }
+            | agent::Command::CancelQueued { .. } => {}
         }
     }
 

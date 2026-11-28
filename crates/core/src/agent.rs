@@ -41,6 +41,15 @@ pub enum Command {
         request_id: RequestId,
         option: OptionId,
     },
+    /// Replaces the text of a queued ACP prompt that has not been dispatched yet.
+    EditQueued {
+        id: PromptId,
+        text: String,
+    },
+    /// Drops a queued ACP prompt before the agent picks it up.
+    CancelQueued {
+        id: PromptId,
+    },
 }
 
 impl Command {
@@ -56,7 +65,11 @@ impl Command {
                 response: Reply::Success { request_id, .. } | Reply::Error { request_id, .. },
             }
             | Self::Choose { request_id, .. } => Some(request_id),
-            Self::Prompt { .. } | Self::Shell { .. } | Self::ControlRequest { .. } => None,
+            Self::Prompt { .. }
+            | Self::Shell { .. }
+            | Self::ControlRequest { .. }
+            | Self::EditQueued { .. }
+            | Self::CancelQueued { .. } => None,
         }
     }
 }
@@ -115,10 +128,15 @@ pub enum Event {
         request_id: RequestId,
         allowed: bool,
     },
-    /// How far a prompt the window sent got, as Claude Code tells it.
+    /// How far a prompt the window sent got, as Claude Code or the ACP adapter tells it.
     CommandLifecycle {
         prompt: PromptId,
         state: CommandState,
+    },
+    /// Confirms that a queued ACP prompt's text was updated before the agent picked it up.
+    PromptEdited {
+        prompt: PromptId,
+        text: String,
     },
 }
 
@@ -308,6 +326,14 @@ impl Agent {
             request_id: request.clone(),
             option: option.clone(),
         })
+    }
+
+    pub fn edit_queued(&self, id: PromptId, text: String) -> Result<(), Error> {
+        self.send(&Command::EditQueued { id, text })
+    }
+
+    pub fn cancel_queued(&self, id: PromptId) -> Result<(), Error> {
+        self.send(&Command::CancelQueued { id })
     }
 
     pub fn refuse(&self, request: &RequestId, error: &str) -> Result<(), Error> {

@@ -122,7 +122,7 @@ impl<F: Frontend> App<F> {
             return;
         }
         self.chat.info("Limit reset. Continuing.");
-        self.start_turn(&[], CONTINUE_PROMPT);
+        self.start_turn(crate::ids::PromptId::new_random(), &[], CONTINUE_PROMPT);
     }
 }
 

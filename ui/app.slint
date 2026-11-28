@@ -2406,7 +2406,7 @@ export component AppWindow inherits Window {
                     TextSelection.copy();
                     return accept;
                 }
-                if event.text == Key.Escape && composer.preedit-text == "" && !root.tall-preedit && !root.side-preedit && !root.switcher-preedit && !Changes.editing-comment {
+                if event.text == Key.Escape && composer.preedit-text == "" && !root.tall-preedit && !root.side-preedit && !root.switcher-preedit && !Changes.editing-comment && !Transcript.editing-prompt {
                     TextSelection.clear();
                     return accept;
                 }
@@ -2509,7 +2509,7 @@ export component AppWindow inherits Window {
             }
             // While Claude waits for an answer, an overlay is open, or an IME is composing, Esc
             // must not interrupt a running turn.
-            if Nav.view == PlaceView.session && event.text == Key.Escape && Session.busy && Prompt.kind == PromptKind.none && !Session.needs-trust && !Changes.open && !Changes.editing-comment && !(Prompt.kind == PromptKind.plan && Prompt.reviewing) && Composer.draft == "" && composer.preedit-text == "" && !root.tall-preedit && !root.side-preedit {
+            if Nav.view == PlaceView.session && event.text == Key.Escape && Session.busy && Prompt.kind == PromptKind.none && !Session.needs-trust && !Changes.open && !Changes.editing-comment && !Transcript.editing-prompt && !(Prompt.kind == PromptKind.plan && Prompt.reviewing) && Composer.draft == "" && composer.preedit-text == "" && !root.tall-preedit && !root.side-preedit {
                 Session.interrupt();
                 return accept;
             }

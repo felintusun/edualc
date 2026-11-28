@@ -31,6 +31,9 @@ pub struct Capabilities {
     pub fixed_modes: bool,
     /// Applies a mode picked during a turn from the next prompt on.
     pub deferred_mode_switch: bool,
+    /// Holds prompts sent while busy in edualc's own queue, so they can be edited or cancelled
+    /// before the agent picks them up (ACP agents).
+    pub editable_queue: bool,
 }
 
 /// The program a session runs: Claude Code, Google's Antigravity CLI, or opencode. edualcd's
@@ -103,6 +106,7 @@ impl Backend {
                 plan_comments: true,
                 fixed_modes: true,
                 deferred_mode_switch: false,
+                editable_queue: false,
             },
             Self::Agy => Capabilities {
                 transcripts: true,
@@ -116,6 +120,7 @@ impl Backend {
                 plan_comments: false,
                 fixed_modes: false,
                 deferred_mode_switch: true,
+                editable_queue: true,
             },
             Self::Opencode => Capabilities {
                 transcripts: true,
@@ -129,6 +134,7 @@ impl Backend {
                 plan_comments: false,
                 fixed_modes: false,
                 deferred_mode_switch: true,
+                editable_queue: true,
             },
         }
     }

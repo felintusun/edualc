@@ -55,7 +55,8 @@ impl Doing {
             | agent::Event::ControlAnswered(_)
             | agent::Event::RequestCancelled { .. }
             | agent::Event::RequestResolved { .. }
-            | agent::Event::CommandLifecycle { .. } => {}
+            | agent::Event::CommandLifecycle { .. }
+            | agent::Event::PromptEdited { .. } => {}
         }
     }
 

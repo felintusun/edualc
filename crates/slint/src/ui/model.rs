@@ -79,6 +79,19 @@ impl ToSlint for present::ToolState {
     }
 }
 
+impl ToSlint for present::DeliveryState {
+    type Slint = slint_ui::DeliveryState;
+    fn to_slint(&self, _: &Drawing) -> Self::Slint {
+        match self {
+            Self::None => slint_ui::DeliveryState::None,
+            Self::Waiting => slint_ui::DeliveryState::Waiting,
+            Self::Queued => slint_ui::DeliveryState::Queued,
+            Self::Seen => slint_ui::DeliveryState::Seen,
+            Self::Cancelled => slint_ui::DeliveryState::Cancelled,
+        }
+    }
+}
+
 impl ToSlint for present::DiffKind {
     type Slint = slint_ui::DiffKind;
     fn to_slint(&self, _: &Drawing) -> Self::Slint {
@@ -496,6 +509,10 @@ impl ToSlint for present::Entry {
             group_open: self.group_open.to_slint(images),
             hidden: self.hidden.to_slint(images),
             changed: self.changed.to_slint(images),
+            delivery: self.delivery.to_slint(images),
+            can_edit: self.can_edit.to_slint(images),
+            editing: self.editing.to_slint(images),
+            edit_text: self.edit_text.to_slint(images),
         }
     }
     fn sync(&self, old: &Self, shown: Self::Slint, images: &Drawing) -> Self::Slint {
@@ -1145,6 +1162,9 @@ pub(super) fn apply_transcript(
     }
     if old.is_none_or(|old| old.asked_row != new.asked_row) {
         global.set_asked_row(new.asked_row.to_slint(images));
+    }
+    if old.is_none_or(|old| old.editing_prompt != new.editing_prompt) {
+        global.set_editing_prompt(new.editing_prompt.to_slint(images));
     }
 }
 

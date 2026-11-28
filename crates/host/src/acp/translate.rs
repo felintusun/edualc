@@ -143,8 +143,12 @@ enum Asked {
 /// Something to be prompted with once the agent is free.
 #[derive(Debug, Clone)]
 enum Queued {
-    /// The user's prompt, as ACP takes it.
-    User(Vec<acp::PromptBlock>),
+    /// The user's prompt, keeping attached images separate from editable text.
+    User {
+        id: crate::ids::PromptId,
+        images: Vec<acp::PromptBlock>,
+        text: String,
+    },
     /// Another session's message, in its envelope.
     Peer(String),
 }
@@ -594,6 +598,15 @@ impl Translator {
         if let Some(request) = self.initialize.take() {
             effects.push(failure(request, message));
         }
+        for command in std::mem::take(&mut self.held) {
+            if let Command::Prompt { id, .. } = command {
+                effects.push(Effect::ToWindow(Event::CommandLifecycle {
+                    prompt: id,
+                    state: wire::CommandState::Cancelled,
+                }));
+            }
+        }
+        effects.extend(self.cancel_queued_prompts());
         effects
     }
 
@@ -658,25 +671,35 @@ impl Translator {
                     request_id,
                     &format!("{} isn't running", self.agent),
                 )],
-                Command::Prompt { .. }
-                | Command::ControlResponse { .. }
+                Command::Prompt { id, .. } => vec![Effect::ToWindow(Event::CommandLifecycle {
+                    prompt: id,
+                    state: wire::CommandState::Cancelled,
+                })],
+                Command::ControlResponse { .. }
                 | Command::Choose { .. }
+                | Command::EditQueued { .. }
+                | Command::CancelQueued { .. }
                 | Command::Shell { .. } => Vec::new(),
             },
-            Phase::Connecting | Phase::Opening { .. } => {
-                match command {
-                    Command::ControlRequest {
-                        request_id,
-                        request: wire::ControlRequest::Initialize { .. },
-                    } => self.initialize = Some(request_id),
-                    held @ (Command::ControlRequest { .. }
-                    | Command::Prompt { .. }
-                    | Command::ControlResponse { .. }
-                    | Command::Choose { .. }
-                    | Command::Shell { .. }) => self.held.push(held),
+            Phase::Connecting | Phase::Opening { .. } => match command {
+                Command::ControlRequest {
+                    request_id,
+                    request: wire::ControlRequest::Initialize { .. },
+                } => {
+                    self.initialize = Some(request_id);
+                    Vec::new()
                 }
-                Vec::new()
-            }
+                Command::EditQueued { id, text } => self.edit_held_prompt(id, text),
+                Command::CancelQueued { id } => self.cancel_held_prompt(id),
+                held @ (Command::ControlRequest { .. }
+                | Command::Prompt { .. }
+                | Command::ControlResponse { .. }
+                | Command::Choose { .. }
+                | Command::Shell { .. }) => {
+                    self.held.push(held);
+                    Vec::new()
+                }
+            },
         }
     }
 
@@ -688,17 +711,106 @@ impl Translator {
                 request,
             } => self.window_request(request_id, request),
             Command::ControlResponse { response } => self.window_answered(response),
-            Command::Prompt { images, text, .. } => {
-                let prompt = command_prompt_blocks(&images, &text);
-                if prompt.is_empty() {
+            Command::Prompt {
+                id, images, text, ..
+            } => {
+                let image_blocks = command_image_blocks(&images);
+                if image_blocks.is_empty() && text.is_empty() {
                     return Vec::new();
                 }
-                self.queue.push_back(Queued::User(prompt));
-                self.next_turn()
+                self.queue.push_back(Queued::User {
+                    id,
+                    images: image_blocks,
+                    text,
+                });
+                if self.busy {
+                    vec![Effect::ToWindow(Event::CommandLifecycle {
+                        prompt: id,
+                        state: wire::CommandState::Queued,
+                    })]
+                } else {
+                    self.next_turn()
+                }
             }
             Command::Shell { command } => self.shell_refused(&command),
             Command::Choose { request_id, option } => self.window_chose(&request_id, &option),
+            Command::EditQueued { id, text } => self.edit_queued_prompt(id, text),
+            Command::CancelQueued { id } => self.cancel_queued_prompt(id),
         }
+    }
+
+    fn edit_held_prompt(&mut self, id: crate::ids::PromptId, text: String) -> Vec<Effect> {
+        for held in &mut self.held {
+            if let Command::Prompt {
+                id: held_id,
+                text: held_text,
+                ..
+            } = held
+                && *held_id == id
+            {
+                held_text.clone_from(&text);
+                return vec![Effect::ToWindow(Event::PromptEdited { prompt: id, text })];
+            }
+        }
+        Vec::new()
+    }
+
+    fn cancel_held_prompt(&mut self, id: crate::ids::PromptId) -> Vec<Effect> {
+        let before = self.held.len();
+        self.held
+            .retain(|held| !matches!(held, Command::Prompt { id: held_id, .. } if *held_id == id));
+        if self.held.len() < before {
+            vec![Effect::ToWindow(Event::CommandLifecycle {
+                prompt: id,
+                state: wire::CommandState::Cancelled,
+            })]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn edit_queued_prompt(&mut self, id: crate::ids::PromptId, text: String) -> Vec<Effect> {
+        for queued in &mut self.queue {
+            if let Queued::User {
+                id: queued_id,
+                text: queued_text,
+                ..
+            } = queued
+                && *queued_id == id
+            {
+                queued_text.clone_from(&text);
+                return vec![Effect::ToWindow(Event::PromptEdited { prompt: id, text })];
+            }
+        }
+        Vec::new()
+    }
+
+    fn cancel_queued_prompt(&mut self, id: crate::ids::PromptId) -> Vec<Effect> {
+        let before = self.queue.len();
+        self.queue.retain(
+            |queued| !matches!(queued, Queued::User { id: queued_id, .. } if *queued_id == id),
+        );
+        if self.queue.len() < before {
+            vec![Effect::ToWindow(Event::CommandLifecycle {
+                prompt: id,
+                state: wire::CommandState::Cancelled,
+            })]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn cancel_queued_prompts(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.queue)
+            .into_iter()
+            .filter_map(|queued| match queued {
+                Queued::User { id, .. } => Some(Effect::ToWindow(Event::CommandLifecycle {
+                    prompt: id,
+                    state: wire::CommandState::Cancelled,
+                })),
+                Queued::Peer(_) => None,
+            })
+            .collect()
     }
 
     /// Shows a `!` command as not run, in the rows shown for one: the agent has no shell
@@ -733,6 +845,7 @@ impl Translator {
             wire::ControlRequest::Initialize { .. } => vec![self.initialized(request_id)],
             wire::ControlRequest::Interrupt => {
                 let mut effects = vec![success(request_id, Value::Object(Map::new()))];
+                effects.extend(self.cancel_queued_prompts());
                 if self.busy {
                     effects.push(Self::cancel(session));
                 }
@@ -870,7 +983,20 @@ impl Translator {
             cwd: self.cwd.clone(),
         }))];
         let prompt = match queued {
-            Queued::User(prompt) => prompt,
+            Queued::User {
+                id,
+                mut images,
+                text,
+            } => {
+                effects.push(Effect::ToWindow(Event::CommandLifecycle {
+                    prompt: id,
+                    state: wire::CommandState::Started,
+                }));
+                if !text.is_empty() {
+                    images.push(acp::PromptBlock::Text { text });
+                }
+                images
+            }
             Queued::Peer(text) => vec![acp::PromptBlock::Text {
                 text: acp_peer_prompt(&text),
             }],
@@ -1336,21 +1462,15 @@ fn failure(request: RequestId, error: &str) -> Effect {
     }))
 }
 
-/// Turns a [`Command::Prompt`]'s parts into `session/prompt`'s blocks.
-fn command_prompt_blocks(images: &[wire::ImageBlock], text: &str) -> Vec<acp::PromptBlock> {
-    let mut blocks: Vec<acp::PromptBlock> = images
+/// Turns a [`Command::Prompt`]'s attached images into `session/prompt`'s blocks.
+fn command_image_blocks(images: &[wire::ImageBlock]) -> Vec<acp::PromptBlock> {
+    images
         .iter()
         .map(|image| acp::PromptBlock::Image {
             mime_type: image.media_type(),
             data: image.data().to_owned(),
         })
-        .collect();
-    if !text.is_empty() {
-        blocks.push(acp::PromptBlock::Text {
-            text: text.to_owned(),
-        });
-    }
-    blocks
+        .collect()
 }
 
 #[cfg(test)]
@@ -1498,6 +1618,11 @@ mod tests {
                 "type": "command_lifecycle",
                 "command_uuid": prompt,
                 "state": state,
+            }),
+            Event::PromptEdited { prompt, text } => json!({
+                "type": "prompt_edited",
+                "prompt": prompt,
+                "text": text,
             }),
         }
     }
@@ -1722,6 +1847,7 @@ mod tests {
                 "agent_message_chunk",
                 "agent_thought_chunk",
                 "assistant",
+                "command_lifecycle",
                 "control_response",
                 "permission_asked",
                 "result",
@@ -1836,7 +1962,10 @@ mod tests {
     fn a_turn_reads_in_acps_terms() {
         let mut translator = opened();
         let prompted = translator.window_said(&prompt("Count the lines"));
-        assert_eq!(kinds(&window_lines(&prompted)), ["system"]);
+        assert_eq!(
+            kinds(&window_lines(&prompted)),
+            ["system", "command_lifecycle"]
+        );
         let prompt = agent_lines(&prompted)
             .into_iter()
             .find(|line| line.get("method") == Some(&json!("session/prompt")))
@@ -3203,5 +3332,107 @@ mod tests {
             refreshed,
             "5 completed tools should trigger mid-turn quota refresh"
         );
+    }
+
+    #[test]
+    fn queued_acp_prompts_report_lifecycle_and_support_edit_and_cancel() {
+        let mut translator = opened();
+        let first_id = crate::ids::PromptId::new_random();
+        let second_id = crate::ids::PromptId::new_random();
+        let third_id = crate::ids::PromptId::new_random();
+
+        // First prompt starts immediately -> Started.
+        let started = translator.window_said(&said(&Command::Prompt {
+            id: first_id,
+            shell: Vec::new(),
+            images: Vec::new(),
+            text: "First task".to_owned(),
+        }));
+        let first_rpc = prompt_id(&started);
+        assert!(started.iter().any(|effect| matches!(
+            effect,
+            Effect::ToWindow(Event::CommandLifecycle {
+                prompt,
+                state: wire::CommandState::Started,
+            }) if *prompt == first_id
+        )));
+
+        // Second and third prompts arrive while busy -> Queued.
+        let queued_second = translator.window_said(&said(&Command::Prompt {
+            id: second_id,
+            shell: Vec::new(),
+            images: vec![wire::ImageBlock::base64(MediaType::Png, "QUJD".to_owned())],
+            text: "Original second".to_owned(),
+        }));
+        assert!(queued_second.iter().any(|effect| matches!(
+            effect,
+            Effect::ToWindow(Event::CommandLifecycle {
+                prompt,
+                state: wire::CommandState::Queued,
+            }) if *prompt == second_id
+        )));
+        let queued_third = translator.window_said(&said(&Command::Prompt {
+            id: third_id,
+            shell: Vec::new(),
+            images: Vec::new(),
+            text: "Drop me".to_owned(),
+        }));
+        assert!(queued_third.iter().any(|effect| matches!(
+            effect,
+            Effect::ToWindow(Event::CommandLifecycle {
+                prompt,
+                state: wire::CommandState::Queued,
+            }) if *prompt == third_id
+        )));
+
+        // Edit the second prompt while still queued; cancel the third.
+        let edited = translator.window_said(&said(&Command::EditQueued {
+            id: second_id,
+            text: "Revised second".to_owned(),
+        }));
+        assert!(edited.iter().any(|effect| matches!(
+            effect,
+            Effect::ToWindow(Event::PromptEdited { prompt, text })
+                if *prompt == second_id && text == "Revised second"
+        )));
+        let cancelled = translator.window_said(&said(&Command::CancelQueued { id: third_id }));
+        assert!(cancelled.iter().any(|effect| matches!(
+            effect,
+            Effect::ToWindow(Event::CommandLifecycle {
+                prompt,
+                state: wire::CommandState::Cancelled,
+            }) if *prompt == third_id
+        )));
+
+        // When the first turn ends, the second prompt is dispatched with revised text + image,
+        // emitting Started, and the cancelled third prompt is never sent.
+        let next = translator.agent_said(&format!(
+            r#"{{"jsonrpc":"2.0","id":{first_rpc},"result":{{"stopReason":"end_turn"}}}}"#
+        ));
+        assert!(next.iter().any(|effect| matches!(
+            effect,
+            Effect::ToWindow(Event::CommandLifecycle {
+                prompt,
+                state: wire::CommandState::Started,
+            }) if *prompt == second_id
+        )));
+        let dispatched = agent_lines(&next)
+            .into_iter()
+            .find(|line| line.get("method") == Some(&json!("session/prompt")))
+            .expect("second prompt dispatched");
+        assert_eq!(
+            dispatched.pointer("/params/prompt"),
+            Some(&json!([
+                {"type": "image", "mimeType": "image/png", "data": "QUJD"},
+                {"type": "text", "text": "Revised second"}
+            ]))
+        );
+
+        // Stale edit after pickup is ignored (does not emit PromptEdited).
+        let stale = translator.window_said(&said(&Command::EditQueued {
+            id: second_id,
+            text: "Too late".to_owned(),
+        }));
+        assert!(stale.is_empty());
     }
 }

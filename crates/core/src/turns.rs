@@ -57,14 +57,23 @@ impl Turns {
         }
     }
 
-    /// Takes a turn's `result`.
-    pub fn result(&mut self) {
+    /// Takes a turn's `result` and returns the prompts it finished.
+    pub fn result(&mut self) -> Vec<PromptId> {
         match self.ends {
-            Ends::ByResult if !self.open.is_empty() => {
-                self.open.remove(0);
+            Ends::ByResult if !self.open.is_empty() => vec![self.open.remove(0).0],
+            Ends::ByResult => Vec::new(),
+            Ends::ByLifecycle => {
+                let mut done = Vec::new();
+                self.open.retain(|(id, taken)| {
+                    if *taken == Taken::Waiting {
+                        true
+                    } else {
+                        done.push(*id);
+                        false
+                    }
+                });
+                done
             }
-            Ends::ByResult => {}
-            Ends::ByLifecycle => self.open.retain(|(_, taken)| *taken == Taken::Waiting),
         }
     }
 

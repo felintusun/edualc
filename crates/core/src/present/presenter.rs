@@ -876,7 +876,14 @@ mod tests {
         }
         let mut presenter = Presenter::new(NavSpy::default(), false);
         let changes = chat.take_changes();
-        presenter.render_transcript(&chat, changes, Path::new("/work"), &HashSet::new(), true);
+        presenter.render_transcript(
+            &chat,
+            changes,
+            Path::new("/work"),
+            &HashSet::new(),
+            true,
+            false,
+        );
         let diffs: Vec<Vec<String>> = presenter
             .entries
             .iter()
@@ -914,7 +921,14 @@ mod tests {
         chat.set_tool_state(&asked, chat::ToolState::Awaiting);
         let mut presenter = Presenter::new(NavSpy::default(), false);
         let changes = chat.take_changes();
-        presenter.render_transcript(&chat, changes, Path::new("/work"), &HashSet::new(), true);
+        presenter.render_transcript(
+            &chat,
+            changes,
+            Path::new("/work"),
+            &HashSet::new(),
+            true,
+            false,
+        );
         presenter.render_asked(chat.tool_index(&asked));
         assert_eq!(presenter.transcript.asked_index, 3);
         assert_eq!(presenter.transcript.asked_row, 1, "t1 and t2 fold under t0");

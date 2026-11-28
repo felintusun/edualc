@@ -70,7 +70,7 @@ fn foldable(entry: &Entry) -> Option<&Tool> {
         Body::Tool { .. }
         | Body::Shell { .. }
         | Body::Image(_)
-        | Body::User(_)
+        | Body::User { .. }
         | Body::Assistant(_)
         | Body::Thinking { .. }
         | Body::Peer { .. }

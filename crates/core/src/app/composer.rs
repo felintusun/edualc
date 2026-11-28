@@ -131,9 +131,10 @@ impl<F: Frontend> App<F> {
         }
         let images = std::mem::take(&mut self.attached);
         self.view.render_attached(&self.attached);
+        let prompt = crate::ids::PromptId::new_random();
         self.chat.user_images(&images);
         if !text.is_empty() {
-            self.chat.user(text);
+            self.chat.send_user(prompt, text);
             self.show_recall();
         }
         self.last_prompt = Some(SentPrompt {
@@ -146,14 +147,18 @@ impl<F: Frontend> App<F> {
         {
             self.status.title = Some(title.to_owned());
         }
-        self.start_turn(&images, text);
+        self.start_turn(prompt, &images, text);
     }
 
     /// Hands a prompt to the running process, which starts a turn with it.
-    pub(super) fn start_turn(&mut self, images: &[Picture], text: &str) {
+    pub(super) fn start_turn(
+        &mut self,
+        prompt: crate::ids::PromptId,
+        images: &[Picture],
+        text: &str,
+    ) {
         // The user goes on themselves, or the wait is over.
         self.status.limit_wait = LimitWait::Idle;
-        let prompt = crate::ids::PromptId::new_random();
         self.status.turns.sent(prompt);
         self.status.doing = Doing::Starting;
         if std::mem::take(&mut self.status.tasks_left_running) {
@@ -163,6 +168,57 @@ impl<F: Frontend> App<F> {
         let shell_rows = std::mem::take(&mut self.shell_rows);
         self.write(|process| process.prompt(prompt, &shell_rows, images, text));
         self.view.scroll_to_end();
+    }
+
+    /// Opens inline editing for a queued ACP prompt at `index`.
+    pub(super) fn edit_queued_prompt(&mut self, index: usize) {
+        if self.watch.is_some() || !self.status.capabilities().editable_queue {
+            return;
+        }
+        self.chat.start_edit_prompt(index);
+    }
+
+    /// Closes inline editing for a queued ACP prompt without changing it.
+    pub(super) fn cancel_edit_queued_prompt(&mut self) {
+        self.chat.cancel_edit_prompt();
+    }
+
+    /// Sends an edit for a queued ACP prompt at `index`; the transcript updates once the ACP
+    /// adapter confirms it was still queued.
+    pub(super) fn save_queued_prompt(&mut self, index: usize, text: &str) {
+        if self.watch.is_some() || !self.status.capabilities().editable_queue {
+            self.chat.cancel_edit_prompt();
+            return;
+        }
+        let trimmed = normalized(text.trim());
+        let trimmed = trimmed.as_ref();
+        if trimmed.is_empty() {
+            self.cancel_queued_prompt(index);
+            return;
+        }
+        let Some((prompt, current)) = self.chat.editable_prompt(index) else {
+            self.chat.cancel_edit_prompt();
+            return;
+        };
+        if trimmed == current {
+            self.chat.cancel_edit_prompt();
+            return;
+        }
+        let updated = trimmed.to_owned();
+        self.chat.cancel_edit_prompt();
+        self.write(|process| process.edit_queued(prompt, updated));
+    }
+
+    /// Cancels a queued ACP prompt at `index` before the agent picks it up.
+    pub(super) fn cancel_queued_prompt(&mut self, index: usize) {
+        if self.watch.is_some() || !self.status.capabilities().editable_queue {
+            return;
+        }
+        let Some((prompt, _)) = self.chat.editable_prompt(index) else {
+            return;
+        };
+        self.chat.cancel_edit_prompt();
+        self.write(|process| process.cancel_queued(prompt));
     }
 
     /// Runs a `!` command, as in the terminal. Claude Code runs it beside the conversation and
@@ -262,7 +318,7 @@ impl<F: Frontend> App<F> {
             .entries
             .iter()
             .filter_map(|entry| {
-                if let Body::User(text) = &entry.body {
+                if let Body::User { text, .. } = &entry.body {
                     Some(text.clone())
                 } else {
                     None
@@ -277,7 +333,7 @@ impl<F: Frontend> App<F> {
             .chat
             .entries
             .iter()
-            .filter(|entry| matches!(entry.body, Body::User(_)))
+            .filter(|entry| matches!(entry.body, Body::User { .. }))
             .count();
         let recalling = matches!(self.recall, Recall::Recalled { .. });
         self.view

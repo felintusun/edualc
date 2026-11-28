@@ -5,15 +5,15 @@ use dioxus::prelude::*;
 use edualc_core::app::Action;
 use edualc_core::present::Styled;
 use edualc_core::present::model::{
-    BlockKind, CjkChars, DiffKind, DiffLine, Entry, EntryKind, GroupRole, ImageState, MdBlock,
-    PromptKind, ShownImage, ToolState,
+    BlockKind, CjkChars, DeliveryState, DiffKind, DiffLine, Entry, EntryKind, GroupRole,
+    ImageState, MdBlock, PromptKind, ShownImage, ToolState,
 };
 
 use crate::web::View;
 use crate::web::platform::copy;
 use crate::web::text::{self, Block, Text};
 use crate::web::view::image_url;
-use crate::web::widgets::{Icon, IconButton, Lucide};
+use crate::web::widgets::{Button, Icon, IconButton, Lucide};
 
 /// The scrolling list's id, by which the page finds it to scroll it.
 pub(super) const LIST: &str = "transcript";
@@ -355,15 +355,94 @@ fn Row(row: ReadSignal<Entry>) -> Element {
     }
 }
 
-/// The user's message: a bubble on the right of the column.
+/// The user's message: a bubble on the right of the column, with delivery status and inline
+/// edit/cancel controls for queued ACP prompts.
 #[component]
 fn UserBubble(entry: Entry) -> Element {
+    let view = use_context::<View>();
+    let index = entry.index;
+    let mut draft = use_signal(|| entry.edit_text.clone());
+    let editing = entry.editing;
+    let edit_text = entry.edit_text.clone();
+    use_effect(move || {
+        if editing {
+            draft.set(edit_text.clone());
+        }
+    });
+    let cancelled_class = if entry.delivery == DeliveryState::Cancelled {
+        "cancelled"
+    } else {
+        ""
+    };
+    let delivery_meta = match entry.delivery {
+        DeliveryState::None => None,
+        DeliveryState::Waiting => Some((Lucide::Clock, "Waiting", "waiting")),
+        DeliveryState::Queued => Some((Lucide::Clock, "Queued", "queued")),
+        DeliveryState::Seen => Some((Lucide::Check, "Seen", "seen")),
+        DeliveryState::Cancelled => Some((Lucide::CircleSlash, "Cancelled", "cancelled")),
+    };
     rsx! {
         div { class: "lane user-row",
-            div {
-                class: "bubble user {cjk_class(&entry.cjk)}",
-                lang: text::lang(&entry.cjk),
-                Text { text: entry.body }
+            if entry.editing {
+                div { class: "queued-editor",
+                    textarea {
+                        value: "{draft}",
+                        aria_label: "Edit queued message",
+                        oninput: move |event| draft.set(event.value()),
+                        onkeydown: move |event| {
+                            if event.key() == Key::Escape {
+                                event.prevent_default();
+                                view.act(Action::CancelEditQueuedPrompt);
+                            } else if event.key() == Key::Enter && event.modifiers().ctrl() {
+                                event.prevent_default();
+                                if let Ok(at) = usize::try_from(index) {
+                                    view.act(Action::SaveQueuedPrompt(at, draft.read().clone()));
+                                }
+                            }
+                        },
+                    }
+                    div { class: "queued-editor-actions",
+                        Button {
+                            onclick: move |_| view.act(Action::CancelEditQueuedPrompt),
+                            "Cancel"
+                        }
+                        Button {
+                            primary: true,
+                            onclick: move |_| {
+                                if let Ok(at) = usize::try_from(index) {
+                                    view.act(Action::SaveQueuedPrompt(at, draft.read().clone()));
+                                }
+                            },
+                            "Save"
+                        }
+                    }
+                }
+            } else {
+                div {
+                    class: "bubble user {cancelled_class} {cjk_class(&entry.cjk)}",
+                    lang: text::lang(&entry.cjk),
+                    Text { text: entry.body }
+                }
+                if let Some((icon, label, state_class)) = delivery_meta {
+                    div { class: "user-delivery {state_class}",
+                        Icon { icon }
+                        span { "{label}" }
+                        if entry.can_edit {
+                            IconButton {
+                                icon: Lucide::Pencil,
+                                label: "Edit queued message",
+                                class: "tiny",
+                                onclick: move |_| act_on(view, index, Action::EditQueuedPrompt),
+                            }
+                            IconButton {
+                                icon: Lucide::X,
+                                label: "Cancel queued message",
+                                class: "tiny",
+                                onclick: move |_| act_on(view, index, Action::CancelQueuedPrompt),
+                            }
+                        }
+                    }
+                }
             }
         }
     }

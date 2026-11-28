@@ -56,6 +56,9 @@ export struct ShownImage {
 
 export enum ToolState { streaming, running, awaiting, done, failed, denied, cancelled }
 
+// How far a user message sent in this session has got with the agent (`none` for history).
+export enum DeliveryState { none, waiting, queued, seen, cancelled }
+
 export enum DiffKind { context, added, removed, hunk }
 
 // Runs of tool calls fold into one line, carried by the run's first call (see
@@ -111,6 +114,14 @@ export struct Entry {
     // Under a turn: what it changed in the session's folder, in short ("2 files · +5 −0"), or
     // "" until the daemon says, or if it changed nothing.
     changed: string,
+    // Delivery progress for a user message sent in this session (`none` for history).
+    delivery: DeliveryState,
+    // Queued ACP prompt that can still be edited or cancelled before the agent picks it up.
+    can-edit: bool,
+    // Inline editor is open on this queued user message.
+    editing: bool,
+    // Plain text of this user message, for inline editing.
+    edit-text: string,
 }
 
 // How a running session is doing.

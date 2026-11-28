@@ -7,11 +7,11 @@ use serde_json::{Map, Value};
 use crate::call::{AcpCall, AcpStatus, Call};
 use crate::decode::Picture;
 use crate::external::wire::{
-    ApiMessage, ContentBlock, Delta, MessageOrigin, ReceivedImage, StreamEvent, System, ToolName,
-    TranscriptLine, UserContent, UserMessage,
+    ApiMessage, CommandState, ContentBlock, Delta, MessageOrigin, ReceivedImage, StreamEvent,
+    System, ToolName, TranscriptLine, UserContent, UserMessage,
 };
 use crate::external::wire::{DENIED, DENIED_SAYING, DENIED_STOP};
-use crate::ids::{MessageId, ToolUseId};
+use crate::ids::{MessageId, PromptId, ToolUseId};
 use crate::tools;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,9 +80,33 @@ pub enum ShellState {
     Stopped,
 }
 
+/// How far a live message the user sent has got with the agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// Sent from the window; not yet acknowledged as queued or picked up.
+    Waiting,
+    /// Queued behind an active turn, waiting for the agent to pick it up.
+    Queued,
+    /// Picked up and seen by the agent.
+    Seen,
+    /// Dropped before the agent picked it up.
+    Cancelled,
+}
+
+impl Delivery {
+    /// Returns whether the message is still waiting to be picked up by the agent.
+    pub fn is_pending(self) -> bool {
+        matches!(self, Self::Waiting | Self::Queued)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Body {
-    User(String),
+    User {
+        text: String,
+        prompt: Option<PromptId>,
+        delivery: Option<Delivery>,
+    },
     Assistant(String),
     Thinking {
         text: String,
@@ -139,7 +163,7 @@ impl Entry {
     /// output.
     pub fn copy_text(&self) -> &str {
         match &self.body {
-            Body::User(text)
+            Body::User { text, .. }
             | Body::Assistant(text)
             | Body::Info(text)
             | Body::Error(text)
@@ -175,6 +199,8 @@ pub struct Chat {
     current: HashMap<Option<ToolUseId>, MessageId>,
     /// Images come since the window last took them, to be decoded for showing.
     new_images: Vec<(ImageKey, ImageBytes)>,
+    /// The queued user message currently being edited inline, if any.
+    pub editing_prompt: Option<usize>,
 }
 
 /// Where messages come from: the process as it runs, or a saved transcript, where the user's
@@ -270,7 +296,7 @@ impl Chat {
             .enumerate()
             .rev()
             .find_map(|(index, entry)| {
-                if let Body::User(text) = &entry.body {
+                if let Body::User { text, .. } = &entry.body {
                     Some((index, text.as_str()))
                 } else {
                     None
@@ -301,7 +327,127 @@ impl Chat {
     }
 
     pub fn user(&mut self, text: impl Into<String>) {
-        self.push(Body::User(text.into()), false);
+        self.push(
+            Body::User {
+                text: text.into(),
+                prompt: None,
+                delivery: None,
+            },
+            false,
+        );
+    }
+
+    /// Adds a live prompt the user just sent, marked as waiting until the agent acknowledges it.
+    pub fn send_user(&mut self, prompt: PromptId, text: impl Into<String>) -> usize {
+        self.push(
+            Body::User {
+                text: text.into(),
+                prompt: Some(prompt),
+                delivery: Some(Delivery::Waiting),
+            },
+            false,
+        )
+    }
+
+    /// Updates a live prompt's delivery status from `command_lifecycle`.
+    pub fn prompt_lifecycle(&mut self, prompt: PromptId, state: CommandState) {
+        let next = match state {
+            CommandState::Queued => Delivery::Queued,
+            CommandState::Started | CommandState::Completed => Delivery::Seen,
+            CommandState::Cancelled => Delivery::Cancelled,
+            CommandState::Other => return,
+        };
+        let Some((index, entry)) = self.entries.iter_mut().enumerate().rev().find(
+            |(_, entry)| matches!(entry.body, Body::User { prompt: Some(id), .. } if id == prompt),
+        ) else {
+            return;
+        };
+        let Body::User { delivery, .. } = &mut entry.body else {
+            return;
+        };
+        // Never regress a prompt that was already seen back to queued.
+        if next == Delivery::Queued && *delivery == Some(Delivery::Seen) {
+            return;
+        }
+        if *delivery != Some(next) {
+            *delivery = Some(next);
+            if !next.is_pending() && self.editing_prompt == Some(index) {
+                self.editing_prompt = None;
+            }
+            self.changes.push(Change::Updated(index));
+        }
+    }
+
+    /// Marks `prompt` as seen if it was still waiting or queued (used when a turn finishes
+    /// without an explicit `command_lifecycle` event).
+    pub fn mark_prompt_seen(&mut self, prompt: PromptId) {
+        self.prompt_lifecycle(prompt, CommandState::Started);
+    }
+
+    /// Updates the text of a live queued prompt once the ACP adapter confirms the edit.
+    pub fn update_queued_prompt(&mut self, prompt: PromptId, new_text: String) -> Option<usize> {
+        let (index, entry) = self.entries.iter_mut().enumerate().rev().find(
+            |(_, entry)| matches!(entry.body, Body::User { prompt: Some(id), .. } if id == prompt),
+        )?;
+        let Body::User { text, .. } = &mut entry.body else {
+            return None;
+        };
+        if *text != new_text {
+            *text = new_text;
+            self.changes.push(Change::Updated(index));
+        }
+        Some(index)
+    }
+
+    /// Marks any still-waiting or queued prompts as cancelled (for example when the session
+    /// process exits before picking them up).
+    pub fn cancel_waiting_prompts(&mut self) {
+        for (index, entry) in self.entries.iter_mut().enumerate() {
+            if let Body::User { delivery, .. } = &mut entry.body
+                && delivery.is_some_and(Delivery::is_pending)
+            {
+                *delivery = Some(Delivery::Cancelled);
+                if self.editing_prompt == Some(index) {
+                    self.editing_prompt = None;
+                }
+                self.changes.push(Change::Updated(index));
+            }
+        }
+    }
+
+    /// Opens the inline editor for a queued user message at `index`, if still pending.
+    pub fn start_edit_prompt(&mut self, index: usize) {
+        if self.editable_prompt(index).is_none() {
+            return;
+        }
+        let previous = self.editing_prompt.replace(index);
+        if let Some(prev) = previous
+            && prev != index
+        {
+            self.changes.push(Change::Updated(prev));
+        }
+        self.changes.push(Change::Updated(index));
+    }
+
+    /// Closes any active inline queued-prompt editor.
+    pub fn cancel_edit_prompt(&mut self) {
+        if let Some(prev) = self.editing_prompt.take() {
+            self.changes.push(Change::Updated(prev));
+        }
+    }
+
+    /// Returns the prompt id and text of entry `index` if it is a live prompt still waiting to
+    /// be picked up.
+    pub fn editable_prompt(&self, index: usize) -> Option<(PromptId, &str)> {
+        let Body::User {
+            text,
+            prompt: Some(prompt),
+            delivery: Some(delivery),
+        } = &self.entries.get(index)?.body
+        else {
+            return None;
+        };
+        delivery.is_pending().then_some((*prompt, text.as_str()))
     }
 
     /// Adds a message another session sent: its `body`, or the whole text Claude was given for
@@ -450,7 +596,7 @@ impl Chat {
         let index = *self.tools.get(id)?;
         match &mut self.entries.get_mut(index)?.body {
             Body::Tool { tool, .. } => Some((index, tool)),
-            Body::User(_)
+            Body::User { .. }
             | Body::Assistant(_)
             | Body::Thinking { .. }
             | Body::Shell { .. }
@@ -484,7 +630,7 @@ impl Chat {
             let shows = match &entry.body {
                 Body::Image(shown) => *shown == key,
                 Body::Tool { tool, .. } => tool.images.contains(&key),
-                Body::User(_)
+                Body::User { .. }
                 | Body::Assistant(_)
                 | Body::Thinking { .. }
                 | Body::Shell { .. }
@@ -507,7 +653,7 @@ impl Chat {
             .flat_map(|entry| match &entry.body {
                 Body::Image(key) => std::slice::from_ref(key),
                 Body::Tool { tool, .. } => tool.images.as_slice(),
-                Body::User(_)
+                Body::User { .. }
                 | Body::Assistant(_)
                 | Body::Thinking { .. }
                 | Body::Shell { .. }
@@ -566,7 +712,7 @@ impl Chat {
                     Some((index, shell))
                 }
                 Body::Shell { .. }
-                | Body::User(_)
+                | Body::User { .. }
                 | Body::Assistant(_)
                 | Body::Thinking { .. }
                 | Body::Tool { .. }
@@ -639,7 +785,7 @@ impl Chat {
             .entries
             .iter()
             .filter(|entry| {
-                !entry.nested && matches!(entry.body, Body::User(_) | Body::Peer { .. })
+                !entry.nested && matches!(entry.body, Body::User { .. } | Body::Peer { .. })
             })
             .count()
             .max(1);
@@ -665,7 +811,7 @@ impl Chat {
             .rev()
             .find_map(|(index, entry)| match &mut entry.body {
                 Body::TurnEnd(turn) => Some((index, turn)),
-                Body::User(_)
+                Body::User { .. }
                 | Body::Assistant(_)
                 | Body::Thinking { .. }
                 | Body::Tool { .. }
@@ -691,7 +837,7 @@ impl Chat {
             | Body::Tool { expanded, .. }
             | Body::Shell { expanded, .. }
             | Body::Compacted { expanded, .. } => *expanded = !*expanded,
-            Body::User(_)
+            Body::User { .. }
             | Body::Assistant(_)
             | Body::Image(_)
             | Body::Peer { .. }
@@ -1336,7 +1482,7 @@ mod tests {
             .entries
             .iter()
             .map(|entry| match &entry.body {
-                Body::User(text) => ("user", text.as_str()),
+                Body::User { text, .. } => ("user", text.as_str()),
                 Body::Thinking { text, .. } => ("thought", text.as_str()),
                 Body::Assistant(text) => ("said", text.as_str()),
                 Body::Tool { tool, .. } => ("call", tool.output.as_str()),
@@ -1375,7 +1521,7 @@ mod tests {
                 Body::Shell { shell, .. } => {
                     Some((shell.command.as_str(), shell.output.as_str(), shell.state))
                 }
-                Body::User(_)
+                Body::User { .. }
                 | Body::Assistant(_)
                 | Body::Thinking { .. }
                 | Body::Tool { .. }
@@ -1546,7 +1692,7 @@ mod tests {
             chat.entries.as_slice(),
             [
                 Entry {
-                    body: Body::User(_),
+                    body: Body::User { .. },
                     ..
                 },
                 Entry {
@@ -1608,7 +1754,7 @@ mod tests {
             .iter()
             .filter_map(|entry| match &entry.body {
                 Body::Tool { tool, .. } => Some((tool.state, tool.output.as_str())),
-                Body::User(_)
+                Body::User { .. }
                 | Body::Assistant(_)
                 | Body::Thinking { .. }
                 | Body::Shell { .. }
@@ -1650,7 +1796,7 @@ mod tests {
                 .iter()
                 .filter_map(|entry| match &entry.body {
                     Body::Tool { tool, .. } => Some(tool.state),
-                    Body::User(_)
+                    Body::User { .. }
                     | Body::Assistant(_)
                     | Body::Thinking { .. }
                     | Body::Shell { .. }
@@ -1745,7 +1891,7 @@ mod tests {
                         tool.output
                     )
                 }
-                Body::User(_)
+                Body::User { .. }
                 | Body::Assistant(_)
                 | Body::Thinking { .. }
                 | Body::Shell { .. }
@@ -1881,7 +2027,7 @@ mod tests {
             .iter()
             .filter_map(|entry| match entry.body {
                 Body::TurnEnd(turn) => Some(turn),
-                Body::User(_)
+                Body::User { .. }
                 | Body::Assistant(_)
                 | Body::Thinking { .. }
                 | Body::Tool { .. }

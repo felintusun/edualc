@@ -66,7 +66,7 @@
 .icon-button.tiny .icon { width: var(--icon-small); height: var(--icon-small); }
 
 /* The user's messages, and other sessions'. */
-.user-row { display: flex; justify-content: flex-end; }
+.user-row { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .peer-row { display: flex; justify-content: flex-start; }
 .bubble {
     max-width: 85%; box-sizing: border-box; border-radius: var(--bubble-radius);
@@ -74,6 +74,24 @@
 }
 .bubble .cjk, .bubble.cjk { line-height: 1.75; }
 .bubble.user { background: var(--bubble); }
+.bubble.user.cancelled { opacity: 0.55; }
+.user-delivery {
+    display: inline-flex; align-items: center; gap: var(--space-xs);
+    padding-right: var(--space-xs); font-size: var(--caption); color: var(--text-faint);
+}
+.user-delivery.queued { color: var(--warning-text); }
+.user-delivery.waiting { color: var(--text-tertiary); }
+.user-delivery .icon { width: 12px; height: 12px; }
+.queued-editor {
+    width: min(85%, 520px); box-sizing: border-box; border-radius: var(--radius-m);
+    border: 1px solid var(--accent); background: var(--field); padding: var(--space-s);
+    display: flex; flex-direction: column; gap: var(--space-s);
+}
+.queued-editor textarea {
+    width: 100%; min-height: 3.5em; resize: vertical; border: none; outline: none;
+    background: transparent; color: var(--text); font: inherit; line-height: 1.5;
+}
+.queued-editor-actions { display: flex; justify-content: flex-end; gap: var(--space-s); }
 .bubble.peer { border: 1px solid var(--control-border); display: flex; flex-direction: column; gap: var(--space-xs); }
 .peer-sender {
     display: flex; align-items: center; gap: var(--space-s);

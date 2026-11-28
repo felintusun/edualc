@@ -363,6 +363,14 @@ pub enum Action {
     RunCommand(usize),
     Toggle(usize),
     CopyEntry(usize),
+    /// Opens inline editing on a queued ACP user message before the agent picks it up.
+    EditQueuedPrompt(usize),
+    /// Saves the edited text for a queued ACP user message.
+    SaveQueuedPrompt(usize, String),
+    /// Closes the inline queued-prompt editor without changing the message.
+    CancelEditQueuedPrompt,
+    /// Cancels a queued ACP user message before the agent picks it up.
+    CancelQueuedPrompt(usize),
     Copy(String),
     OpenUrl(String),
     Allow(RequestId),
@@ -1634,6 +1642,10 @@ impl<F: Frontend> App<F> {
                     self.view.copy(entry.copy_text());
                 }
             }
+            Action::EditQueuedPrompt(index) => self.edit_queued_prompt(index),
+            Action::SaveQueuedPrompt(index, text) => self.save_queued_prompt(index, &text),
+            Action::CancelEditQueuedPrompt => self.cancel_edit_queued_prompt(),
+            Action::CancelQueuedPrompt(index) => self.cancel_queued_prompt(index),
             Action::Copy(text) => self.view.copy(&text),
             Action::OpenUrl(url) => self.view.seat(Seat::OpenUrl(url)),
             Action::Allow(request) => self.allow(&request, false),
@@ -1863,8 +1875,15 @@ impl<F: Frontend> App<F> {
             || changes
                 .iter()
                 .any(|change| !matches!(change, Change::Grew(_)));
-        self.view
-            .render_transcript(&self.chat, changes, cwd, &self.open_runs, redraw.runs);
+        let editable_queue = self.watch.is_none() && self.status.capabilities().editable_queue;
+        self.view.render_transcript(
+            &self.chat,
+            changes,
+            cwd,
+            &self.open_runs,
+            redraw.runs,
+            editable_queue,
+        );
         if restructured {
             self.view.render_pinned(&self.chat);
         }
@@ -4786,5 +4805,159 @@ mod tests {
             msg,
             ToDaemon::Attach { hosted, .. } if *hosted == child_hosted
         )));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn user_message_delivery_indicators_and_acp_queue_edit_cancel() {
+        use crate::chat::{Body, Delivery};
+
+        // Claude Code preserves mid-turn steering: shows Waiting -> Queued -> Seen, no queue edit.
+        let (mut driven, generation) = started();
+        driven.take(Event::Action(Action::Send("First prompt".to_owned())));
+        let sent = driven.sent();
+        let first_id = sent
+            .iter()
+            .find_map(|msg| {
+                let ToDaemon::Command { text, .. } = msg else {
+                    return None;
+                };
+                match serde_json::from_str(text) {
+                    Ok(agent::Command::Prompt { id, .. }) => Some(id),
+                    Ok(_) | Err(_) => None,
+                }
+            })
+            .expect("first prompt");
+        assert!(matches!(
+            driven.app.chat.entries.last().map(|entry| &entry.body),
+            Some(Body::User {
+                delivery: Some(Delivery::Waiting),
+                ..
+            })
+        ));
+        assert!(!driven.app.status.capabilities().editable_queue);
+
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::CommandLifecycle {
+                prompt: first_id,
+                state: wire::CommandState::Queued,
+            }),
+        });
+        assert!(matches!(
+            driven.app.chat.entries.last().map(|entry| &entry.body),
+            Some(Body::User {
+                delivery: Some(Delivery::Queued),
+                ..
+            })
+        ));
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::CommandLifecycle {
+                prompt: first_id,
+                state: wire::CommandState::Started,
+            }),
+        });
+        assert!(matches!(
+            driven.app.chat.entries.last().map(|entry| &entry.body),
+            Some(Body::User {
+                delivery: Some(Delivery::Seen),
+                ..
+            })
+        ));
+
+        // On ACP (opencode), queued messages can be edited and cancelled before pickup.
+        driven.app.status.backend = provider::Backend::Opencode;
+        assert!(driven.app.status.capabilities().editable_queue);
+        driven.take(Event::Action(Action::Send("Queued follow-up".to_owned())));
+        let follow_index = driven.app.chat.entries.len() - 1;
+        let follow_id = driven
+            .sent()
+            .into_iter()
+            .find_map(|msg| {
+                let ToDaemon::Command { text, .. } = msg else {
+                    return None;
+                };
+                match serde_json::from_str(&text) {
+                    Ok(agent::Command::Prompt { id, .. }) => Some(id),
+                    Ok(_) | Err(_) => None,
+                }
+            })
+            .expect("follow-up prompt");
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::CommandLifecycle {
+                prompt: follow_id,
+                state: wire::CommandState::Queued,
+            }),
+        });
+
+        driven.take(Event::Action(Action::EditQueuedPrompt(follow_index)));
+        assert_eq!(driven.app.chat.editing_prompt, Some(follow_index));
+        driven.take(Event::Action(Action::SaveQueuedPrompt(
+            follow_index,
+            "Revised follow-up".to_owned(),
+        )));
+        assert!(driven.app.chat.editing_prompt.is_none());
+        assert!(driven.sent().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::Command { text, .. }
+                if matches!(
+                    serde_json::from_str(text),
+                    Ok(agent::Command::EditQueued { id, ref text })
+                        if id == follow_id && text == "Revised follow-up"
+                )
+        )));
+
+        // ACP confirms the edit -> transcript updates; then user cancels before pickup.
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::PromptEdited {
+                prompt: follow_id,
+                text: "Revised follow-up".to_owned(),
+            }),
+        });
+        assert!(matches!(
+            driven
+                .app
+                .chat
+                .entries
+                .get(follow_index)
+                .map(|entry| &entry.body),
+            Some(Body::User {
+                text,
+                delivery: Some(Delivery::Queued),
+                ..
+            }) if text == "Revised follow-up"
+        ));
+
+        driven.take(Event::Action(Action::CancelQueuedPrompt(follow_index)));
+        assert!(driven.sent().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::Command { text, .. }
+                if matches!(
+                    serde_json::from_str(text),
+                    Ok(agent::Command::CancelQueued { id }) if id == follow_id
+                )
+        )));
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::CommandLifecycle {
+                prompt: follow_id,
+                state: wire::CommandState::Cancelled,
+            }),
+        });
+        assert!(matches!(
+            driven
+                .app
+                .chat
+                .entries
+                .get(follow_index)
+                .map(|entry| &entry.body),
+            Some(Body::User {
+                delivery: Some(Delivery::Cancelled),
+                ..
+            })
+        ));
     }
 }

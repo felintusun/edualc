@@ -61,6 +61,16 @@ pub enum ToolState {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum DeliveryState {
+    #[default]
+    None,
+    Waiting,
+    Queued,
+    Seen,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum DiffKind {
     #[default]
     Context,
@@ -354,6 +364,10 @@ pub struct Entry {
     pub group_open: bool,
     pub hidden: bool,
     pub changed: String,
+    pub delivery: DeliveryState,
+    pub can_edit: bool,
+    pub editing: bool,
+    pub edit_text: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -659,6 +673,7 @@ pub struct Transcript {
     pub pinned_text: String,
     pub asked_index: i32,
     pub asked_row: i32,
+    pub editing_prompt: bool,
 }
 
 /// The `Prompt` global's state.

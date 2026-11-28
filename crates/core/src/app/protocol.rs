@@ -77,6 +77,7 @@ impl<F: Frontend> App<F> {
             Output::Failed(failure) => {
                 self.process = None;
                 self.forget_process();
+                self.chat.cancel_waiting_prompts();
                 self.chat.error(failure.to_string());
             }
             Output::TurnChanged(summary) => {
@@ -84,7 +85,10 @@ impl<F: Frontend> App<F> {
                 self.chat.turn_changed(summary);
                 self.turn_changed();
             }
-            Output::Ended(code) => self.ended(code),
+            Output::Ended(code) => {
+                self.chat.cancel_waiting_prompts();
+                self.ended(code);
+            }
         }
     }
 
@@ -233,10 +237,16 @@ impl<F: Frontend> App<F> {
             agent::Event::CommandLifecycle { prompt, state } => {
                 let under_way = self.status.turns.under_way();
                 self.status.turns.told(prompt, state);
-                // Prompts an interrupt dropped before a turn took them in end without a result.
+                self.chat.prompt_lifecycle(prompt, state);
+                // Prompts an interrupt or cancel dropped before a turn took them in end without a result.
                 if under_way && !self.status.turns.under_way() {
                     self.status.doing = Doing::Nothing;
                     self.chat.end_turn();
+                }
+            }
+            agent::Event::PromptEdited { prompt, text } => {
+                if self.chat.update_queued_prompt(prompt, text).is_some() {
+                    self.show_recall();
                 }
             }
         }
@@ -389,7 +399,9 @@ impl<F: Frontend> App<F> {
     }
 
     fn result(&mut self, result: &TurnResult) {
-        self.status.turns.result();
+        for prompt in self.status.turns.result() {
+            self.chat.mark_prompt_seen(prompt);
+        }
         self.redraw.tasks |= self.status.tasks.end_turn();
         if let Some(cost) = result.total_cost_usd {
             self.status.cost_usd = cost;

@@ -446,6 +446,17 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     transcript.on_toggle(actions.on_index(Action::Toggle));
     transcript.on_toggle_group(actions.on_index(Action::ToggleRun));
     transcript.on_copy_entry(actions.on_index(Action::CopyEntry));
+    transcript.on_edit_queued(actions.on_index(Action::EditQueuedPrompt));
+    transcript.on_save_queued({
+        let actions = actions.clone();
+        move |index, text| {
+            if let Ok(index) = usize::try_from(index) {
+                actions.send(Action::SaveQueuedPrompt(index, String::from(text)));
+            }
+        }
+    });
+    transcript.on_cancel_edit_queued(actions.on(|| Action::CancelEditQueuedPrompt));
+    transcript.on_cancel_queued(actions.on_index(Action::CancelQueuedPrompt));
 
     let prompt = window.global::<Prompt>();
     prompt.on_allow(actions.on_request(Action::Allow));
