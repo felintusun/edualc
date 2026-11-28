@@ -61,6 +61,7 @@ pub async fn run(line: Line) {
             // hosts no session apart from the window's.
             ToDaemon::ShutDown
             | ToDaemon::EndHosted { .. }
+            | ToDaemon::AnswerHosted { .. }
             | ToDaemon::ChangeSettings(_)
             | ToDaemon::Watch { .. }
             | ToDaemon::Unwatch(_)

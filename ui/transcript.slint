@@ -150,7 +150,7 @@ export component MarkdownView inherits VerticalLayout {
     }
 }
 
-component DiffView inherits Rectangle {
+export component DiffView inherits Rectangle {
     in property <[DiffLine]> lines;
     background: Theme.code;
     border-radius: Theme.radius-m;

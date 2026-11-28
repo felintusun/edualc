@@ -15,7 +15,7 @@ use crate::external::tool_input::{
 };
 use crate::external::wire::{ContentBlock, ToolName, UserContent};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DiffKind {
     Context,
     Added,

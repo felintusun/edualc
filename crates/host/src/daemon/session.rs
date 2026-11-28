@@ -10,11 +10,12 @@ use tokio::time::Instant;
 use crate::agent;
 use crate::driver::{Decoded, Driver};
 use crate::external::wire::System;
-use crate::ids::{PromptId, SessionId};
+use crate::ids::{PromptId, RequestId, SessionId};
 use crate::ipc::{
-    ActId, FromDaemon, Generation, HostedId, HostedState, SpawnedSession, StartFailure, Stream,
+    ActId, ApprovalDecision, FromDaemon, Generation, HostedId, HostedState, SpawnedSession,
+    StartFailure, Stream,
 };
-use crate::provider::Launch;
+use crate::provider::{Backend, Launch};
 use crate::sessions::MessagingName;
 use crate::{snapshots, spawn};
 
@@ -53,6 +54,7 @@ impl Doing {
             | agent::Event::PermissionAsked { .. }
             | agent::Event::ControlAnswered(_)
             | agent::Event::RequestCancelled { .. }
+            | agent::Event::RequestResolved { .. }
             | agent::Event::CommandLifecycle { .. } => {}
         }
     }
@@ -147,7 +149,7 @@ pub(super) async fn host(
     spawn_reply: Option<SpawnReply>,
     reporting: Reporting,
 ) -> Session {
-    let session = Session::with_driver(id, Driver::of(launch.backend));
+    let session = Session::with_backend(id, launch.backend);
     let mut place = Place {
         cwd: launch.cwd.clone(),
         session: launch.conversation.id().clone(),
@@ -199,6 +201,11 @@ pub(super) enum Command {
         outbox: mpsc::Sender<FromDaemon>,
     },
     Detach,
+    /// Answers a pending permission request from another window without attaching.
+    Answer {
+        request_id: RequestId,
+        decision: ApprovalDecision,
+    },
 }
 
 /// Where a session's process is in its life (sans-io: the event loop says what happened and
@@ -215,6 +222,7 @@ pub(super) enum Phase {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Session {
     pub(super) id: HostedId,
+    pub(super) backend: Backend,
     pub(super) driver: Driver,
     pub(super) phase: Phase,
     /// What it asked the user and wasn't answered: asked again of a window that attaches.
@@ -229,13 +237,14 @@ pub(super) struct Session {
 impl Session {
     #[cfg(test)]
     pub(super) fn new(id: HostedId) -> Self {
-        Self::with_driver(id, Driver::Claude)
+        Self::with_backend(id, Backend::Claude)
     }
 
-    pub(super) fn with_driver(id: HostedId, driver: Driver) -> Self {
+    pub(super) fn with_backend(id: HostedId, backend: Backend) -> Self {
         Self {
             id,
-            driver,
+            backend,
+            driver: Driver::of(backend),
             phase: Phase::Running,
             pending: Pending::default(),
             lines_in: 0,
@@ -437,6 +446,31 @@ impl Session {
                         shown = None;
                         self.alone_since = Some(Instant::now());
                     }
+                    Some(Command::Answer {
+                        request_id,
+                        decision,
+                    }) => {
+                        if let Some((command, allowed)) =
+                            self.pending.build_answer(&request_id, decision)
+                        {
+                            self.active = Instant::now();
+                            self.deliver_command(
+                                command,
+                                &mut stdin,
+                                &mut last_state,
+                                updates.as_ref(),
+                            );
+                            if let Some((key, outbox)) = &shown {
+                                let resolved = agent::Event::RequestResolved {
+                                    request_id,
+                                    allowed,
+                                };
+                                if let Ok(line) = serde_json::to_string(&resolved) {
+                                    send_line(outbox, *key, Stream::Out, &line).await;
+                                }
+                            }
+                        }
+                    }
                     None => {
                         commands_open = false;
                         stdin = None;
@@ -460,7 +494,7 @@ impl Session {
                                 {
                                     answer_spawned(request, &outbox, self.id, &place).await;
                                 }
-                                self.pending.saw(&event, &wire_line, &cwd);
+                                self.pending.saw(&event, &wire_line, &cwd, self.backend);
                                 self.publish_state(&mut last_state, updates.as_ref());
                                 if let Some(job) = doing.follow(self.pending.in_turn(), &place, &changed) {
                                     keep(&keeper, job).await;

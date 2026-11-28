@@ -3,11 +3,11 @@
 
 import { ListView } from "std-widgets.slint";
 import { Look, Motion, SyntaxColours, Theme } from "theme.slint";
-import { Activity, Cjk, CjkChars, ComposerSize, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, SendKey, SideView, SignInWith, SwitcherItem } from "types.slint";
+import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, SendKey, SideView, SignInWith, SwitcherItem, WaitingItem } from "types.slint";
 import { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 import { AreaFence, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { ChangesPanel } from "changes.slint";
-import { EntryView } from "transcript.slint";
+import { DiffView, EntryView } from "transcript.slint";
 import { Heron } from "heron.slint";
 import { NewProjectDialog } from "newproject.slint";
 import { PeekPanel } from "peek.slint";
@@ -20,8 +20,369 @@ import { ContextMeter, TasksChip, TopBar } from "topbar.slint";
 import { UsagePanel } from "usage.slint";
 
 export { Look, Motion, SyntaxColours, Theme } from "theme.slint";
-export { Activity, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CommandItem, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
+export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CommandItem, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
 export { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
+
+// Inline approval popover opened from the top bar's "N need you" badge or Alt+N. Approves or
+// rejects pending tool calls without leaving the current session; clicking the command or diff
+// box switches to the waiting session.
+component NeedsYouPopover inherits Rectangle {
+    callback close;
+    property <int> selected: 0;
+    property <int> count: Nav.waiting.length;
+    property <int> active-index: root.count > 0 ? clamp(root.selected, 0, root.count - 1) : 0;
+    property <WaitingItem> current: Nav.waiting[root.active-index];
+    property <string> active-key: root.count > 0
+        ? root.current.hosted-id + ":" + root.current.request-id + ":" + (root.current.can-approve ? "1" : "0") + ":" + root.current.question
+        : "";
+    property <bool> armed: false;
+    property <int> grab-serial: 0;
+    property <bool> grab-pending: false;
+    property <int> focus-allow-serial: 0;
+    property <bool> allow-focused: false;
+    property <int> focus-always-serial: 0;
+    property <bool> always-focused: false;
+    property <int> focus-deny-serial: 0;
+    property <bool> deny-focused: false;
+    property <FocusArea> fence-area: Nav.view == PlaceView.session ? FocusArea.writing : FocusArea.page;
+
+    function arm-and-focus() {
+        root.armed = false;
+        arm-timer.running = true;
+        root.grab-pending = true;
+        root.grab-serial += 1;
+    }
+
+    function open-current() {
+        if root.count > 0 {
+            let item = root.current;
+            root.close();
+            Nav.jump-to(item.project-folder, item.session-id, item.hosted-id);
+        }
+    }
+
+    function answer(decision: ApprovalDecision) {
+        if root.count > 0 && root.armed && root.current.can-approve {
+            root.armed = false;
+            Nav.answer-waiting(root.current.hosted-id, root.current.request-id, decision);
+        }
+    }
+
+    init => {
+        if root.count == 0 {
+            root.close();
+        } else {
+            root.arm-and-focus();
+        }
+    }
+
+    changed count => {
+        if self.count == 0 {
+            root.close();
+        } else if root.selected >= self.count {
+            root.selected = self.count - 1;
+        }
+    }
+
+    changed active-key => {
+        if root.count > 0 {
+            root.arm-and-focus();
+        }
+    }
+
+    arm-timer := Timer {
+        interval: 700ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.armed = true;
+        }
+    }
+
+    background: Theme.surface;
+    border-radius: Theme.radius-l;
+    border-width: 1px;
+    border-color: Theme.warning;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Theme.shadow;
+    clip: true;
+
+    VerticalLayout {
+        padding: Theme.space-l;
+        spacing: Theme.space-m;
+        first-fence := AreaFence {
+            area: root.fence-area;
+            crossed => {
+                if !Focus.going-round {
+                    Focus.going-round = true;
+                    last-fence.focus();
+                    Focus.step(false);
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Icon {
+                source: @image-url("@lucide/hand.svg");
+                tint: Theme.warning-text;
+                y: (parent.height - self.height) / 2;
+            }
+            Title {
+                text: root.count == 1 ? "1 session needs you" : "\{root.count} sessions need you";
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                min-width: 0px;
+            }
+            IconButton {
+                icon: @image-url("@lucide/x.svg");
+                label: "Close (Esc)";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.close(); }
+            }
+        }
+        if root.count > 1: FlexboxLayout {
+            flex-direction: FlexboxLayoutDirection.row;
+            flex-wrap: FlexboxLayoutWrap.wrap;
+            alignment: LayoutAlignment.start;
+            spacing: Theme.space-xs;
+            for item[index] in Nav.waiting: Pressable {
+                selected: index == root.active-index;
+                height: Theme.chip;
+                border-radius: Theme.radius-m;
+                border-width: 1px;
+                border-color: index == root.active-index ? Theme.warning : Theme.divider;
+                accessible-role: tab;
+                accessible-label: item.project-name + " — " + item.session-title;
+                accessible-item-selectable: true;
+                accessible-item-selected: index == root.active-index;
+                clicked => { root.selected = index; }
+                HorizontalLayout {
+                    padding-left: Theme.space-s;
+                    padding-right: Theme.space-s;
+                    spacing: Theme.space-xs;
+                    LiveDot {
+                        state: LiveState.waiting;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Small {
+                        text: item.project-name + " · " + item.session-title;
+                        color: index == root.active-index ? Theme.text : Theme.text-secondary;
+                        font-weight: index == root.active-index ? 600 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        max-width: 14rem;
+                        accessible-role: none;
+                    }
+                }
+            }
+        }
+        if root.count > 0: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-s;
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                Text {
+                    text: root.current.project-name + " — " + root.current.session-title;
+                    color: Theme.text;
+                    font-weight: 600;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                }
+                if root.current.attached: Caption {
+                    text: "Open in another window";
+                    vertical-alignment: center;
+                }
+                Caption {
+                    text: root.current.waited;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                Icon {
+                    source: @image-url("@lucide/shield-question-mark.svg");
+                    tint: Theme.warning;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: root.current.can-approve && root.current.title != ""
+                        ? root.current.title
+                        : root.current.question;
+                    font-weight: 600;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                }
+            }
+            if root.current.can-approve && root.current.summary != "": Flickable {
+                preferred-height: min(120px, summary-box.preferred-height);
+                max-height: 120px;
+                content-height: summary-box.preferred-height;
+                summary-box := Pressable {
+                    width: parent.width;
+                    tab-stop: false;
+                    border-radius: Theme.radius-m;
+                    border-width: 1px;
+                    border-color: Theme.divider;
+                    background: Theme.code;
+                    accessible-label: "Open session " + root.current.session-title;
+                    clicked => { root.open-current(); }
+                    HorizontalLayout {
+                        padding: Theme.space-m;
+                        Text {
+                            text: root.current.summary;
+                            color: Theme.text;
+                            font-family: root.current.summary-prose ? Theme.sans : Theme.mono;
+                            font-size: root.current.summary-prose ? 1rem : 1rem * Theme.code-size;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            accessible-role: none;
+                        }
+                    }
+                }
+            }
+            if root.current.can-approve && root.current.diff.length > 0: Flickable {
+                vertical-stretch: 1;
+                preferred-height: min(260px, diff-box.preferred-height);
+                max-height: 260px;
+                content-height: diff-box.preferred-height;
+                diff-box := Pressable {
+                    width: parent.width;
+                    tab-stop: false;
+                    border-radius: Theme.radius-m;
+                    border-width: 1px;
+                    border-color: Theme.divider;
+                    accessible-label: "Open session " + root.current.session-title;
+                    clicked => { root.open-current(); }
+                    DiffView {
+                        width: parent.width;
+                        lines: root.current.diff;
+                    }
+                }
+            }
+            if root.current.can-approve && root.current.detail != "": Small {
+                text: root.current.detail;
+                wrap: word-wrap;
+            }
+            if root.current.can-approve && (root.current.summary != "" || root.current.diff.length > 0): Caption {
+                text: root.current.attached
+                    ? "Click the preview above to watch this session."
+                    : "Click the preview above to open this session.";
+            }
+            // One persistent FocusScope across can-approve transitions so focus never drops to
+            // the window behind the popover when an approved request is followed by a question.
+            FocusScope {
+                property <int> grab: root.grab-serial;
+                focus-on-click: false;
+                init => { self.take(); }
+                changed grab => { self.take(); }
+                function take() {
+                    if root.grab-pending {
+                        root.grab-pending = false;
+                        self.focus();
+                    }
+                }
+                key-pressed(event) => {
+                    if self.has-focus && (event.text == Key.Return || event.text == " ") {
+                        return accept;
+                    }
+                    if !root.current.can-approve {
+                        return reject;
+                    }
+                    if event.text == Key.RightArrow {
+                        if root.allow-focused {
+                            if root.current.always-label != "" {
+                                root.focus-always-serial += 1;
+                            } else {
+                                root.focus-deny-serial += 1;
+                            }
+                        } else if root.current.always-label != "" && root.always-focused {
+                            root.focus-deny-serial += 1;
+                        } else {
+                            root.focus-allow-serial += 1;
+                        }
+                        return accept;
+                    }
+                    if event.text == Key.LeftArrow {
+                        if root.deny-focused {
+                            if root.current.always-label != "" {
+                                root.focus-always-serial += 1;
+                            } else {
+                                root.focus-allow-serial += 1;
+                            }
+                        } else if root.current.always-label != "" && root.always-focused {
+                            root.focus-allow-serial += 1;
+                        } else {
+                            root.focus-deny-serial += 1;
+                        }
+                        return accept;
+                    }
+                    return reject;
+                }
+                if root.current.can-approve: FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: FlexboxLayoutWrap.wrap;
+                    alignment: LayoutAlignment.start;
+                    spacing: Theme.space-s;
+                    TextButton {
+                        property <int> take-focus: root.focus-allow-serial;
+                        changed take-focus => { self.focus(); }
+                        changed focused => { root.allow-focused = self.focused; }
+                        enabled: root.armed;
+                        focusable-when-disabled: true;
+                        text: root.current.allow-label != "" ? root.current.allow-label : "Yes";
+                        primary: true;
+                        clicked => { root.answer(ApprovalDecision.allow-once); }
+                    }
+                    if root.current.always-label != "": TextButton {
+                        property <int> take-focus: root.focus-always-serial;
+                        changed take-focus => { self.focus(); }
+                        changed focused => { root.always-focused = self.focused; }
+                        enabled: root.armed;
+                        focusable-when-disabled: true;
+                        text: root.current.always-label;
+                        may-shorten: true;
+                        clicked => { root.answer(ApprovalDecision.allow-always); }
+                    }
+                    TextButton {
+                        property <int> take-focus: root.focus-deny-serial;
+                        changed take-focus => { self.focus(); }
+                        changed focused => { root.deny-focused = self.focused; }
+                        enabled: root.armed;
+                        focusable-when-disabled: true;
+                        text: root.current.deny-label != "" ? root.current.deny-label : "No";
+                        danger: true;
+                        clicked => { root.answer(ApprovalDecision.reject); }
+                    }
+                }
+                if !root.current.can-approve: HorizontalLayout {
+                    alignment: start;
+                    spacing: Theme.space-s;
+                    TextButton {
+                        text: root.current.attached ? "Watch session" : "Open session";
+                        primary: true;
+                        clicked => { root.open-current(); }
+                    }
+                }
+            }
+        }
+        last-fence := AreaFence {
+            area: root.fence-area;
+            crossed => {
+                if !Focus.going-round {
+                    Focus.going-round = true;
+                    first-fence.focus();
+                    Focus.step(true);
+                }
+            }
+        }
+    }
+}
 
 // Quick switcher opened with Ctrl+K inside a session to jump to another session across projects.
 component SessionSwitcher inherits Rectangle {
@@ -1929,7 +2290,7 @@ export component AppWindow inherits Window {
     init => { self.update-breakpoints(); }
     changed width => { self.update-breakpoints(); }
     changed rem-unit => { self.update-breakpoints(); }
-    property <bool> modal-open: Preferences.open || Usage.open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog;
+    property <bool> modal-open: Preferences.open || Usage.open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog;
     property <int> switcher-serial: Nav.switcher-serial;
     property <int> new-project-serial: Nav.new-project-serial;
     property <PlaceView> current-view: Nav.view;
@@ -1960,6 +2321,7 @@ export component AppWindow inherits Window {
         root.switcher-open = false;
         root.open-folder-open = false;
         root.switcher-preedit = false;
+        Nav.needs-you-open = false;
         Sessions.new-session-dialog = false;
         Sessions.api-key-dialog = false;
         root.side-preedit = false;
@@ -2027,6 +2389,12 @@ export component AppWindow inherits Window {
         root.go-to(Nav.view == PlaceView.session ? FocusArea.writing : FocusArea.page);
     }
 
+    // Closes the "need you" popover, returning focus to the page or the writing box.
+    function close-needs-you() {
+        Nav.needs-you-open = false;
+        root.go-to(Nav.view == PlaceView.session ? FocusArea.writing : FocusArea.page);
+    }
+
     // Shortcuts that work wherever the focus is.
     keys := FocusScope {
         focus-on-click: false;
@@ -2070,6 +2438,10 @@ export component AppWindow inherits Window {
                     root.close-settings();
                     return accept;
                 }
+                if Nav.needs-you-open {
+                    root.close-needs-you();
+                    return accept;
+                }
                 if Usage.open {
                     Usage.close();
                     return accept;
@@ -2099,6 +2471,12 @@ export component AppWindow inherits Window {
                     }
                     return accept;
                 }
+                if event.modifiers.alt && (event.text == "n" || event.text == "N") {
+                    if Nav.needs-you-open {
+                        root.close-needs-you();
+                    }
+                    return accept;
+                }
                 if event.modifiers.alt && (event.text == Key.LeftArrow || event.text == Key.UpArrow) {
                     return accept;
                 }
@@ -2112,6 +2490,13 @@ export component AppWindow inherits Window {
             if event.modifiers.control && event.text == "," {
                 Usage.close();
                 Preferences.open = true;
+                return accept;
+            }
+            if event.modifiers.alt && (event.text == "n" || event.text == "N") {
+                if Nav.needs-you > 0 {
+                    Usage.close();
+                    Nav.needs-you-open = true;
+                }
                 return accept;
             }
             if event.modifiers.alt && (event.text == Key.LeftArrow || event.text == Key.UpArrow) && Nav.can-back {
@@ -2920,6 +3305,34 @@ export component AppWindow inherits Window {
                         tall-start.focus();
                         Focus.step(true);
                     }
+                }
+            }
+        }
+        // Inline approval popover for sessions waiting on you (top-bar badge or Alt+N).
+        if Nav.needs-you-open: Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            background: Theme.dim;
+            TouchArea {
+                clicked => { root.close-needs-you(); }
+                scroll-event(event) => { return accept; }
+            }
+            Rectangle {
+                width: min(parent.width - 2 * Theme.space-xl, 640px);
+                height: min(parent.height - 2 * Theme.space-m, needs-you-popover.preferred-height);
+                x: (parent.width - self.width) / 2;
+                y: Theme.space-m;
+                border-radius: Theme.radius-l;
+                clip: true;
+                TouchArea {
+                    scroll-event(event) => { return accept; }
+                }
+                needs-you-popover := NeedsYouPopover {
+                    width: parent.width;
+                    height: parent.height;
+                    close => { root.close-needs-you(); }
                 }
             }
         }

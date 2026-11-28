@@ -447,6 +447,7 @@ mod tests {
                 crate::ipc::HostedState::Waiting {
                     question: "Run cargo test?".to_owned(),
                     since: SystemTime::UNIX_EPOCH,
+                    approval: None,
                 },
             ),
             hosted(2, "/code/beep", true, crate::ipc::HostedState::Busy),

@@ -271,6 +271,123 @@ pub(super) fn listed(items: &[&str]) -> String {
     }
 }
 
+/// Builds inline approval details for a Claude Code `CanUseTool` request, or `None` for
+/// plans and multi-option questions which are answered in the session.
+pub fn pending_approval_for_control(
+    request_id: &crate::ids::RequestId,
+    request: &wire::IncomingRequest,
+    cwd: &Path,
+    backend: crate::provider::Backend,
+) -> Option<crate::ipc::PendingApproval> {
+    let wire::IncomingRequest::CanUseTool {
+        tool_name,
+        input,
+        permission_suggestions,
+        description,
+        suppress_always_allow_rule,
+        ..
+    } = request
+    else {
+        return None;
+    };
+    if matches!(
+        tool_name,
+        ToolName::AskUserQuestion | ToolName::ExitPlanMode
+    ) {
+        return None;
+    }
+    let ToolPrompt {
+        title,
+        summary,
+        summary_reads_as,
+    } = tool_prompt(tool_name, input, cwd, backend);
+    let view = tools::describe(tool_name, input, cwd, tools::Depth::Full);
+    let repeats = title.contains(description.as_str()) || summary.contains(description.as_str());
+    let detail = if repeats {
+        String::new()
+    } else {
+        crate::sanitize::reveal_hidden(description).into_owned()
+    };
+    let always_label = if *suppress_always_allow_rule {
+        String::new()
+    } else {
+        permission_suggestions
+            .first()
+            .and_then(|raw| serde_json::from_value::<wire::Suggestion>(raw.clone()).ok())
+            .map_or_default(|rule| always_label(&rule, cwd))
+    };
+    let mut choices = vec![crate::ipc::ApprovalChoice {
+        decision: crate::ipc::ApprovalDecision::AllowOnce,
+        label: "Yes".to_owned(),
+    }];
+    if !always_label.is_empty() {
+        choices.push(crate::ipc::ApprovalChoice {
+            decision: crate::ipc::ApprovalDecision::AllowAlways,
+            label: always_label,
+        });
+    }
+    choices.push(crate::ipc::ApprovalChoice {
+        decision: crate::ipc::ApprovalDecision::Reject,
+        label: "No".to_owned(),
+    });
+    Some(crate::ipc::PendingApproval {
+        request_id: request_id.clone(),
+        title,
+        summary,
+        summary_prose: summary_reads_as == tools::Writing::Prose,
+        detail,
+        diff: view.diff,
+        choices,
+    })
+}
+
+/// Builds inline approval details for an ACP agent's `PermissionAsked` request.
+pub fn pending_approval_for_acp(
+    request_id: &crate::ids::RequestId,
+    call: &AcpCall,
+    options: &[crate::call::AcpOption],
+    cwd: &Path,
+    backend: crate::provider::Backend,
+) -> crate::ipc::PendingApproval {
+    let ToolPrompt {
+        title,
+        summary,
+        summary_reads_as,
+    } = acp_prompt(call, cwd, backend);
+    let view = tools::describe_acp(call, cwd, tools::Depth::Full);
+    let named = |kinds: &[AcpOptionKind], otherwise: &str| {
+        crate::call::first_of(options, kinds)
+            .map_or_else(|| otherwise.to_owned(), |option| option.name.clone())
+    };
+    let mut choices = vec![crate::ipc::ApprovalChoice {
+        decision: crate::ipc::ApprovalDecision::AllowOnce,
+        label: named(&[AcpOptionKind::AllowOnce], "Allow"),
+    }];
+    let always = named(&[AcpOptionKind::AllowAlways], "");
+    if !always.is_empty() {
+        choices.push(crate::ipc::ApprovalChoice {
+            decision: crate::ipc::ApprovalDecision::AllowAlways,
+            label: always,
+        });
+    }
+    choices.push(crate::ipc::ApprovalChoice {
+        decision: crate::ipc::ApprovalDecision::Reject,
+        label: named(
+            &[AcpOptionKind::RejectOnce, AcpOptionKind::RejectAlways],
+            "Deny",
+        ),
+    });
+    crate::ipc::PendingApproval {
+        request_id: request_id.clone(),
+        title,
+        summary,
+        summary_prose: summary_reads_as == tools::Writing::Prose,
+        detail: String::new(),
+        diff: view.diff,
+        choices,
+    }
+}
+
 impl<F: Frontend> Presenter<F> {
     /// Shows the bar above the composer for the first request waiting.
     pub fn render_prompt(

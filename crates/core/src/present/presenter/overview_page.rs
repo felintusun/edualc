@@ -4,13 +4,15 @@ use crate::external::wire;
 use crate::ids::SessionId;
 use crate::overview;
 use crate::present::model::{
-    CardSessionItem, CommandItem, ProjectCard, ProjectItem, ProjectSort, SwitcherItem, WaitingItem,
+    CardSessionItem, CommandItem, DiffLine, ProjectCard, ProjectItem, ProjectSort, SwitcherItem,
+    WaitingItem,
 };
 use crate::present::{Command, Frontend};
 use crate::sessions::{self, ProjectInfo};
 use crate::settings;
 use crate::tools::shortened_path;
 
+use super::transcript::diff_kind;
 use super::{Presenter, index_for_slint, live_state};
 
 /// How many recent project cards stay visible on the start page when `show_all` is off.
@@ -23,15 +25,23 @@ impl<F: Frontend> Presenter<F> {
         shown: Option<&SessionId>,
         view: OverviewView<'_>,
     ) {
-        self.nav.needs_you = index_for_slint(built.waiting.len());
-        self.nav.waiting = built
+        // Exclude the session currently shown in this window: its prompt bar is already visible.
+        let visible_waiting: Vec<&overview::WaitingItem> = built
             .waiting
             .iter()
+            .filter(|item| {
+                view.own_session
+                    .is_none_or(|own| item.opens.session() != own)
+            })
+            .collect();
+        self.nav.needs_you = index_for_slint(visible_waiting.len());
+        self.nav.waiting = visible_waiting
+            .into_iter()
             .map(|item| {
                 let waited = Some(sessions::age(item.since))
                     .filter(|age| !age.is_empty())
                     .map_or_else(|| "waiting".to_owned(), |age| format!("waiting {age}"));
-                WaitingItem {
+                let mut waiting_item = WaitingItem {
                     project_name: item.project_name.clone(),
                     project_folder: item.project_path.to_string_lossy().into_owned(),
                     session_id: item.opens.session().as_str().to_owned(),
@@ -42,7 +52,41 @@ impl<F: Frontend> Presenter<F> {
                     session_title: item.session_title.clone(),
                     question: item.question.clone(),
                     waited,
+                    attached: item.attached,
+                    ..WaitingItem::default()
+                };
+                if item.opens.hosted().is_some()
+                    && let Some(approval) = &item.approval
+                {
+                    waiting_item.can_approve = true;
+                    waiting_item.request_id = approval.request_id.to_string();
+                    waiting_item.title = approval.title.clone();
+                    waiting_item.summary = approval.summary.clone();
+                    waiting_item.summary_prose = approval.summary_prose;
+                    waiting_item.detail = approval.detail.clone();
+                    waiting_item.diff = approval
+                        .diff
+                        .iter()
+                        .map(|(kind, text)| DiffLine {
+                            kind: diff_kind(*kind),
+                            text: text.clone(),
+                        })
+                        .collect();
+                    for choice in &approval.choices {
+                        match choice.decision {
+                            crate::ipc::ApprovalDecision::AllowOnce => {
+                                waiting_item.allow_label = choice.label.clone();
+                            }
+                            crate::ipc::ApprovalDecision::AllowAlways => {
+                                waiting_item.always_label = choice.label.clone();
+                            }
+                            crate::ipc::ApprovalDecision::Reject => {
+                                waiting_item.deny_label = choice.label.clone();
+                            }
+                        }
+                    }
                 }
+                waiting_item
             })
             .collect();
 
@@ -255,4 +299,6 @@ pub struct OverviewView<'a> {
     pub show_hidden: bool,
     pub show_all: bool,
     pub filter: &'a str,
+    /// The session attached in this window, excluded from the "need you" count and list.
+    pub own_session: Option<&'a SessionId>,
 }

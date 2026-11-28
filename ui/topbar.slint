@@ -283,13 +283,17 @@ export component TopBar inherits Rectangle {
                 max-width: 18rem;
             }
             if Nav.needs-you > 0: Pressable {
+                selected: Nav.needs-you-open;
                 height: Theme.chip;
                 y: (parent.height - self.height) / 2;
                 border-radius: Theme.radius-m;
                 border-width: 1px;
                 border-color: Theme.warning-text;
-                accessible-label: Nav.needs-you == 1 ? "1 session needs you" : "\{Nav.needs-you} sessions need you";
-                clicked => { Nav.next-waiting(); }
+                accessible-label: Nav.needs-you == 1 ? "1 session needs you (Alt+N)" : "\{Nav.needs-you} sessions need you (Alt+N)";
+                clicked => {
+                    Usage.close();
+                    Nav.needs-you-open = !Nav.needs-you-open;
+                }
                 HorizontalLayout {
                     padding-left: Theme.space-s;
                     padding-right: Theme.space-s;

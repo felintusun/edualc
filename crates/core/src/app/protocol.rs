@@ -226,6 +226,10 @@ impl<F: Frontend> App<F> {
             },
             agent::Event::ControlAnswered(response) => self.control_response(response),
             agent::Event::RequestCancelled { request_id } => self.cancel(&request_id),
+            agent::Event::RequestResolved {
+                request_id,
+                allowed,
+            } => self.resolve_ask(&request_id, allowed),
             agent::Event::CommandLifecycle { prompt, state } => {
                 let under_way = self.status.turns.under_way();
                 self.status.turns.told(prompt, state);

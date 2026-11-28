@@ -143,7 +143,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 46;
+pub const PROTOCOL: u32 = 47;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -240,6 +240,13 @@ pub enum ToDaemon {
     /// Ends a session the daemon runs, in whichever window shows it, as `End` does.
     EndHosted {
         hosted: HostedId,
+    },
+    /// Answers a pending tool approval of a hosted session from any window without attaching
+    /// to it.
+    AnswerHosted {
+        hosted: HostedId,
+        request_id: crate::ids::RequestId,
+        decision: ApprovalDecision,
     },
     /// Tells the program's id for the session, as its process told the window, for the list.
     Identify {
@@ -643,6 +650,39 @@ pub enum PasteFailure {
     Decoder(String),
 }
 
+/// How a window answers a waiting tool approval directly from the "Needs you" popover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ApprovalDecision {
+    AllowOnce,
+    AllowAlways,
+    Reject,
+}
+
+/// One button offered by a pending tool approval in the "need you" popover.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalChoice {
+    pub decision: ApprovalDecision,
+    pub label: String,
+}
+
+/// Full details of a pending tool approval carried in [`HostedState::Waiting`] so any window
+/// can review and answer it without switching away from its current session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PendingApproval {
+    pub request_id: crate::ids::RequestId,
+    pub title: String,
+    /// Full command, path, URL, or message (with hidden Unicode revealed).
+    pub summary: String,
+    pub summary_prose: bool,
+    pub detail: String,
+    /// Full edit diff when the call edits or writes a file.
+    pub diff: Vec<(crate::tools::DiffKind, String)>,
+    /// The choices offered by the session's program (Allow, optional Always allow, Reject).
+    pub choices: Vec<ApprovalChoice>,
+}
+
 /// What a session the daemon runs is doing now.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -653,6 +693,7 @@ pub enum HostedState {
     Waiting {
         question: String,
         since: SystemTime,
+        approval: Option<PendingApproval>,
     },
 }
 

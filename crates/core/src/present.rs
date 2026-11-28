@@ -9,7 +9,10 @@ pub mod model;
 mod presenter;
 
 pub(crate) use presenter::clock;
-pub use presenter::{OverviewView, Presenter, short_count, short_duration};
+pub use presenter::{
+    OverviewView, Presenter, pending_approval_for_acp, pending_approval_for_control, short_count,
+    short_duration,
+};
 
 /// Text the window sets: plain, or with inline Markdown (emphasis, code, links) for the frontend
 /// to style.

@@ -367,6 +367,17 @@ impl ToSlint for present::PlaceView {
     }
 }
 
+impl ToSlint for present::ApprovalDecision {
+    type Slint = slint_ui::ApprovalDecision;
+    fn to_slint(&self, _: &Drawing) -> Self::Slint {
+        match self {
+            Self::AllowOnce => slint_ui::ApprovalDecision::AllowOnce,
+            Self::AllowAlways => slint_ui::ApprovalDecision::AllowAlways,
+            Self::Reject => slint_ui::ApprovalDecision::Reject,
+        }
+    }
+}
+
 impl ToSlint for present::ProjectSort {
     type Slint = slint_ui::ProjectSort;
     fn to_slint(&self, _: &Drawing) -> Self::Slint {
@@ -726,7 +737,23 @@ impl ToSlint for present::WaitingItem {
             session_title: self.session_title.to_slint(images),
             question: self.question.to_slint(images),
             waited: self.waited.to_slint(images),
+            attached: self.attached.to_slint(images),
+            can_approve: self.can_approve.to_slint(images),
+            request_id: self.request_id.to_slint(images),
+            title: self.title.to_slint(images),
+            summary: self.summary.to_slint(images),
+            summary_prose: self.summary_prose.to_slint(images),
+            detail: self.detail.to_slint(images),
+            diff: self.diff.to_slint(images),
+            allow_label: self.allow_label.to_slint(images),
+            always_label: self.always_label.to_slint(images),
+            deny_label: self.deny_label.to_slint(images),
         }
+    }
+    fn sync(&self, old: &Self, shown: Self::Slint, images: &Drawing) -> Self::Slint {
+        let mut row = self.to_slint(images);
+        row.diff = resync(&shown.diff, &old.diff, &self.diff, images).unwrap_or(shown.diff);
+        row
     }
 }
 

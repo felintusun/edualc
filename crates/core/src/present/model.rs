@@ -274,6 +274,14 @@ pub enum PlaceView {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ApprovalDecision {
+    #[default]
+    AllowOnce,
+    AllowAlways,
+    Reject,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum ProjectSort {
     #[default]
     PinnedFirst,
@@ -493,6 +501,17 @@ pub struct WaitingItem {
     pub session_title: String,
     pub question: String,
     pub waited: String,
+    pub attached: bool,
+    pub can_approve: bool,
+    pub request_id: String,
+    pub title: String,
+    pub summary: String,
+    pub summary_prose: bool,
+    pub detail: String,
+    pub diff: Vec<DiffLine>,
+    pub allow_label: String,
+    pub always_label: String,
+    pub deny_label: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

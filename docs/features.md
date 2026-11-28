@@ -163,6 +163,11 @@ appears beside it.
   terminal is ended there.
 - **Ctrl+K inside a session** opens a quick switcher across every session in every project.
   **Alt+Left** (or **Alt+Up**) steps back to the project page, and from there to the start page.
+- **N need you** in the top bar (or **Alt+N** from anywhere) opens an inline approval popover for
+  other sessions waiting on permission, showing the command or file diff without leaving the
+  session you're in. Clicking the command or diff preview switches to that session (or watches it
+  if another window holds it). Plans, multi-option questions and terminal sessions open in their
+  session instead.
 - **New session** on a project page, inside a session, or with **Ctrl+N** asks whether to start
   Claude Code, Claude Code with the API key (when one is stored), agy, or opencode.
 
@@ -340,7 +345,8 @@ continue a Claude Code session while a key is kept, edualc asks which of the two
 - **Tab and Shift+Tab** stay within the area you're in: the top bar, the page (on Start or
   Project), the conversation, Claude's question together with the composer, or the side panel.
 - **F6 and Shift+F6** move from one area to the next. **Ctrl+K** focuses the filter on Start or
-  Project, and opens the session switcher inside a session. **Alt+Left** or **Alt+Up** navigates
+  Project, and opens the session switcher inside a session. **Alt+N** opens or closes the inline
+  approval popover when another session waits for you. **Alt+Left** or **Alt+Up** navigates
   back to the project or start page.
 - **In the conversation,** the arrow keys, Page Up, Page Down, Home and End scroll.
 - **When a session asks for permission,** focus enters the prompt card safely (never directly on

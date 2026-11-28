@@ -5,6 +5,7 @@ mod changes_view;
 mod menus;
 mod overview_page;
 mod prompt;
+pub use prompt::{pending_approval_for_acp, pending_approval_for_control};
 mod tasks;
 mod transcript;
 mod usage;
@@ -1343,6 +1344,8 @@ mod tests {
                 question: "Run tests?".to_owned(),
                 since: None,
                 program: crate::provider::Program::Claude,
+                attached: false,
+                approval: None,
             }],
         };
 

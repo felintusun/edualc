@@ -428,6 +428,22 @@ impl<F: Frontend> App<F> {
         self.redraw.prompt = true;
     }
 
+    /// Updates the conversation when another window answered `request` through the daemon.
+    pub(super) fn resolve_ask(&mut self, request: &RequestId, allowed: bool) {
+        if let Some(at) = self.asks.iter().position(|ask| &ask.request == request)
+            && let Some(ask) = self.asks.remove(at)
+        {
+            let state = if allowed {
+                ToolState::Running
+            } else {
+                ToolState::Denied
+            };
+            self.answered(&ask, state);
+        } else {
+            self.redraw.prompt = true;
+        }
+    }
+
     /// Says why the process ended without being asked to, as far as it said.
     pub(super) fn ended(&mut self, code: Option<i32>) {
         self.process = None;

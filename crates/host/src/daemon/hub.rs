@@ -7,7 +7,9 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use crate::ids::SessionId;
-use crate::ipc::{ActId, FromDaemon, Generation, Hosted, HostedId, HostedState, StartFailure};
+use crate::ipc::{
+    ActId, ApprovalDecision, FromDaemon, Generation, Hosted, HostedId, HostedState, StartFailure,
+};
 use crate::provider::{Launch, SignInWith};
 use crate::snapshots;
 
@@ -78,8 +80,14 @@ pub(super) enum Step {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Order {
     Line(String),
-    Attach { key: Generation },
+    Attach {
+        key: Generation,
+    },
     Detach,
+    Answer {
+        request_id: crate::ids::RequestId,
+        decision: ApprovalDecision,
+    },
     End,
 }
 
@@ -222,6 +230,13 @@ impl Hub {
                         let command = match command {
                             Order::Line(line) => Command::Line(line),
                             Order::Detach => Command::Detach,
+                            Order::Answer {
+                                request_id,
+                                decision,
+                            } => Command::Answer {
+                                request_id,
+                                decision,
+                            },
                             Order::End => {
                                 // Its orders closing ends it.
                                 orders.remove(&id);
@@ -371,7 +386,18 @@ impl Hub {
                 id: hosted,
                 command: Order::End,
             }],
-            Ask::EndHosted { .. } => Vec::new(),
+            Ask::AnswerHosted {
+                hosted,
+                request_id,
+                decision,
+            } if self.sessions.contains_key(&hosted) => vec![Step::Tell {
+                id: hosted,
+                command: Order::Answer {
+                    request_id,
+                    decision,
+                },
+            }],
+            Ask::EndHosted { .. } | Ask::AnswerHosted { .. } => Vec::new(),
             Ask::ShutDown => vec![Step::ShutDown],
             Ask::Identify { key, session } => match self.shown_as(window, key) {
                 Some(id) => {

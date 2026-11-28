@@ -9,9 +9,9 @@ use slint::{ComponentHandle, Model as _};
 use crate::app::{Action, Event, PermissionMode, SessionTarget};
 use crate::cjk::CjkLanguage;
 use crate::generated::{
-    AppWindow, ChangeScope, Changes, Clipboard, Composer, Focus, HanLanguage, LineBreak, Nav, Peek,
-    PeerMessages, Preferences, Program, ProjectSort, Prompt, SendKey, Session, Sessions, Side,
-    SignInWith, Transcript, Usage,
+    AppWindow, ApprovalDecision, ChangeScope, Changes, Clipboard, Composer, Focus, HanLanguage,
+    LineBreak, Nav, Peek, PeerMessages, Preferences, Program, ProjectSort, Prompt, SendKey,
+    Session, Sessions, Side, SignInWith, Transcript, Usage,
 };
 use crate::ids::{RequestId, SessionId};
 use crate::ipc::HostedId;
@@ -329,6 +329,25 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
                 Err(_) => SessionRef::Session(session),
             };
             actions.send(Action::JumpTo(SessionTarget { folder, opens }));
+        }
+    });
+    nav.on_answer_waiting({
+        let actions = actions.clone();
+        move |hosted, request_id, decision| {
+            let Ok(hosted) = hosted.parse::<HostedId>() else {
+                tracing::warn!(%hosted, "an answer for an unknown hosted session");
+                return;
+            };
+            let decision = match decision {
+                ApprovalDecision::AllowOnce => crate::ipc::ApprovalDecision::AllowOnce,
+                ApprovalDecision::AllowAlways => crate::ipc::ApprovalDecision::AllowAlways,
+                ApprovalDecision::Reject => crate::ipc::ApprovalDecision::Reject,
+            };
+            actions.send(Action::AnswerWaiting {
+                hosted,
+                request_id: RequestId::from(String::from(request_id)),
+                decision,
+            });
         }
     });
     nav.on_next_waiting(actions.on(|| Action::NextWaiting));

@@ -170,6 +170,11 @@ pub(super) enum Ask {
     EndHosted {
         hosted: HostedId,
     },
+    AnswerHosted {
+        hosted: HostedId,
+        request_id: crate::ids::RequestId,
+        decision: ipc::ApprovalDecision,
+    },
     Identify {
         key: Generation,
         session: SessionId,
@@ -366,6 +371,15 @@ impl Connection {
                 None => Vec::new(),
             },
             ToDaemon::EndHosted { hosted } => vec![Effect::Hub(Ask::EndHosted { hosted })],
+            ToDaemon::AnswerHosted {
+                hosted,
+                request_id,
+                decision,
+            } => vec![Effect::Hub(Ask::AnswerHosted {
+                hosted,
+                request_id,
+                decision,
+            })],
             ToDaemon::Identify { key, session } if self.keys.contains_key(&key) => {
                 vec![Effect::Hub(Ask::Identify { key, session })]
             }

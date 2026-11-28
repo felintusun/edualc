@@ -96,6 +96,11 @@ pub struct WaitingItem {
     pub question: String,
     pub since: Option<SystemTime>,
     pub program: Program,
+    /// Set when another `edualc` window currently has this session open.
+    pub attached: bool,
+    /// Full inline approval details for tool calls; `None` for plans, questions, or external
+    /// terminal sessions.
+    pub approval: Option<crate::ipc::PendingApproval>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,7 +175,12 @@ pub fn build_with(
         if matched_hosted.contains(&item.id) {
             continue;
         }
-        if let HostedState::Waiting { question, since } = &item.state {
+        if let HostedState::Waiting {
+            question,
+            since,
+            approval,
+        } = &item.state
+        {
             // Claude Code's record of the same process isn't listed again below.
             matched_live.insert(item.session.clone());
             let matching_live = live.iter().find(|live| live.id == item.session);
@@ -187,6 +197,8 @@ pub fn build_with(
                 question: question.clone(),
                 since: Some(*since),
                 program: Program::of(backend, item.sign_in),
+                attached: item.attached,
+                approval: approval.clone(),
             });
         }
     }
@@ -203,6 +215,8 @@ pub fn build_with(
                 question: "Waiting for your answer".to_owned(),
                 since: None,
                 program: Program::of(item.backend, SignInWith::Account),
+                attached: false,
+                approval: None,
             });
         }
     }
@@ -416,7 +430,12 @@ fn build_card(
             });
         let last_said = matching_saved.and_then(|saved| saved.last_said.clone());
 
-        if let HostedState::Waiting { question, since } = &item.state {
+        if let HostedState::Waiting {
+            question,
+            since,
+            approval,
+        } = &item.state
+        {
             needs_you += 1;
             build.waiting.push(WaitingItem {
                 opens: SessionRef::of(item),
@@ -426,6 +445,8 @@ fn build_card(
                 question: question.clone(),
                 since: Some(*since),
                 program,
+                attached: item.attached,
+                approval: approval.clone(),
             });
         } else if state == LiveStatus::Waiting {
             needs_you += 1;
@@ -437,6 +458,8 @@ fn build_card(
                 question: "Waiting for your answer".to_owned(),
                 since: None,
                 program,
+                attached: item.attached,
+                approval: None,
             });
         }
 
@@ -488,6 +511,8 @@ fn build_card(
                 question: "Waiting for your answer".to_owned(),
                 since: None,
                 program,
+                attached: false,
+                approval: None,
             });
         }
 
@@ -754,6 +779,7 @@ mod tests {
                 HostedState::Waiting {
                     question: "Allow Bash: cargo test".to_owned(),
                     since: time(190),
+                    approval: None,
                 },
             ),
             hosted_session(
@@ -763,6 +789,7 @@ mod tests {
                 HostedState::Waiting {
                     question: "Allow Edit: lib.rs".to_owned(),
                     since: time(95),
+                    approval: None,
                 },
             ),
             hosted_session(
@@ -772,6 +799,7 @@ mod tests {
                 HostedState::Waiting {
                     question: "Approve plan".to_owned(),
                     since: time(85),
+                    approval: None,
                 },
             ),
         ];
@@ -951,6 +979,7 @@ mod tests {
             HostedState::Waiting {
                 question: "Allow opencode to run this command?".to_owned(),
                 since: time(195),
+                approval: None,
             },
         )];
         let live = [live_session(9, "/code/repo-fuzz", LiveStatus::Waiting)];

@@ -110,6 +110,11 @@ pub enum Event {
     RequestCancelled {
         request_id: RequestId,
     },
+    /// A pending permission request was answered from another window through the daemon.
+    RequestResolved {
+        request_id: RequestId,
+        allowed: bool,
+    },
     /// How far a prompt the window sent got, as Claude Code tells it.
     CommandLifecycle {
         prompt: PromptId,

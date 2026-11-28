@@ -323,6 +323,12 @@ pub enum Action {
     JumpTo(SessionTarget),
     /// Goes to the next session waiting for you.
     NextWaiting,
+    /// Answers a pending tool approval for a hosted session from the "need you" popover.
+    AnswerWaiting {
+        hosted: ipc::HostedId,
+        request_id: RequestId,
+        decision: ipc::ApprovalDecision,
+    },
     /// Goes back one level: from a session to its project, from a project to the start page.
     Back,
     /// Picks the New project dialog's parent folder in the desktop's picker.
@@ -1570,6 +1576,24 @@ impl<F: Frontend> App<F> {
             Action::EnterProject(folder) => self.enter_project(folder),
             Action::JumpTo(target) => self.jump_to(target),
             Action::NextWaiting => self.next_waiting(),
+            Action::AnswerWaiting {
+                hosted,
+                request_id,
+                decision,
+            } => {
+                if link::send(
+                    &self.link,
+                    ToDaemon::AnswerHosted {
+                        hosted,
+                        request_id,
+                        decision,
+                    },
+                )
+                .is_err()
+                {
+                    self.chat.error("Lost the edualc daemon.");
+                }
+            }
             Action::Back => self.back(),
             Action::BrowseNewProjectParent => self.pick_folder(PickingTarget::NewProjectParent),
             Action::CreateProject { parent, name } => self.create_project(&parent, name),
@@ -1891,6 +1915,14 @@ impl<F: Frontend> App<F> {
                 .as_ref()
                 .map(|watch| &watch.session.id)
                 .or(self.status.session_id.as_ref());
+            let own_session = matches!(self.location, Location::Session(_))
+                .then(|| {
+                    self.watch
+                        .is_none()
+                        .then_some(self.status.session_id.as_ref())
+                        .flatten()
+                })
+                .flatten();
             self.view.render_overview(
                 &self.built_overview,
                 shown,
@@ -1899,6 +1931,7 @@ impl<F: Frontend> App<F> {
                     show_hidden: self.settings.show_hidden_projects,
                     show_all: self.settings.show_all_projects,
                     filter: &self.start_filter,
+                    own_session,
                 },
             );
         }
@@ -4468,5 +4501,150 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn inline_waiting_approval_sends_answer_and_excludes_current_session() {
+        let own_id = SessionId::new_random();
+        let other_id = SessionId::new_random();
+        let other_hosted = ipc::HostedId::default().next();
+        let req_id = RequestId::from("req-other".to_owned());
+
+        let mut test = TestApp::start(Some(PathBuf::from("/tmp/proj-own")), Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        test.app.location = Location::Session(PathBuf::from("/tmp/proj-own"));
+        test.app.status.session_id = Some(own_id.clone());
+        drop(test.drain_daemon());
+
+        test.send(Event::Hosted(vec![
+            Hosted {
+                id: ipc::HostedId::default(),
+                session: own_id,
+                cwd: PathBuf::from("/tmp/proj-own"),
+                backend: provider::Backend::Claude,
+                sign_in: provider::SignInWith::Account,
+                attached: true,
+                state: ipc::HostedState::Waiting {
+                    question: "Allow Bash: ls".to_owned(),
+                    since: web_time::SystemTime::UNIX_EPOCH,
+                    approval: None,
+                },
+            },
+            Hosted {
+                id: other_hosted,
+                session: other_id,
+                cwd: PathBuf::from("/tmp/proj-other"),
+                backend: provider::Backend::Opencode,
+                sign_in: provider::SignInWith::Account,
+                attached: true,
+                state: ipc::HostedState::Waiting {
+                    question: "cargo test".to_owned(),
+                    since: web_time::SystemTime::UNIX_EPOCH,
+                    approval: Some(ipc::PendingApproval {
+                        request_id: req_id.clone(),
+                        title: "Allow opencode to run this command?".to_owned(),
+                        summary: "cargo test".to_owned(),
+                        summary_prose: false,
+                        detail: String::new(),
+                        diff: Vec::new(),
+                        choices: vec![
+                            ipc::ApprovalChoice {
+                                decision: ipc::ApprovalDecision::AllowOnce,
+                                label: "Allow once".to_owned(),
+                            },
+                            ipc::ApprovalChoice {
+                                decision: ipc::ApprovalDecision::AllowAlways,
+                                label: "Always allow".to_owned(),
+                            },
+                            ipc::ApprovalChoice {
+                                decision: ipc::ApprovalDecision::Reject,
+                                label: "Reject".to_owned(),
+                            },
+                        ],
+                    }),
+                },
+            },
+        ]));
+
+        // The session shown in this window is excluded; the other waiting session is actionable.
+        let nav = test.latest_nav();
+        assert_eq!(nav.needs_you, 1);
+        assert_eq!(nav.waiting.len(), 1);
+        let item = nav.waiting.first().expect("other waiting item");
+        assert!(item.can_approve);
+        assert!(item.attached);
+        assert_eq!(item.request_id, "req-other");
+        assert_eq!(item.allow_label, "Allow once");
+
+        test.send(Event::Action(Action::AnswerWaiting {
+            hosted: other_hosted,
+            request_id: req_id.clone(),
+            decision: ipc::ApprovalDecision::AllowOnce,
+        }));
+        assert!(test.drain_daemon().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::AnswerHosted {
+                hosted,
+                request_id,
+                decision: ipc::ApprovalDecision::AllowOnce,
+            } if *hosted == other_hosted && *request_id == req_id
+        )));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn request_resolved_elsewhere_dismisses_prompt_and_updates_tool_state() {
+        let mut test = TestApp::start(Some(PathBuf::from("/tmp/proj")), Settings::default());
+        let generation = test.app.generation;
+        let req_id = RequestId::from("req-1".to_owned());
+        let tool_id = crate::ids::ToolUseId::from("tu-1".to_owned());
+
+        let message: wire::ApiMessage = serde_json::from_value(serde_json::json!({
+            "id": "m1",
+            "content": [{ "type": "tool_use", "id": "tu-1", "name": "Bash", "input": { "command": "cargo test" } }]
+        }))
+        .expect("assistant message");
+        test.send(Event::Agent {
+            generation,
+            output: Output::Event(crate::agent::Event::Assistant {
+                message,
+                parent_tool_use_id: None,
+                error: None,
+            }),
+        });
+        test.send(Event::Agent {
+            generation,
+            output: Output::Event(crate::agent::Event::ControlRequest {
+                request_id: req_id.clone(),
+                request: wire::IncomingRequest::CanUseTool {
+                    tool_name: ToolName::Bash,
+                    input: serde_json::json!({ "command": "cargo test" }),
+                    permission_suggestions: Vec::new(),
+                    description: String::new(),
+                    tool_use_id: Some(tool_id),
+                    suppress_always_allow_rule: false,
+                },
+            }),
+        });
+        assert!(!test.app.asks.is_empty());
+
+        // Another window approved the request: prompt clears and tool transitions to Running.
+        test.send(Event::Agent {
+            generation,
+            output: Output::Event(crate::agent::Event::RequestResolved {
+                request_id: req_id,
+                allowed: true,
+            }),
+        });
+        assert!(test.app.asks.is_empty());
+        let state = test.app.chat.entries.iter().find_map(|entry| {
+            if let crate::chat::Body::Tool { tool, .. } = &entry.body {
+                Some(tool.state)
+            } else {
+                None
+            }
+        });
+        assert_eq!(state, Some(crate::chat::ToolState::Running));
     }
 }

@@ -350,6 +350,9 @@ export struct LineBreak {
 // Which shell level the window currently shows.
 export enum PlaceView { start, project, session }
 
+// How the user answered a waiting tool approval from the "need you" popover.
+export enum ApprovalDecision { allow-once, allow-always, reject }
+
 // A session across any project waiting for your answer or tool approval.
 export struct WaitingItem {
     project-name: string,
@@ -359,6 +362,19 @@ export struct WaitingItem {
     session-title: string,
     question: string,
     waited: string,
+    // Shown in another edualc window now.
+    attached: bool,
+    // Can be approved or rejected directly from the "need you" popover.
+    can-approve: bool,
+    request-id: string,
+    title: string,
+    summary: string,
+    summary-prose: bool,
+    detail: string,
+    diff: [DiffLine],
+    allow-label: string,
+    always-label: string,
+    deny-label: string,
 }
 
 // One recent or running session listed inside a start-page project card.

@@ -1474,6 +1474,14 @@ mod tests {
                 "type": "control_cancel_request",
                 "request_id": request_id,
             }),
+            Event::RequestResolved {
+                request_id,
+                allowed,
+            } => json!({
+                "type": "control_resolve_request",
+                "request_id": request_id,
+                "allowed": allowed,
+            }),
             Event::CommandLifecycle { prompt, state } => json!({
                 "type": "command_lifecycle",
                 "command_uuid": prompt,

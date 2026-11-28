@@ -626,7 +626,7 @@ mod tests {
     fn claude_saw_in(pending: &mut Pending, line: &str, cwd: &Path) -> String {
         match Driver::Claude.decode_output(line.to_owned()) {
             Decoded::Event { event, wire_line } => {
-                pending.saw(&event, &wire_line, cwd);
+                pending.saw(&event, &wire_line, cwd, crate::provider::Backend::Claude);
                 wire_line
             }
             Decoded::Log(raw) => raw,
@@ -1010,7 +1010,7 @@ mod tests {
             cwd: PathBuf::from("/tmp"),
             session: launch().conversation.id().clone(),
         };
-        Session::with_driver(hosted, Driver::Acp)
+        Session::with_backend(hosted, crate::provider::Backend::Agy)
             .event_loop(
                 place,
                 running("printf", &["%s\\n", &init]),
