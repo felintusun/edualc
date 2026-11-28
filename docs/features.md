@@ -343,11 +343,12 @@ continue a Claude Code session while a key is kept, edualc asks which of the two
   Project, and opens the session switcher inside a session. **Alt+Left** or **Alt+Up** navigates
   back to the project or start page.
 - **In the conversation,** the arrow keys, Page Up, Page Down, Home and End scroll.
-- **When Claude asks something,** the focus moves into the question, never onto the button that allows, unless
-  you're writing a draft. Up and Down move through the options, and Space picks one. Enter goes
-  to the next question, picking the option you're on when the question takes one answer. On the
-  last question, Enter sends your answers. Left and Right move between questions. After you
-  click a question's tab, Back or Next, the arrow keys work in that question's options.
+- **When a session asks for permission,** focus enters the prompt card safely (never directly on
+  Allow, so a stray Enter won't approve anything), unless you're writing a draft. Press **Tab** (or
+  **Right**) to move onto Allow, **Tab** or **Left**/**Right** across the action buttons, and
+  **Enter** or **Space** once the 0.7-second guard arms. For Claude's questions, Up and Down move
+  through the options, Space picks one, Enter advances or submits, and Left/Right move between
+  questions.
 
 ## Settings
 

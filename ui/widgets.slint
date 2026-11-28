@@ -176,6 +176,10 @@ export component TextButton inherits Rectangle {
     in property <bool> primary;
     in property <bool> danger;
     in property <bool> enabled: true;
+    // Keeps the button in the Tab order while disabled (for example during the 0.7s arming delay
+    // on a permission prompt); Enter and Space still wait for `enabled`.
+    in property <bool> focusable-when-disabled;
+    out property <bool> focused: keys.has-focus;
     // What assistive technology calls it, where its text alone would be the same as another
     // button's nearby.
     in property <string> label: root.text;
@@ -229,9 +233,13 @@ export component TextButton inherits Rectangle {
         }
     }
     keys := KeyPress {
-        enabled: root.enabled;
+        enabled: root.enabled || root.focusable-when-disabled;
         ring-radius: root.border-radius;
-        pressed => { root.clicked(); }
+        pressed => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
     }
     // Focused when asked (`focus()`), as when a question shows.
     forward-focus: keys;

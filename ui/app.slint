@@ -233,6 +233,9 @@ component PromptBar inherits Rectangle {
     in-out property <int> grab-serial;
     // What to do instead of a tool, as written in the field below the buttons.
     property <string> feedback;
+    // Coordinates Left/Right focus with the optional "Always allow" button inside its `if`.
+    property <int> focus-always-serial;
+    property <bool> always-focused;
     function grab() {
         Focus.area = FocusArea.writing;
         root.grab-pending = true;
@@ -332,32 +335,86 @@ component PromptBar inherits Rectangle {
                 text: Prompt.detail;
                 wrap: word-wrap;
             }
-            FlexboxLayout {
-                flex-direction: FlexboxLayoutDirection.row;
-                flex-wrap: FlexboxLayoutWrap.wrap;
-                alignment: LayoutAlignment.start;
-                spacing: Theme.space-s;
-                TextButton {
-                    enabled: root.armed;
-                    text: Prompt.allow-label;
-                    primary: true;
-                    clicked => { Prompt.allow(Prompt.request); }
+            // Safe non-activating focus entry right before the action buttons: a stray Enter does
+            // nothing, 1 Tab (or Right) reaches Allow, and Left/Right step between the buttons.
+            tool-entry := FocusScope {
+                property <int> grab: root.grab-serial;
+                focus-on-click: false;
+                init => { self.take(); }
+                changed grab => { self.take(); }
+                function take() {
+                    if root.grab-pending {
+                        root.grab-pending = false;
+                        self.focus();
+                    }
                 }
-                // A long rule gives way in a narrow window, said in full on hover and to
-                // assistive technology; the other two keep their words.
-                if Prompt.always-label != "": TextButton {
-                    enabled: root.armed;
-                    text: Prompt.always-label;
-                    may-shorten: true;
-                    clicked => { Prompt.allow-always(Prompt.request); }
+                key-pressed(event) => {
+                    if self.has-focus && (event.text == Key.Return || event.text == " ") {
+                        return accept;
+                    }
+                    if event.text == Key.RightArrow {
+                        if allow-btn.focused {
+                            if Prompt.always-label != "" {
+                                root.focus-always-serial += 1;
+                            } else {
+                                deny-btn.focus();
+                            }
+                        } else if Prompt.always-label != "" && root.always-focused {
+                            deny-btn.focus();
+                        } else {
+                            allow-btn.focus();
+                        }
+                        return accept;
+                    }
+                    if event.text == Key.LeftArrow {
+                        if deny-btn.focused {
+                            if Prompt.always-label != "" {
+                                root.focus-always-serial += 1;
+                            } else {
+                                allow-btn.focus();
+                            }
+                        } else if Prompt.always-label != "" && root.always-focused {
+                            allow-btn.focus();
+                        } else {
+                            deny-btn.focus();
+                        }
+                        return accept;
+                    }
+                    return reject;
                 }
-                TextButton {
-                    enabled: root.armed;
-                    text: Prompt.deny-label;
-                    danger: true;
-                    clicked => {
-                        Prompt.deny(Prompt.request, root.feedback);
-                        root.feedback = "";
+                FlexboxLayout {
+                    flex-direction: FlexboxLayoutDirection.row;
+                    flex-wrap: FlexboxLayoutWrap.wrap;
+                    alignment: LayoutAlignment.start;
+                    spacing: Theme.space-s;
+                    allow-btn := TextButton {
+                        enabled: root.armed;
+                        focusable-when-disabled: true;
+                        text: Prompt.allow-label;
+                        primary: true;
+                        clicked => { Prompt.allow(Prompt.request); }
+                    }
+                    // A long rule gives way in a narrow window, said in full on hover and to
+                    // assistive technology; the other two keep their words.
+                    if Prompt.always-label != "": TextButton {
+                        property <int> take-focus: root.focus-always-serial;
+                        changed take-focus => { self.focus(); }
+                        changed focused => { root.always-focused = self.focused; }
+                        enabled: root.armed;
+                        focusable-when-disabled: true;
+                        text: Prompt.always-label;
+                        may-shorten: true;
+                        clicked => { Prompt.allow-always(Prompt.request); }
+                    }
+                    deny-btn := TextButton {
+                        enabled: root.armed;
+                        focusable-when-disabled: true;
+                        text: Prompt.deny-label;
+                        danger: true;
+                        clicked => {
+                            Prompt.deny(Prompt.request, root.feedback);
+                            root.feedback = "";
+                        }
                     }
                 }
             }
@@ -366,20 +423,11 @@ component PromptBar inherits Rectangle {
             // does: once armed like the buttons, and not with nothing written.
             if Prompt.takes-feedback: Field {
                 text <=> root.feedback;
-                property <int> grab: root.grab-serial;
                 placeholder: "No, and tell " + Session.agent-name + " what to do differently";
                 accepted(text) => {
                     if root.armed && text != "" {
                         Prompt.deny(Prompt.request, text);
                         self.text = "";
-                    }
-                }
-                init => { self.take(); }
-                changed grab => { self.take(); }
-                function take() {
-                    if root.grab-pending {
-                        root.grab-pending = false;
-                        self.focus();
                     }
                 }
             }
@@ -623,12 +671,14 @@ component PromptBar inherits Rectangle {
                 }
                 if root.current >= Prompt.questions.length - 1: TextButton {
                     enabled: root.armed;
+                    focusable-when-disabled: true;
                     text: "Answer";
                     primary: true;
                     clicked => { Prompt.answer(Prompt.request); }
                 }
                 TextButton {
                     enabled: root.armed;
+                    focusable-when-disabled: true;
                     text: Prompt.questions.length > 1 ? "Skip all" : "Skip";
                     clicked => { Prompt.deny(Prompt.request, ""); }
                 }
@@ -658,6 +708,7 @@ component PromptBar inherits Rectangle {
                 spacing: Theme.space-s;
                 TextButton {
                     enabled: root.armed;
+                    focusable-when-disabled: true;
                     text: "Approve, accept edits";
                     primary: true;
                     clicked => {
@@ -667,6 +718,7 @@ component PromptBar inherits Rectangle {
                 }
                 TextButton {
                     enabled: root.armed;
+                    focusable-when-disabled: true;
                     text: "Approve, ask before edits";
                     may-shorten: true;
                     clicked => {
@@ -676,6 +728,7 @@ component PromptBar inherits Rectangle {
                 }
                 TextButton {
                     enabled: root.armed;
+                    focusable-when-disabled: true;
                     text: "Keep planning";
                     clicked => {
                         Prompt.deny(Prompt.request, overall.text);
