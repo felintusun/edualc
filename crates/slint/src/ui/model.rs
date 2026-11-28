@@ -763,6 +763,7 @@ impl ToSlint for present::WaitingItem {
             attached: self.attached.to_slint(images),
             can_approve: self.can_approve.to_slint(images),
             request_id: self.request_id.to_slint(images),
+            digest: self.digest.to_slint(images),
             title: self.title.to_slint(images),
             summary: self.summary.to_slint(images),
             summary_prose: self.summary_prose.to_slint(images),

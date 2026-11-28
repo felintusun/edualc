@@ -33,7 +33,7 @@ component NeedsYouPopover inherits Rectangle {
     property <int> active-index: root.count > 0 ? clamp(root.selected, 0, root.count - 1) : 0;
     property <WaitingItem> current: Nav.waiting[root.active-index];
     property <string> active-key: root.count > 0
-        ? root.current.hosted-id + ":" + root.current.request-id + ":" + (root.current.can-approve ? "1" : "0") + ":" + root.current.question
+        ? root.current.hosted-id + ":" + root.current.request-id + ":" + root.current.digest + ":" + (root.current.can-approve ? "1" : "0") + ":" + root.current.question
         : "";
     property <bool> armed: false;
     property <int> grab-serial: 0;
@@ -64,7 +64,12 @@ component NeedsYouPopover inherits Rectangle {
     function answer(decision: ApprovalDecision) {
         if root.count > 0 && root.armed && root.current.can-approve {
             root.armed = false;
-            Nav.answer-waiting(root.current.hosted-id, root.current.request-id, decision);
+            Nav.answer-waiting(
+                root.current.hosted-id,
+                root.current.request-id,
+                root.current.digest,
+                decision,
+            );
         }
     }
 

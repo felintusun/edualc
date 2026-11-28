@@ -384,6 +384,8 @@ export struct WaitingItem {
     // Can be approved or rejected directly from the "need you" popover.
     can-approve: bool,
     request-id: string,
+    // SHA-256 attestation digest binding this approval to the exact pending call.
+    digest: string,
     title: string,
     summary: string,
     summary-prose: bool,

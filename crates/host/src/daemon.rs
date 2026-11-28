@@ -329,7 +329,8 @@ mod tests {
 
     fn reporting() -> Reporting {
         Reporting {
-            updates: None,
+            activity: None,
+            identified: None,
             keeper: no_keeper(),
         }
     }
@@ -626,7 +627,13 @@ mod tests {
     fn claude_saw_in(pending: &mut Pending, line: &str, cwd: &Path) -> String {
         match Driver::Claude.decode_output(line.to_owned()) {
             Decoded::Event { event, wire_line } => {
-                pending.saw(&event, &wire_line, cwd, crate::provider::Backend::Claude);
+                pending.saw(
+                    HostedId::default(),
+                    &event,
+                    &wire_line,
+                    cwd,
+                    crate::provider::Backend::Claude,
+                );
                 wire_line
             }
             Decoded::Log(raw) => raw,
@@ -971,9 +978,10 @@ mod tests {
         );
         let (_orders, commands) = mpsc::channel(8);
         let (keeper, mut jobs) = mpsc::channel(8);
-        let (updates_tx, mut updates_rx) = mpsc::unbounded_channel();
+        let (identified_tx, mut identified_rx) = mpsc::unbounded_channel();
         let reporting = Reporting {
-            updates: Some(updates_tx),
+            activity: None,
+            identified: Some(identified_tx),
             keeper,
         };
         Session::new(HostedId::default().next())
@@ -991,8 +999,8 @@ mod tests {
         };
         assert_eq!((from, to.as_str()), (first, agents));
         assert!(matches!(
-            updates_rx.try_recv(),
-            Ok((_, super::session::SessionUpdate::Identified(id))) if id.as_str() == agents
+            identified_rx.try_recv(),
+            Ok((_, id)) if id.as_str() == agents
         ));
     }
 

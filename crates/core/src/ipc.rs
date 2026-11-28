@@ -143,7 +143,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 49;
+pub const PROTOCOL: u32 = 50;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -242,10 +242,11 @@ pub enum ToDaemon {
         hosted: HostedId,
     },
     /// Answers a pending tool approval of a hosted session from any window without attaching
-    /// to it.
+    /// to it. `digest` binds the answer to the exact pending call shown to the user.
     AnswerHosted {
         hosted: HostedId,
         request_id: crate::ids::RequestId,
+        digest: ApprovalDigest,
         decision: ApprovalDecision,
     },
     /// Reads the recent conversation steps of a hosted session for read-only peeking.
@@ -701,6 +702,141 @@ pub enum InvalidApproval {
     NoChoices,
     #[error("an approval choice label cannot be empty")]
     EmptyChoiceLabel,
+    #[error("a pending approval must carry an attestation digest")]
+    MissingDigest,
+}
+
+/// Cryptographic attestation binding a [`PendingApproval`] rendered to the user to the exact
+/// session, request, and execution payload the daemon will answer. Compared in constant time.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct ApprovalDigest([u8; 32]);
+
+impl ApprovalDigest {
+    /// Unbound sentinel rejected by [`PendingApproval::new`].
+    pub(crate) const ZERO: Self = Self([0u8; 32]);
+    /// Computes the SHA-256 attestation digest binding `hosted`, every displayed field of `draft`,
+    /// and the exact daemon `execution` payload under a domain separator.
+    #[must_use]
+    pub fn compute(hosted: HostedId, draft: &PendingApprovalDraft, execution: &[u8]) -> Self {
+        use sha2::{Digest as _, Sha256};
+
+        fn feed(hasher: &mut Sha256, bytes: &[u8]) {
+            let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            hasher.update(len.to_le_bytes());
+            hasher.update(bytes);
+        }
+
+        let mut hasher = Sha256::new();
+        hasher.update(b"edualc.approval.v1\0");
+        hasher.update(hosted.0.to_le_bytes());
+        feed(&mut hasher, draft.request_id.as_str().as_bytes());
+        feed(&mut hasher, draft.title.as_bytes());
+        feed(&mut hasher, draft.detail.as_bytes());
+        match &draft.preview {
+            ApprovalPreview::None => hasher.update([0u8]),
+            ApprovalPreview::Code(text) => {
+                hasher.update([1u8]);
+                feed(&mut hasher, text.as_bytes());
+            }
+            ApprovalPreview::Prose(text) => {
+                hasher.update([2u8]);
+                feed(&mut hasher, text.as_bytes());
+            }
+            ApprovalPreview::Diff(lines) => {
+                hasher.update([3u8]);
+                let count = u64::try_from(lines.len()).unwrap_or(u64::MAX);
+                hasher.update(count.to_le_bytes());
+                for (kind, text) in lines {
+                    let tag = match kind {
+                        crate::tools::DiffKind::Context => 0u8,
+                        crate::tools::DiffKind::Added => 1u8,
+                        crate::tools::DiffKind::Removed => 2u8,
+                        crate::tools::DiffKind::Hunk => 3u8,
+                    };
+                    hasher.update([tag]);
+                    feed(&mut hasher, text.as_bytes());
+                }
+            }
+        }
+        let choices_len = u64::try_from(draft.choices.len()).unwrap_or(u64::MAX);
+        hasher.update(choices_len.to_le_bytes());
+        for choice in &draft.choices {
+            let tag = match choice.decision {
+                ApprovalDecision::AllowOnce => 0u8,
+                ApprovalDecision::AllowAlways => 1u8,
+                ApprovalDecision::Reject => 2u8,
+            };
+            hasher.update([tag]);
+            feed(&mut hasher, choice.label.as_bytes());
+        }
+        feed(&mut hasher, execution);
+        Self(hasher.finalize().into())
+    }
+}
+
+impl PartialEq for ApprovalDigest {
+    fn eq(&self, other: &Self) -> bool {
+        use subtle::ConstantTimeEq as _;
+        self.0.ct_eq(&other.0).into()
+    }
+}
+
+impl Eq for ApprovalDigest {}
+
+impl std::fmt::Display for ApprovalDigest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0
+            .iter()
+            .try_for_each(|byte| write!(formatter, "{byte:02x}"))
+    }
+}
+
+impl std::fmt::Debug for ApprovalDigest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "ApprovalDigest({self})")
+    }
+}
+
+/// Why a string is not a valid [`ApprovalDigest`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("invalid approval digest")]
+pub struct NotAnApprovalDigest;
+
+impl std::str::FromStr for ApprovalDigest {
+    type Err = NotAnApprovalDigest;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        fn nibble(byte: u8) -> Result<u8, NotAnApprovalDigest> {
+            match byte {
+                b'0'..=b'9' => Ok(byte - b'0'),
+                b'a'..=b'f' => Ok(byte - b'a' + 10),
+                b'A'..=b'F' => Ok(byte - b'A' + 10),
+                _ => Err(NotAnApprovalDigest),
+            }
+        }
+
+        let bytes = text.as_bytes();
+        if bytes.len() != 64 {
+            return Err(NotAnApprovalDigest);
+        }
+        let mut out = [0u8; 32];
+        let (pairs, _) = bytes.as_chunks::<2>();
+        for (slot, &[high, low]) in out.iter_mut().zip(pairs) {
+            *slot = (nibble(high)? << 4) | nibble(low)?;
+        }
+        Ok(Self(out))
+    }
+}
+
+/// What a pending approval previews in the "need you" popover: code/command text, prose, or a diff.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ApprovalPreview {
+    #[default]
+    None,
+    Code(String),
+    Prose(String),
+    Diff(Vec<(crate::tools::DiffKind, String)>),
 }
 
 /// Inputs for constructing a validated [`PendingApproval`].
@@ -708,13 +844,12 @@ pub enum InvalidApproval {
 #[serde(deny_unknown_fields)]
 pub struct PendingApprovalDraft {
     pub request_id: crate::ids::RequestId,
+    /// Attestation digest binding this approval to its session, displayed fields, and execution
+    /// payload.
+    pub digest: ApprovalDigest,
     pub title: String,
-    /// Full command, path, URL, or message (with hidden Unicode revealed).
-    pub summary: String,
-    pub summary_prose: bool,
     pub detail: String,
-    /// Full edit diff when the call edits or writes a file.
-    pub diff: Vec<(crate::tools::DiffKind, String)>,
+    pub preview: ApprovalPreview,
     /// The choices offered by the session's program (Allow, optional Always allow, Reject).
     pub choices: Vec<ApprovalChoice>,
 }
@@ -730,6 +865,9 @@ impl TryFrom<PendingApprovalDraft> for PendingApproval {
     type Error = InvalidApproval;
 
     fn try_from(draft: PendingApprovalDraft) -> Result<Self, Self::Error> {
+        if draft.digest == ApprovalDigest::ZERO {
+            return Err(InvalidApproval::MissingDigest);
+        }
         if draft.choices.is_empty() {
             return Err(InvalidApproval::NoChoices);
         }
@@ -753,8 +891,26 @@ impl PendingApproval {
         Self::try_from(draft)
     }
 
+    /// Computes and binds the [`ApprovalDigest`] for `hosted` and `execution`, then validates
+    /// and builds the [`PendingApproval`].
+    ///
+    /// # Errors
+    /// Returns [`InvalidApproval`] if `choices` is empty or any choice label is blank.
+    pub fn attested(
+        mut draft: PendingApprovalDraft,
+        hosted: HostedId,
+        execution: &[u8],
+    ) -> Result<Self, InvalidApproval> {
+        draft.digest = ApprovalDigest::compute(hosted, &draft, execution);
+        Self::try_from(draft)
+    }
+
     pub fn request_id(&self) -> &crate::ids::RequestId {
         &self.0.request_id
+    }
+
+    pub fn digest(&self) -> ApprovalDigest {
+        self.0.digest
     }
 
     pub fn title(&self) -> &str {
@@ -762,11 +918,14 @@ impl PendingApproval {
     }
 
     pub fn summary(&self) -> &str {
-        &self.0.summary
+        match &self.0.preview {
+            ApprovalPreview::Code(text) | ApprovalPreview::Prose(text) => text,
+            ApprovalPreview::None | ApprovalPreview::Diff(_) => "",
+        }
     }
 
     pub fn summary_prose(&self) -> bool {
-        self.0.summary_prose
+        matches!(self.0.preview, ApprovalPreview::Prose(_))
     }
 
     pub fn detail(&self) -> &str {
@@ -774,7 +933,10 @@ impl PendingApproval {
     }
 
     pub fn diff(&self) -> &[(crate::tools::DiffKind, String)] {
-        &self.0.diff
+        match &self.0.preview {
+            ApprovalPreview::Diff(lines) => lines,
+            ApprovalPreview::None | ApprovalPreview::Code(_) | ApprovalPreview::Prose(_) => &[],
+        }
     }
 
     pub fn choices(&self) -> &[ApprovalChoice] {
@@ -1092,13 +1254,14 @@ mod tests {
     #[test]
     fn pending_approval_rejects_empty_choices_or_blank_labels_and_round_trips() {
         let req = crate::ids::RequestId::local(crate::ids::RequestKind::Gui, 1);
+        let hosted = HostedId::default();
+        let non_zero = ApprovalDigest([1u8; 32]);
         let empty = PendingApprovalDraft {
             request_id: req,
+            digest: non_zero,
             title: "Allow Bash?".to_owned(),
-            summary: "cargo test".to_owned(),
-            summary_prose: false,
+            preview: ApprovalPreview::Code("cargo test".to_owned()),
             detail: String::new(),
-            diff: Vec::new(),
             choices: Vec::new(),
         };
         assert_eq!(
@@ -1124,7 +1287,8 @@ mod tests {
             serde_json::from_value(serde_json::to_value(&blank_label).expect("draft json"));
         assert!(from_blank_wire.is_err());
 
-        let valid = PendingApproval::new(PendingApprovalDraft {
+        let unbound = PendingApprovalDraft {
+            digest: ApprovalDigest::ZERO,
             choices: vec![
                 ApprovalChoice {
                     decision: ApprovalDecision::AllowOnce,
@@ -1136,10 +1300,34 @@ mod tests {
                 },
             ],
             ..empty
-        })
-        .expect("valid approval");
+        };
+        assert_eq!(
+            PendingApproval::new(unbound.clone()),
+            Err(InvalidApproval::MissingDigest)
+        );
+        let from_unbound_wire: Result<PendingApproval, _> =
+            serde_json::from_value(serde_json::to_value(&unbound).expect("draft json"));
+        assert!(from_unbound_wire.is_err());
+
+        let valid =
+            PendingApproval::attested(unbound.clone(), hosted, b"{\"command\":\"cargo test\"}")
+                .expect("valid attested approval");
+        let different_execution =
+            PendingApproval::attested(unbound.clone(), hosted, b"{\"command\":\"rm -rf /\"}")
+                .expect("valid attested approval");
+        let different_hosted =
+            PendingApproval::attested(unbound, hosted.next(), b"{\"command\":\"cargo test\"}")
+                .expect("valid attested approval");
+        assert_ne!(valid.digest(), ApprovalDigest::ZERO);
+        assert_ne!(valid.digest(), different_execution.digest());
+        assert_ne!(valid.digest(), different_hosted.digest());
+        assert_eq!(
+            valid.digest().to_string().parse::<ApprovalDigest>().ok(),
+            Some(valid.digest())
+        );
+
         let msg = FromDaemon::Hosted(vec![Hosted {
-            id: HostedId::default(),
+            id: hosted,
             session: SessionId::new_random(),
             cwd: PathBuf::from("/tmp/proj"),
             backend: crate::provider::Backend::Claude,

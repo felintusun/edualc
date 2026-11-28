@@ -458,8 +458,11 @@ pub(super) fn listed(items: &[&str]) -> String {
 }
 
 /// Builds inline approval details for a Claude Code `CanUseTool` request, or `None` for
-/// plans and multi-option questions which are answered in the session.
+/// plans and multi-option questions which are answered in the session. Binds the returned
+/// [`crate::ipc::PendingApproval`] with an attestation digest over `hosted`, the displayed fields,
+/// and the exact tool execution parameters.
 pub fn pending_approval_for_control(
+    hosted: crate::ipc::HostedId,
     request_id: &crate::ids::RequestId,
     request: &wire::IncomingRequest,
     cwd: &Path,
@@ -494,14 +497,12 @@ pub fn pending_approval_for_control(
     } else {
         crate::sanitize::reveal_hidden(description).into_owned()
     };
-    let always_label = if *suppress_always_allow_rule {
-        String::new()
-    } else {
-        permission_suggestions
-            .first()
-            .and_then(|raw| serde_json::from_value::<wire::Suggestion>(raw.clone()).ok())
-            .map_or_default(|rule| always_label(&rule, cwd))
-    };
+    let always_rule = (!*suppress_always_allow_rule)
+        .then(|| permission_suggestions.first())
+        .flatten();
+    let always_label = always_rule
+        .and_then(|raw| serde_json::from_value::<wire::Suggestion>(raw.clone()).ok())
+        .map_or_default(|rule| always_label(&rule, cwd));
     let mut choices = vec![crate::ipc::ApprovalChoice {
         decision: crate::ipc::ApprovalDecision::AllowOnce,
         label: "Yes".to_owned(),
@@ -516,20 +517,35 @@ pub fn pending_approval_for_control(
         decision: crate::ipc::ApprovalDecision::Reject,
         label: "No".to_owned(),
     });
-    crate::ipc::PendingApproval::new(crate::ipc::PendingApprovalDraft {
-        request_id: request_id.clone(),
-        title,
-        summary,
-        summary_prose: summary_reads_as == tools::Writing::Prose,
-        detail,
-        diff: view.diff,
-        choices,
-    })
+    let preview = if !view.diff.is_empty() {
+        crate::ipc::ApprovalPreview::Diff(view.diff)
+    } else if summary.is_empty() {
+        crate::ipc::ApprovalPreview::None
+    } else if summary_reads_as == tools::Writing::Prose {
+        crate::ipc::ApprovalPreview::Prose(summary)
+    } else {
+        crate::ipc::ApprovalPreview::Code(summary)
+    };
+    let execution = serde_json::to_vec(&(tool_name, input, always_rule)).unwrap_or_default();
+    crate::ipc::PendingApproval::attested(
+        crate::ipc::PendingApprovalDraft {
+            request_id: request_id.clone(),
+            digest: crate::ipc::ApprovalDigest::ZERO,
+            title,
+            detail,
+            preview,
+            choices,
+        },
+        hosted,
+        &execution,
+    )
     .ok()
 }
 
-/// Builds inline approval details for an ACP agent's `PermissionAsked` request.
+/// Builds inline approval details for an ACP agent's `PermissionAsked` request, bound with an
+/// attestation digest over `hosted`, the displayed fields, and the offered ACP options.
 pub fn pending_approval_for_acp(
+    hosted: crate::ipc::HostedId,
     request_id: &crate::ids::RequestId,
     call: &AcpCall,
     options: &[crate::call::AcpOption],
@@ -564,15 +580,28 @@ pub fn pending_approval_for_acp(
             "Deny",
         ),
     });
-    crate::ipc::PendingApproval::new(crate::ipc::PendingApprovalDraft {
-        request_id: request_id.clone(),
-        title,
-        summary,
-        summary_prose: summary_reads_as == tools::Writing::Prose,
-        detail: String::new(),
-        diff: view.diff,
-        choices,
-    })
+    let preview = if !view.diff.is_empty() {
+        crate::ipc::ApprovalPreview::Diff(view.diff)
+    } else if summary.is_empty() {
+        crate::ipc::ApprovalPreview::None
+    } else if summary_reads_as == tools::Writing::Prose {
+        crate::ipc::ApprovalPreview::Prose(summary)
+    } else {
+        crate::ipc::ApprovalPreview::Code(summary)
+    };
+    let execution = serde_json::to_vec(&(call, options)).unwrap_or_default();
+    crate::ipc::PendingApproval::attested(
+        crate::ipc::PendingApprovalDraft {
+            request_id: request_id.clone(),
+            digest: crate::ipc::ApprovalDigest::ZERO,
+            title,
+            detail: String::new(),
+            preview,
+            choices,
+        },
+        hosted,
+        &execution,
+    )
     .ok()
 }
 

@@ -334,6 +334,7 @@ pub enum Action {
     AnswerWaiting {
         hosted: ipc::HostedId,
         request_id: RequestId,
+        digest: ipc::ApprovalDigest,
         decision: ipc::ApprovalDecision,
     },
     /// Goes back one level: from a session to its project, from a project to the start page.
@@ -1604,6 +1605,7 @@ impl<F: Frontend> App<F> {
             Action::AnswerWaiting {
                 hosted,
                 request_id,
+                digest,
                 decision,
             } => {
                 if link::send(
@@ -1611,6 +1613,7 @@ impl<F: Frontend> App<F> {
                     ToDaemon::AnswerHosted {
                         hosted,
                         request_id,
+                        digest,
                         decision,
                     },
                 )
@@ -4630,28 +4633,31 @@ mod tests {
                     question: "cargo test".to_owned(),
                     since: web_time::SystemTime::UNIX_EPOCH,
                     approval: Some(
-                        ipc::PendingApproval::new(ipc::PendingApprovalDraft {
-                            request_id: req_id.clone(),
-                            title: "Allow opencode to run this command?".to_owned(),
-                            summary: "cargo test".to_owned(),
-                            summary_prose: false,
-                            detail: String::new(),
-                            diff: Vec::new(),
-                            choices: vec![
-                                ipc::ApprovalChoice {
-                                    decision: ipc::ApprovalDecision::AllowOnce,
-                                    label: "Allow once".to_owned(),
-                                },
-                                ipc::ApprovalChoice {
-                                    decision: ipc::ApprovalDecision::AllowAlways,
-                                    label: "Always allow".to_owned(),
-                                },
-                                ipc::ApprovalChoice {
-                                    decision: ipc::ApprovalDecision::Reject,
-                                    label: "Reject".to_owned(),
-                                },
-                            ],
-                        })
+                        ipc::PendingApproval::attested(
+                            ipc::PendingApprovalDraft {
+                                request_id: req_id.clone(),
+                                digest: ipc::ApprovalDigest::ZERO,
+                                title: "Allow opencode to run this command?".to_owned(),
+                                preview: ipc::ApprovalPreview::Code("cargo test".to_owned()),
+                                detail: String::new(),
+                                choices: vec![
+                                    ipc::ApprovalChoice {
+                                        decision: ipc::ApprovalDecision::AllowOnce,
+                                        label: "Allow once".to_owned(),
+                                    },
+                                    ipc::ApprovalChoice {
+                                        decision: ipc::ApprovalDecision::AllowAlways,
+                                        label: "Always allow".to_owned(),
+                                    },
+                                    ipc::ApprovalChoice {
+                                        decision: ipc::ApprovalDecision::Reject,
+                                        label: "Reject".to_owned(),
+                                    },
+                                ],
+                            },
+                            other_hosted,
+                            b"cargo test",
+                        )
                         .expect("valid approval"),
                     ),
                 },
@@ -4666,11 +4672,13 @@ mod tests {
         assert!(item.can_approve);
         assert!(item.attached);
         assert_eq!(item.request_id, "req-other");
+        let item_digest: ipc::ApprovalDigest = item.digest.parse().expect("valid approval digest");
         assert_eq!(item.allow_label, "Allow once");
 
         test.send(Event::Action(Action::AnswerWaiting {
             hosted: other_hosted,
             request_id: req_id.clone(),
+            digest: item_digest,
             decision: ipc::ApprovalDecision::AllowOnce,
         }));
         assert!(test.drain_daemon().iter().any(|msg| matches!(
@@ -4678,8 +4686,9 @@ mod tests {
             ToDaemon::AnswerHosted {
                 hosted,
                 request_id,
+                digest,
                 decision: ipc::ApprovalDecision::AllowOnce,
-            } if *hosted == other_hosted && *request_id == req_id
+            } if *hosted == other_hosted && *request_id == req_id && *digest == item_digest
         )));
     }
 

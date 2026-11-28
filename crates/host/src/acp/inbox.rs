@@ -217,10 +217,19 @@ async fn read_posted(
     sessions: PathBuf,
     posted: mpsc::Sender<IncomingPost>,
 ) {
-    let verified_sender = stream
-        .peer_cred()
-        .ok()
-        .and_then(|cred| cred.pid())
+    let Ok(cred) = stream.peer_cred() else {
+        tracing::warn!("a peer connection without OS credentials: dropped");
+        return;
+    };
+    if cred.uid() != rustix::process::geteuid().as_raw() {
+        tracing::warn!(
+            peer_uid = cred.uid(),
+            "a peer from another user connected to the inbox: dropped"
+        );
+        return;
+    }
+    let verified_sender = cred
+        .pid()
         .and_then(|pid| u32::try_from(pid).ok())
         .and_then(|pid| super::outbox::verified_sender(&sessions, pid));
     let mut lines = BufReader::new(stream.take(POSTED_BYTES)).lines();

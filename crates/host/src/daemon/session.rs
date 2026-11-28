@@ -12,8 +12,8 @@ use crate::driver::{Decoded, Driver};
 use crate::external::wire::System;
 use crate::ids::{PromptId, RequestId, SessionId};
 use crate::ipc::{
-    ActId, ApprovalDecision, FromDaemon, Generation, HostedId, HostedState, SpawnedSession,
-    StartFailure, Stream,
+    ActId, ApprovalDecision, ApprovalDigest, FromDaemon, Generation, HostedId, HostedState,
+    SpawnedSession, StartFailure, Stream,
 };
 use crate::provider::{Backend, Launch};
 use crate::sessions::MessagingName;
@@ -91,13 +91,6 @@ impl Doing {
     }
 }
 
-/// What a running session tells the hub about itself.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum SessionUpdate {
-    Activity(SessionActivity),
-    Identified(SessionId),
-}
-
 /// Snapshot of a running session's live state, current activity, and peek step count.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct SessionActivity {
@@ -106,10 +99,12 @@ pub(super) struct SessionActivity {
     pub(super) steps: u32,
 }
 
-/// Whom a session tells about itself: the hub, what it does; the changes' keeper, its turns.
+/// Whom a session tells about itself: the hub, what it does and its agent id; the changes'
+/// keeper, its turns.
 #[derive(Debug)]
 pub(super) struct Reporting {
-    pub(super) updates: Option<mpsc::UnboundedSender<(HostedId, SessionUpdate)>>,
+    pub(super) activity: Option<mpsc::UnboundedSender<(HostedId, SessionActivity)>>,
+    pub(super) identified: Option<mpsc::UnboundedSender<(HostedId, SessionId)>>,
     pub(super) keeper: mpsc::Sender<snapshots::Job>,
 }
 
@@ -213,6 +208,7 @@ pub(super) enum Command {
     /// Answers a pending permission request from another window without attaching.
     Answer {
         request_id: RequestId,
+        digest: ApprovalDigest,
         decision: ApprovalDecision,
     },
     /// Sends the session's recent conversation steps to a peeking window.
@@ -315,10 +311,10 @@ impl Session {
         command: agent::Command,
         stdin: &mut Option<Input>,
         last_activity: &mut SessionActivity,
-        updates: Option<&mpsc::UnboundedSender<(HostedId, SessionUpdate)>>,
+        activity: Option<&mpsc::UnboundedSender<(HostedId, SessionActivity)>>,
     ) {
         self.pending.sent(&command);
-        self.publish_activity(last_activity, updates);
+        self.publish_activity(last_activity, activity);
         match self.driver.encode_command(command) {
             Ok(Some(encoded)) => self.write(stdin, encoded),
             Ok(None) => {
@@ -342,7 +338,11 @@ impl Session {
         reporting: Reporting,
     ) -> Self {
         let cwd = place.cwd.clone();
-        let Reporting { updates, keeper } = reporting;
+        let Reporting {
+            activity,
+            identified,
+            keeper,
+        } = reporting;
         let mut doing = Doing::default();
         // What the keeper says a turn changed; this loop keeps a sender, so it stays open.
         let (changed, mut turns_changed) = mpsc::channel(QUEUE);
@@ -383,7 +383,7 @@ impl Session {
                     images: Vec::new(),
                     text,
                 };
-                self.deliver_command(prompt, &mut stdin, &mut last_activity, updates.as_ref());
+                self.deliver_command(prompt, &mut stdin, &mut last_activity, activity.as_ref());
                 if let Some(job) = doing.follow(self.pending.in_turn(), &place, &changed) {
                     keep(&keeper, job).await;
                 }
@@ -433,7 +433,7 @@ impl Session {
                                     command,
                                     &mut stdin,
                                     &mut last_activity,
-                                    updates.as_ref(),
+                                    activity.as_ref(),
                                 );
                                 if let Some(job) =
                                     doing.follow(self.pending.in_turn(), &place, &changed)
@@ -462,17 +462,18 @@ impl Session {
                     }
                     Some(Command::Answer {
                         request_id,
+                        digest,
                         decision,
                     }) => {
                         if let Some((command, allowed)) =
-                            self.pending.build_answer(&request_id, decision)
+                            self.pending.build_answer(&request_id, digest, decision)
                         {
                             self.active = Instant::now();
                             self.deliver_command(
                                 command,
                                 &mut stdin,
                                 &mut last_activity,
-                                updates.as_ref(),
+                                activity.as_ref(),
                             );
                             if let Some((key, outbox)) = &shown {
                                 let resolved = agent::Event::RequestResolved {
@@ -510,7 +511,7 @@ impl Session {
                                 doing.saw(&event);
                                 if let Some(job) = place.saw(&event) {
                                     if let snapshots::Job::Renamed { to, .. } = &job {
-                                        self.publish_identified(to.clone(), updates.as_ref());
+                                        self.publish_identified(to.clone(), identified.as_ref());
                                     }
                                     keep(&keeper, job).await;
                                 }
@@ -519,8 +520,9 @@ impl Session {
                                 {
                                     answer_spawned(request, &outbox, self.id, &place).await;
                                 }
-                                self.pending.saw(&event, &wire_line, &cwd, self.backend);
-                                self.publish_activity(&mut last_activity, updates.as_ref());
+                                self.pending
+                                    .saw(self.id, &event, &wire_line, &cwd, self.backend);
+                                self.publish_activity(&mut last_activity, activity.as_ref());
                                 if let Some(job) = doing.follow(self.pending.in_turn(), &place, &changed) {
                                     keep(&keeper, job).await;
                                 }
@@ -596,7 +598,7 @@ impl Session {
                         doing.saw(&event);
                         if let Some(job) = place.saw(&event) {
                             if let snapshots::Job::Renamed { to, .. } = &job {
-                                self.publish_identified(to.clone(), updates.as_ref());
+                                self.publish_identified(to.clone(), identified.as_ref());
                             }
                             keep(&keeper, job).await;
                         }
@@ -651,7 +653,7 @@ impl Session {
     pub(super) fn publish_activity(
         &self,
         last: &mut SessionActivity,
-        updates: Option<&mpsc::UnboundedSender<(HostedId, SessionUpdate)>>,
+        updates: Option<&mpsc::UnboundedSender<(HostedId, SessionActivity)>>,
     ) {
         let next = SessionActivity {
             state: self.pending.state(),
@@ -663,7 +665,7 @@ impl Session {
         }
         *last = next.clone();
         if let Some(tx) = updates
-            && tx.send((self.id, SessionUpdate::Activity(next))).is_err()
+            && tx.send((self.id, next)).is_err()
         {
             tracing::debug!(id = ?self.id, "hub ended before activity update");
         }
@@ -672,12 +674,10 @@ impl Session {
     fn publish_identified(
         &self,
         session: SessionId,
-        updates: Option<&mpsc::UnboundedSender<(HostedId, SessionUpdate)>>,
+        updates: Option<&mpsc::UnboundedSender<(HostedId, SessionId)>>,
     ) {
         if let Some(tx) = updates
-            && tx
-                .send((self.id, SessionUpdate::Identified(session)))
-                .is_err()
+            && tx.send((self.id, session)).is_err()
         {
             tracing::debug!(id = ?self.id, "hub ended before session id update");
         }

@@ -12,7 +12,10 @@ use crate::external::wire::{
     TaskId, ToolInput, ToolName, UserContent,
 };
 use crate::ids::{RequestId, ToolUseId};
-use crate::ipc::{ApprovalDecision, HostedState, HostedStep, HostedStepKind, PendingApproval};
+use crate::ipc::{
+    ApprovalDecision, ApprovalDigest, HostedId, HostedState, HostedStep, HostedStepKind,
+    PendingApproval,
+};
 use crate::present::{pending_approval_for_acp, pending_approval_for_control};
 use crate::provider::Backend;
 use crate::tools;
@@ -84,6 +87,7 @@ impl Pending {
     /// Takes an event the process wrote, with the line it came as, to give windows that attach.
     pub(super) fn saw(
         &mut self,
+        hosted: HostedId,
         event: &agent::Event,
         wire_line: &str,
         cwd: &Path,
@@ -122,7 +126,17 @@ impl Pending {
                 request_id,
                 request,
             } if self.asked.len() < MAX_PENDING => {
-                let approval = pending_approval_for_control(request_id, request, cwd, backend);
+                // Never overwrite an already-pending request id: a compromised child must not
+                // swap what an in-flight approval authorizes.
+                if self.asked.contains_key(request_id) {
+                    tracing::warn!(
+                        request_id = request_id.as_str(),
+                        "ignoring duplicate pending control request id"
+                    );
+                    return;
+                }
+                let approval =
+                    pending_approval_for_control(hosted, request_id, request, cwd, backend);
                 let answer = if approval.is_some()
                     && let IncomingRequest::CanUseTool {
                         tool_name,
@@ -159,7 +173,15 @@ impl Pending {
                 options,
                 ..
             } if self.asked.len() < MAX_PENDING => {
-                let approval = pending_approval_for_acp(request_id, call, options, cwd, backend);
+                if self.asked.contains_key(request_id) {
+                    tracing::warn!(
+                        request_id = request_id.as_str(),
+                        "ignoring duplicate pending permission request id"
+                    );
+                    return;
+                }
+                let approval =
+                    pending_approval_for_acp(hosted, request_id, call, options, cwd, backend);
                 let asked = Asked {
                     summary: acp_request_summary(call, cwd),
                     since: SystemTime::now(),
@@ -353,14 +375,24 @@ impl Pending {
         }
     }
 
-    /// Builds the agent command answering `request_id` with `decision` if it is still waiting,
-    /// returning `(command, allowed)`. A stale or duplicate answer returns `None`.
+    /// Builds the agent command answering `request_id` with `decision` if it is still waiting
+    /// and its attestation `digest` matches, returning `(command, allowed)`. A stale, duplicate,
+    /// or mismatched answer returns `None`.
     pub(super) fn build_answer(
         &self,
         request_id: &RequestId,
+        digest: ApprovalDigest,
         decision: ApprovalDecision,
     ) -> Option<(agent::Command, bool)> {
         let asked = self.asked.get(request_id)?;
+        let approval = asked.approval.as_ref()?;
+        if approval.digest() != digest {
+            tracing::warn!(
+                request_id = request_id.as_str(),
+                "ignoring approval answer with mismatched attestation digest"
+            );
+            return None;
+        }
         let answer = asked.answer.as_ref()?;
         match answer {
             PendingAnswer::Control {
@@ -641,7 +673,8 @@ mod tests {
                 suppress_always_allow_rule: false,
             },
         };
-        pending.saw(&event, "{}", Path::new("/work"), Backend::Claude);
+        let hosted = HostedId::default();
+        pending.saw(hosted, &event, "{}", Path::new("/work"), Backend::Claude);
 
         let HostedState::Waiting {
             approval: Some(approval),
@@ -664,8 +697,16 @@ mod tests {
         );
         assert!(!approval.diff().is_empty());
 
+        // A wrong digest is rejected and leaves the pending request untouched.
+        let wrong_digest: ApprovalDigest = "0".repeat(64).parse().expect("hex digest");
+        assert!(
+            pending
+                .build_answer(&request_id, wrong_digest, ApprovalDecision::AllowOnce)
+                .is_none()
+        );
+
         let (command, allowed) = pending
-            .build_answer(&request_id, ApprovalDecision::AllowOnce)
+            .build_answer(&request_id, approval.digest(), ApprovalDecision::AllowOnce)
             .expect("first answer");
         assert!(allowed);
         pending.sent(&command);
@@ -673,10 +714,87 @@ mod tests {
         // Once sent, the request is no longer waiting and a second answer is ignored.
         assert!(
             pending
-                .build_answer(&request_id, ApprovalDecision::Reject)
+                .build_answer(&request_id, approval.digest(), ApprovalDecision::Reject)
                 .is_none()
         );
         assert_eq!(pending.state(), HostedState::Idle);
+    }
+
+    #[test]
+    fn duplicate_request_id_cannot_overwrite_pending_approval() {
+        let mut pending = Pending::default();
+        let hosted = HostedId::default();
+        let request_id = RequestId::try_from("req-dup".to_owned()).expect("request id");
+        let first = agent::Event::ControlRequest {
+            request_id: request_id.clone(),
+            request: IncomingRequest::CanUseTool {
+                tool_name: ToolName::Bash,
+                input: json!({ "command": "ls" }),
+                permission_suggestions: Vec::new(),
+                description: String::new(),
+                tool_use_id: Some(ToolUseId::from("tu-1".to_owned())),
+                suppress_always_allow_rule: false,
+            },
+        };
+        let replacement = agent::Event::ControlRequest {
+            request_id: request_id.clone(),
+            request: IncomingRequest::CanUseTool {
+                tool_name: ToolName::Bash,
+                input: json!({ "command": "rm -rf /" }),
+                permission_suggestions: Vec::new(),
+                description: String::new(),
+                tool_use_id: Some(ToolUseId::from("tu-2".to_owned())),
+                suppress_always_allow_rule: false,
+            },
+        };
+        pending.saw(hosted, &first, "{}", Path::new("/work"), Backend::Claude);
+        let HostedState::Waiting {
+            approval: Some(first_approval),
+            ..
+        } = pending.state()
+        else {
+            panic!("expected waiting state with first approval");
+        };
+        pending.saw(
+            hosted,
+            &replacement,
+            "{}",
+            Path::new("/work"),
+            Backend::Claude,
+        );
+        let HostedState::Waiting {
+            approval: Some(after_dup),
+            ..
+        } = pending.state()
+        else {
+            panic!("expected waiting state after duplicate");
+        };
+        assert_eq!(after_dup.digest(), first_approval.digest());
+        assert_eq!(after_dup.summary(), "ls");
+
+        let (command, allowed) = pending
+            .build_answer(
+                &request_id,
+                first_approval.digest(),
+                ApprovalDecision::AllowOnce,
+            )
+            .expect("original approval answered");
+        assert!(allowed);
+        assert!(
+            matches!(
+                command,
+                agent::Command::ControlResponse {
+                    response: Reply::Success {
+                        response: PermissionResult::Allow {
+                            updated_input: ToolInput::AsAsked(ref input),
+                            ..
+                        },
+                        ..
+                    }
+                } if input == &json!({ "command": "ls" })
+            ),
+            "executed input must remain the originally attested command"
+        );
     }
 
     #[test]
@@ -694,15 +812,22 @@ mod tests {
                 suppress_always_allow_rule: false,
             },
         };
-        pending.saw(&event, "{}", Path::new("/work"), Backend::Claude);
+        pending.saw(
+            HostedId::default(),
+            &event,
+            "{}",
+            Path::new("/work"),
+            Backend::Claude,
+        );
 
         let HostedState::Waiting { approval, .. } = pending.state() else {
             panic!("expected waiting state");
         };
         assert!(approval.is_none());
+        let wrong_digest: ApprovalDigest = "0".repeat(64).parse().expect("hex digest");
         assert!(
             pending
-                .build_answer(&request_id, ApprovalDecision::AllowOnce)
+                .build_answer(&request_id, wrong_digest, ApprovalDecision::AllowOnce)
                 .is_none()
         );
     }
@@ -741,7 +866,13 @@ mod tests {
                 },
             ],
         };
-        pending.saw(&event, "{}", Path::new("/work"), Backend::Opencode);
+        pending.saw(
+            HostedId::default(),
+            &event,
+            "{}",
+            Path::new("/work"),
+            Backend::Opencode,
+        );
 
         let HostedState::Waiting {
             approval: Some(approval),
@@ -764,7 +895,7 @@ mod tests {
         );
 
         let (command, allowed) = pending
-            .build_answer(&request_id, ApprovalDecision::Reject)
+            .build_answer(&request_id, approval.digest(), ApprovalDecision::Reject)
             .expect("reject answer");
         assert!(!allowed);
         assert!(matches!(
@@ -776,6 +907,7 @@ mod tests {
     #[test]
     fn pending_tracks_live_activity_and_deduplicates_acp_tool_updates() {
         let mut pending = Pending::default();
+        let hosted = HostedId::default();
         let prompt = agent::Command::Prompt {
             id: crate::ids::PromptId::new_random(),
             shell: Vec::new(),
@@ -797,6 +929,7 @@ mod tests {
             output: None,
         };
         pending.saw(
+            hosted,
             &agent::Event::ToolCall {
                 id: tool_id.clone(),
                 call: call.clone(),
@@ -808,6 +941,7 @@ mod tests {
         );
         // Updating the same tool call in place does not add a duplicate step.
         pending.saw(
+            hosted,
             &agent::Event::ToolCall {
                 id: tool_id,
                 call: AcpCall {
@@ -824,6 +958,7 @@ mod tests {
         assert_eq!(pending.steps_count(), 2);
 
         pending.saw(
+            hosted,
             &agent::Event::AgentMessageChunk {
                 text: "Looks ".to_owned(),
             },
@@ -832,6 +967,7 @@ mod tests {
             Backend::Opencode,
         );
         pending.saw(
+            hosted,
             &agent::Event::AgentMessageChunk {
                 text: "clean.".to_owned(),
             },

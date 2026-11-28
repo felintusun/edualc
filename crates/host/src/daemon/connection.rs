@@ -173,6 +173,7 @@ pub(super) enum Ask {
     AnswerHosted {
         hosted: HostedId,
         request_id: crate::ids::RequestId,
+        digest: ipc::ApprovalDigest,
         decision: ipc::ApprovalDecision,
     },
     PeekHosted {
@@ -378,10 +379,12 @@ impl Connection {
             ToDaemon::AnswerHosted {
                 hosted,
                 request_id,
+                digest,
                 decision,
             } => vec![Effect::Hub(Ask::AnswerHosted {
                 hosted,
                 request_id,
+                digest,
                 decision,
             })],
             ToDaemon::PeekHosted { request, hosted } => {

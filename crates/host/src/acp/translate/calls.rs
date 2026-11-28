@@ -69,6 +69,15 @@ impl Translator {
         if let Some(id) = self.open_call(&ToolName::Edualc(EdualcTool::StartSession)) {
             self.calls.insert(call, id);
         }
+        if !self.tool.allow_spawn {
+            let answer = crate::acp::tool::Answer {
+                text: "Sessions started by another session cannot start further sessions."
+                    .to_owned(),
+                error: true,
+            };
+            self.tool_told(call, &answer);
+            return vec![Effect::AnswerTool { call, answer }];
+        }
         vec![Effect::StartSession { call, input }]
     }
 

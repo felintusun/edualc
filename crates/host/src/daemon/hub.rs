@@ -8,13 +8,14 @@ use tokio::task::JoinSet;
 
 use crate::ids::SessionId;
 use crate::ipc::{
-    ActId, ApprovalDecision, FromDaemon, Generation, Hosted, HostedId, HostedState, StartFailure,
+    ActId, ApprovalDecision, ApprovalDigest, FromDaemon, Generation, Hosted, HostedId, HostedState,
+    StartFailure,
 };
 use crate::provider::{Launch, SignInWith};
 use crate::snapshots;
 
 use super::connection::{Ask, WindowId};
-use super::session::{Command, Reporting, SessionUpdate, SpawnReply, host};
+use super::session::{Command, Reporting, SessionActivity, SpawnReply, host};
 use super::{QUEUE, tell};
 
 /// What the hub is told.
@@ -92,6 +93,7 @@ pub(super) enum Order {
     Detach,
     Answer {
         request_id: crate::ids::RequestId,
+        digest: ApprovalDigest,
         decision: ApprovalDecision,
     },
     Peek {
@@ -110,8 +112,10 @@ impl Hub {
     ) -> Self {
         let mut windows: BTreeMap<WindowId, mpsc::Sender<FromDaemon>> = BTreeMap::new();
         let mut orders: BTreeMap<HostedId, mpsc::Sender<Command>> = BTreeMap::new();
-        let (updates_tx, mut session_updates) =
-            mpsc::unbounded_channel::<(HostedId, SessionUpdate)>();
+        let (activity_tx, mut activity_updates) =
+            mpsc::unbounded_channel::<(HostedId, SessionActivity)>();
+        let (identified_tx, mut identified_updates) =
+            mpsc::unbounded_channel::<(HostedId, SessionId)>();
         let mut tasks = JoinSet::new();
         // Which session each task runs: one that panics gives back no `Session` to say.
         let mut hosting: BTreeMap<tokio::task::Id, HostedId> = BTreeMap::new();
@@ -144,7 +148,8 @@ impl Hub {
                                         shown,
                                         None,
                                         Reporting {
-                                            updates: Some(updates_tx.clone()),
+                                            activity: Some(activity_tx.clone()),
+                                            identified: Some(identified_tx.clone()),
                                             keeper: keeper.clone(),
                                         },
                                     ));
@@ -177,7 +182,8 @@ impl Hub {
                                             parent,
                                         }),
                                         Reporting {
-                                            updates: Some(updates_tx.clone()),
+                                            activity: Some(activity_tx.clone()),
+                                            identified: Some(identified_tx.clone()),
                                             keeper: keeper.clone(),
                                         },
                                     ));
@@ -202,10 +208,8 @@ impl Hub {
                     // The daemon ends: the sessions' orders close, and each ends.
                     None => break,
                 },
-                Some((id, update)) = session_updates.recv() => match update {
-                    SessionUpdate::Activity(activity) => self.set_activity(id, activity),
-                    SessionUpdate::Identified(session) => self.identify(id, session),
-                },
+                Some((id, activity)) = activity_updates.recv() => self.set_activity(id, activity),
+                Some((id, session)) = identified_updates.recv() => self.identify(id, session),
                 Some(ended) = tasks.join_next_with_id() => {
                     let task = match &ended {
                         Ok((task, _)) => *task,
@@ -244,9 +248,11 @@ impl Hub {
                             Order::Detach => Command::Detach,
                             Order::Answer {
                                 request_id,
+                                digest,
                                 decision,
                             } => Command::Answer {
                                 request_id,
+                                digest,
                                 decision,
                             },
                             Order::End => {
@@ -415,11 +421,13 @@ impl Hub {
             Ask::AnswerHosted {
                 hosted,
                 request_id,
+                digest,
                 decision,
             } if self.sessions.contains_key(&hosted) => vec![Step::Tell {
                 id: hosted,
                 command: Order::Answer {
                     request_id,
+                    digest,
                     decision,
                 },
             }],

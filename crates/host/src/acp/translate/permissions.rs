@@ -69,7 +69,7 @@ impl Translator {
         if let Some(form) = self.forms.remove(request) {
             return vec![Self::form_answered(form, reply)];
         }
-        if let Some(content) = self.waiting.remove(request) {
+        if let Some(waiting) = self.waiting.remove(request) {
             return match reply {
                 wire::Reply::Success {
                     response:
@@ -78,7 +78,7 @@ impl Translator {
                             ..
                         },
                     ..
-                } => self.let_in(content, &updated_permissions),
+                } => self.let_in(&waiting, &updated_permissions),
                 // Turned down: the agent never sees it, and its turn goes on.
                 wire::Reply::Success {
                     response: wire::PermissionResult::Deny { .. },

@@ -351,7 +351,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     });
     nav.on_answer_waiting({
         let actions = actions.clone();
-        move |hosted, request_id, decision| {
+        move |hosted, request_id, digest, decision| {
             let Ok(hosted) = hosted.parse::<HostedId>() else {
                 tracing::warn!(%hosted, "an answer for an unknown hosted session");
                 return;
@@ -365,9 +365,14 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
                 tracing::warn!("an empty request id from the needs-you popover");
                 return;
             };
+            let Ok(digest) = String::from(digest).parse::<crate::ipc::ApprovalDigest>() else {
+                tracing::warn!("an invalid approval digest from the needs-you popover");
+                return;
+            };
             actions.send(Action::AnswerWaiting {
                 hosted,
                 request_id,
+                digest,
                 decision,
             });
         }

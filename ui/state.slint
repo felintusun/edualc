@@ -400,8 +400,8 @@ export global Nav {
     callback open-start;
     callback open-project-page(string);
     callback jump-to(string, string, string);
-    // Answers a waiting tool approval by hosted id, request id and decision.
-    callback answer-waiting(string, string, ApprovalDecision);
+    // Answers a waiting tool approval by hosted id, request id, attestation digest, and decision.
+    callback answer-waiting(string, string, string, ApprovalDecision);
     callback next-waiting;
     callback back;
     callback browse-new-project-parent;

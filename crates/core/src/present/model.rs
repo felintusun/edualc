@@ -524,6 +524,7 @@ pub struct WaitingItem {
     pub attached: bool,
     pub can_approve: bool,
     pub request_id: String,
+    pub digest: String,
     pub title: String,
     pub summary: String,
     pub summary_prose: bool,

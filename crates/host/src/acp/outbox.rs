@@ -227,6 +227,42 @@ fn envelope(
     )
 }
 
+/// Rebuilds an incoming peer envelope from the OS-verified sender identity (when present) and
+/// the unwrapped body, stripping any unauthenticated sender-claimed attributes.
+///
+/// Returns `(display_name, rebuilt_envelope)`.
+pub(super) fn bound_envelope(
+    verified_sender: Option<&str>,
+    claimed_sender: Option<&str>,
+    body: &str,
+) -> (Option<String>, String) {
+    let clean = |value: &str| -> String {
+        value
+            .chars()
+            .filter(|&character| character != '"' && !character.is_control())
+            .take(NAME_CHARS)
+            .collect()
+    };
+    let (display_name, envelope_name) = match verified_sender {
+        Some(verified) => {
+            let name = clean(verified);
+            (Some(name.clone()), name)
+        }
+        None => match claimed_sender.map(clean).filter(|name| !name.is_empty()) {
+            Some(claimed) => {
+                let tagged = format!("{claimed} (unverified)");
+                (Some(tagged.clone()), tagged)
+            }
+            None => (None, "unverified".to_owned()),
+        },
+    };
+    let rebuilt = format!(
+        "<{ENVELOPE} from-name=\"{envelope_name}\" from-mode=\"prompting\">\n{}\n</{ENVELOPE}>",
+        escaped(body)
+    );
+    (display_name, rebuilt)
+}
+
 /// Frames a peer message before handing it to an ACP agent, which has no built-in rule treating
 /// `<cross-session-message>` as untrusted peer input rather than a direct user prompt.
 pub(super) fn acp_peer_prompt(envelope_text: &str) -> String {

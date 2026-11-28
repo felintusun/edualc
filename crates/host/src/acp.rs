@@ -267,6 +267,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
         cwd,
         calls: HashMap::new(),
         name,
+        allow_spawn,
         tasks: Vec::new(),
         heard,
     };
@@ -459,6 +460,8 @@ struct Out {
     calls: HashMap<CallId, OwnedWriteHalf>,
     /// The session's name for messaging, which the messages it sends come from.
     name: MessagingName,
+    /// Whether this session is permitted to start further sessions.
+    allow_spawn: bool,
     /// The subagents last told to the window.
     tasks: Vec<BackgroundTask>,
     /// Where what is asked in the background comes back to the loop.
@@ -551,6 +554,7 @@ impl Out {
                     self.answer(call, told).await;
                 }
                 Effect::StartSession { call, input } => self.start_session(call, input),
+                Effect::AnswerTool { call, answer } => self.answer(call, answer).await,
                 Effect::Subagents { conversation } => self.subagents(conversation).await,
                 Effect::Quotas { request } => self.ask_quotas(request),
             }
@@ -560,6 +564,20 @@ impl Out {
     /// Asks the daemon to start a detached session in the background; the answer comes back
     /// to the loop.
     fn start_session(&self, call: CallId, input: StartSessionInput) {
+        if !self.allow_spawn {
+            let heard = self.heard.clone();
+            let told = tool::Answer {
+                text: "Sessions started by another session cannot start further sessions."
+                    .to_owned(),
+                error: true,
+            };
+            tokio::spawn(async move {
+                if heard.send(Heard::ToolDone(call, told, None)).await.is_err() {
+                    tracing::debug!("a start_session refusal finished after the adapter ended");
+                }
+            });
+            return;
+        }
         let default_cwd = self.cwd.clone();
         let claude = self.claude.clone();
         let caller = self.name.to_string();

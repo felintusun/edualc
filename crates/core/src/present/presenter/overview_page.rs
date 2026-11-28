@@ -60,6 +60,7 @@ impl<F: Frontend> Presenter<F> {
                 {
                     waiting_item.can_approve = true;
                     waiting_item.request_id = approval.request_id().to_string();
+                    waiting_item.digest = approval.digest().to_string();
                     waiting_item.title = approval.title().to_owned();
                     waiting_item.summary = approval.summary().to_owned();
                     waiting_item.summary_prose = approval.summary_prose();
