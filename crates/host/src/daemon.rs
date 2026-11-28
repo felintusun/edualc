@@ -807,7 +807,7 @@ mod tests {
             command: "ls".to_owned(),
         });
         pending.sent(&agent::Command::ControlRequest {
-            request_id: crate::ids::RequestId::from("gui_1".to_owned()),
+            request_id: crate::ids::RequestId::try_from("gui_1".to_owned()).expect("request id"),
             request: wire::ControlRequest::Interrupt,
         });
         claude_saw(
@@ -842,7 +842,7 @@ mod tests {
         );
         pending.sent(&agent::Command::ControlResponse {
             response: wire::Reply::Success {
-                request_id: crate::ids::RequestId::from("r1".to_owned()),
+                request_id: crate::ids::RequestId::try_from("r1".to_owned()).expect("request id"),
                 response: wire::PermissionResult::Deny {
                     message: String::new(),
                     interrupt: false,
@@ -1166,7 +1166,7 @@ mod tests {
         let ask = r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which colour?","header":"Pick","options":[{"label":"Red","description":""}],"multiSelect":false}]}}}"#;
         let answer = agent::Command::ControlResponse {
             response: wire::Reply::Success {
-                request_id: crate::ids::RequestId::from("r1".to_owned()),
+                request_id: crate::ids::RequestId::try_from("r1".to_owned()).expect("request id"),
                 response: wire::PermissionResult::Deny {
                     message: String::new(),
                     interrupt: false,

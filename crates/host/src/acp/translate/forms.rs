@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use crate::agent::Event;
 use crate::external::acp;
 use crate::external::wire::{self, IncomingRequest, ToolName};
-use crate::ids::{RequestId, ToolUseId};
+use crate::ids::ToolUseId;
 
 use super::{Effect, Translator};
 
@@ -85,7 +85,7 @@ impl Translator {
                 return vec![Self::form_answer(id, acp::ElicitationAnswer::Cancel)];
             }
         };
-        let request = RequestId::from(self.local_id("form"));
+        let request = self.local_request(crate::ids::RequestKind::AcpForm);
         self.forms.insert(request.clone(), Form { id, questions });
         vec![Effect::ToWindow(Event::ControlRequest {
             request_id: request,

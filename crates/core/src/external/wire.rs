@@ -2315,7 +2315,7 @@ mod tests {
                 "uuid": prompt.to_string(),
             })
         );
-        let id = RequestId::from("gui_1".to_owned());
+        let id = RequestId::try_from("gui_1".to_owned()).expect("request id");
         let asked = |request: ControlRequest| {
             encoded(&Input::ControlRequest {
                 request_id: id.clone(),
@@ -2408,7 +2408,7 @@ mod tests {
 
     #[test]
     fn every_line_the_window_writes_reads_back() {
-        let id = || RequestId::from("gui_7".to_owned());
+        let id = || RequestId::try_from("gui_7".to_owned()).expect("request id");
         let asked = |request| Input::ControlRequest {
             request_id: id(),
             request,

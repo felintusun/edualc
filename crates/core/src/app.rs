@@ -2691,7 +2691,7 @@ mod tests {
             driven.take(Event::Agent {
                 generation,
                 output: Output::Event(agent::Event::PermissionAsked {
-                    request_id: RequestId::from(request.to_owned()),
+                    request_id: RequestId::try_from(request.to_owned()).expect("request id"),
                     tool_use_id: ToolUseId::from(format!("call-{request}")),
                     call: AcpCall {
                         title: "wc -l notes.txt".to_owned(),
@@ -2732,17 +2732,19 @@ mod tests {
             other => panic!("a choice, not {other:?}"),
         };
         assert_eq!(
-            chosen(&answer(Action::Allow(RequestId::from("p1".to_owned())))),
+            chosen(&answer(Action::Allow(
+                RequestId::try_from("p1".to_owned()).expect("request id")
+            ))),
             "once"
         );
         assert_eq!(
-            chosen(&answer(Action::AllowAlways(RequestId::from(
-                "p2".to_owned()
-            )))),
+            chosen(&answer(Action::AllowAlways(
+                RequestId::try_from("p2".to_owned()).expect("request id")
+            ))),
             "always"
         );
         let denied = answer(Action::Deny {
-            request: RequestId::from("p3".to_owned()),
+            request: RequestId::try_from("p3".to_owned()).expect("request id"),
             feedback: String::new(),
         });
         assert_eq!(chosen(&denied), "reject");
@@ -2859,7 +2861,7 @@ mod tests {
             ),
         });
         driven.take(Event::Action(Action::Deny {
-            request: RequestId::from("m1".to_owned()),
+            request: RequestId::try_from("m1".to_owned()).expect("request id"),
             feedback: String::new(),
         }));
         let answered: String = driven
@@ -2903,7 +2905,7 @@ mod tests {
                 )),
             });
             driven.take(Event::Action(Action::Deny {
-                request: RequestId::from("r".to_owned()),
+                request: RequestId::try_from("r".to_owned()).expect("request id"),
                 feedback: feedback.to_owned(),
             }));
             let sent: String = driven
@@ -4241,7 +4243,7 @@ mod tests {
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
         test.app.location = Location::Session(proj);
         test.app.asks.push_back(Ask {
-            request: RequestId::from("req-1".to_owned()),
+            request: RequestId::try_from("req-1".to_owned()).expect("request id"),
             tool_use: None,
             kind: AskKind::Tool {
                 tool: wire::ToolName::from("Bash"),
@@ -4570,7 +4572,7 @@ mod tests {
         let own_id = SessionId::new_random();
         let other_id = SessionId::new_random();
         let other_hosted = ipc::HostedId::default().next();
-        let req_id = RequestId::from("req-other".to_owned());
+        let req_id = RequestId::try_from("req-other".to_owned()).expect("request id");
 
         let mut test = TestApp::start(Some(PathBuf::from("/tmp/proj-own")), Settings::default());
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
@@ -4608,28 +4610,31 @@ mod tests {
                 state: ipc::HostedState::Waiting {
                     question: "cargo test".to_owned(),
                     since: web_time::SystemTime::UNIX_EPOCH,
-                    approval: Some(ipc::PendingApproval {
-                        request_id: req_id.clone(),
-                        title: "Allow opencode to run this command?".to_owned(),
-                        summary: "cargo test".to_owned(),
-                        summary_prose: false,
-                        detail: String::new(),
-                        diff: Vec::new(),
-                        choices: vec![
-                            ipc::ApprovalChoice {
-                                decision: ipc::ApprovalDecision::AllowOnce,
-                                label: "Allow once".to_owned(),
-                            },
-                            ipc::ApprovalChoice {
-                                decision: ipc::ApprovalDecision::AllowAlways,
-                                label: "Always allow".to_owned(),
-                            },
-                            ipc::ApprovalChoice {
-                                decision: ipc::ApprovalDecision::Reject,
-                                label: "Reject".to_owned(),
-                            },
-                        ],
-                    }),
+                    approval: Some(
+                        ipc::PendingApproval::new(ipc::PendingApprovalDraft {
+                            request_id: req_id.clone(),
+                            title: "Allow opencode to run this command?".to_owned(),
+                            summary: "cargo test".to_owned(),
+                            summary_prose: false,
+                            detail: String::new(),
+                            diff: Vec::new(),
+                            choices: vec![
+                                ipc::ApprovalChoice {
+                                    decision: ipc::ApprovalDecision::AllowOnce,
+                                    label: "Allow once".to_owned(),
+                                },
+                                ipc::ApprovalChoice {
+                                    decision: ipc::ApprovalDecision::AllowAlways,
+                                    label: "Always allow".to_owned(),
+                                },
+                                ipc::ApprovalChoice {
+                                    decision: ipc::ApprovalDecision::Reject,
+                                    label: "Reject".to_owned(),
+                                },
+                            ],
+                        })
+                        .expect("valid approval"),
+                    ),
                 },
             },
         ]));
@@ -4664,7 +4669,7 @@ mod tests {
     fn request_resolved_elsewhere_dismisses_prompt_and_updates_tool_state() {
         let mut test = TestApp::start(Some(PathBuf::from("/tmp/proj")), Settings::default());
         let generation = test.app.generation;
-        let req_id = RequestId::from("req-1".to_owned());
+        let req_id = RequestId::try_from("req-1".to_owned()).expect("request id");
         let tool_id = crate::ids::ToolUseId::from("tu-1".to_owned());
 
         let message: wire::ApiMessage = serde_json::from_value(serde_json::json!({

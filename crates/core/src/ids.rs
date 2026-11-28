@@ -69,6 +69,8 @@ impl SessionId {
     Default,
     PartialEq,
     Eq,
+    PartialOrd,
+    Ord,
     Hash,
     Deserialize,
     Serialize,
@@ -79,24 +81,82 @@ impl SessionId {
 pub struct ToolUseId(String);
 
 /// An API message, whose stream events and complete copy arrive separately.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Deserialize, Serialize, derive_more::From)]
-#[serde(transparent)]
-pub struct MessageId(String);
-
-/// A control request, either way: its answer names it.
 #[derive(
     Debug,
     Clone,
+    Default,
     PartialEq,
     Eq,
+    PartialOrd,
+    Ord,
     Hash,
     Deserialize,
     Serialize,
     derive_more::From,
-    derive_more::Display,
 )]
 #[serde(transparent)]
+pub struct MessageId(String);
+
+/// A control request, either way: its answer names it. Always non-empty.
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, derive_more::Display,
+)]
+#[serde(try_from = "String")]
 pub struct RequestId(String);
+
+#[derive(Debug, thiserror::Error)]
+#[error("a request id cannot be empty")]
+pub struct NotARequestId;
+
+impl TryFrom<String> for RequestId {
+    type Error = NotARequestId;
+
+    fn try_from(id: String) -> Result<Self, Self::Error> {
+        if id.trim().is_empty() {
+            Err(NotARequestId)
+        } else {
+            Ok(Self(id))
+        }
+    }
+}
+
+/// Which internal caller minted a local [`RequestId`], ensuring non-empty ids without
+/// formatting raw strings at call sites.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestKind {
+    Gui,
+    UsageInit,
+    UsageQuery,
+    DefaultsInit,
+    AcpMessage(crate::provider::Backend),
+    AcpForm(crate::provider::Backend),
+    AcpPermission(crate::provider::Backend),
+}
+
+impl RequestId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Mints a guaranteed non-empty [`RequestId`] for an internal request.
+    pub fn local(kind: RequestKind, seq: u64) -> Self {
+        let text = match kind {
+            RequestKind::Gui => format!("gui_{seq}"),
+            RequestKind::UsageInit => "u_init".to_owned(),
+            RequestKind::UsageQuery => "u_usage".to_owned(),
+            RequestKind::DefaultsInit => "d_init".to_owned(),
+            RequestKind::AcpMessage(backend) => format!("{}-message-{seq}", backend.agent()),
+            RequestKind::AcpForm(backend) => format!("{}-form-{seq}", backend.agent()),
+            RequestKind::AcpPermission(backend) => format!("{}-permission-{seq}", backend.agent()),
+        };
+        Self(text)
+    }
+
+    /// Mints a permission [`RequestId`] tied to `tool` (used by the scripted demo).
+    pub fn for_tool_use(tool: &ToolUseId) -> Self {
+        Self(format!("perm_{tool}"))
+    }
+}
 
 /// A prompt the window sent; Claude Code names it in the `command_lifecycle` lines that tell
 /// how far it got.
@@ -108,5 +168,25 @@ impl PromptId {
     /// Makes an id no other prompt has.
     pub fn new_random() -> Self {
         Self(uuid::Uuid::new_v4())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_id_rejects_empty_and_blank_strings() {
+        assert!(RequestId::try_from(String::new()).is_err());
+        assert!(RequestId::try_from("   \t\n".to_owned()).is_err());
+        let valid = RequestId::try_from("req-1".to_owned()).expect("non-empty id");
+        assert_eq!(valid.as_str(), "req-1");
+
+        let from_empty_json: Result<RequestId, _> = serde_json::from_str("\"\"");
+        assert!(from_empty_json.is_err());
+        let from_blank_json: Result<RequestId, _> = serde_json::from_str("\"   \"");
+        assert!(from_blank_json.is_err());
+        let from_valid_json: RequestId = serde_json::from_str("\"gui_4\"").expect("valid id");
+        assert_eq!(from_valid_json, RequestId::local(RequestKind::Gui, 4));
     }
 }

@@ -485,7 +485,7 @@ impl Turn {
         suggestions: &[Suggestion],
     ) -> Result<PermissionResult, Interrupted> {
         self.out.event(&agent::Event::ControlRequest {
-            request_id: RequestId::from(format!("perm_{id}")),
+            request_id: RequestId::for_tool_use(id),
             request: IncomingRequest::CanUseTool {
                 tool_name: name,
                 input,

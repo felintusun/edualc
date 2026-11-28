@@ -1075,7 +1075,7 @@ mod tests {
         });
         let mut asks = VecDeque::new();
         asks.push_back(Ask {
-            request: crate::ids::RequestId::from("r1".to_owned()),
+            request: crate::ids::RequestId::try_from("r1".to_owned()).expect("request id"),
             tool_use: None,
             kind: AskKind::Tool {
                 tool: ToolName::Bash,
@@ -1138,7 +1138,7 @@ mod tests {
         };
         let mut asks = VecDeque::new();
         asks.push_back(Ask {
-            request: crate::ids::RequestId::from("p1".to_owned()),
+            request: crate::ids::RequestId::try_from("p1".to_owned()).expect("request id"),
             tool_use: None,
             kind: AskKind::Acp {
                 call: call("wc -l notes.txt", crate::call::AcpKind::Execute, "/work"),
@@ -1386,7 +1386,7 @@ mod tests {
 
         let mut asks = VecDeque::new();
         asks.push_back(Ask {
-            request: crate::ids::RequestId::from("p1".to_owned()),
+            request: crate::ids::RequestId::try_from("p1".to_owned()).expect("request id"),
             tool_use: None,
             kind: AskKind::Plan {
                 input: wire::PlanInput {

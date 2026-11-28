@@ -1,0 +1,28 @@
+id: id-wants-newtype
+language: Rust
+severity: error
+message: "An identifier field or parameter must use its newtype (RequestId, SessionId, ToolUseId, HostedId, MessageId, PromptId, TaskId) rather than a raw String or &str"
+note: "Newtypes prevent passing an arbitrary string or mixing up identifiers across crate boundaries. Third-party wire formats in `external/` and the generated Slint bridge in `present/model.rs` are excluded."
+files:
+  - "**/src/**"
+ignores:
+  - "**/src/external/**"
+  - "**/src/present/model.rs"
+rule:
+  any:
+    - all:
+        - kind: field_declaration
+        - has:
+            field: name
+            regex: "^(request_id|session_id|tool_use_id|hosted_id|message_id|prompt_id|task_id)$"
+        - has:
+            field: type
+            regex: "^(String|&str|Option<String>|Option<&str>)$"
+    - all:
+        - kind: parameter
+        - has:
+            field: pattern
+            regex: "^(mut )?(request_id|session_id|tool_use_id|hosted_id|message_id|prompt_id|task_id)$"
+        - has:
+            field: type
+            regex: "^(String|&str|Option<String>|Option<&str>)$"

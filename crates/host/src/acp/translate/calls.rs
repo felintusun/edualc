@@ -216,7 +216,7 @@ impl Translator {
         };
         if let Some((text, is_error)) = result {
             effects.extend(tool_result_effects(
-                call.tool_call_id.clone(),
+                ToolUseId::from(call.tool_call_id.clone()),
                 text,
                 is_error,
             ));
@@ -231,12 +231,12 @@ impl Translator {
 }
 
 pub(super) fn tool_result_effects(
-    tool_use_id: String,
+    tool_use_id: ToolUseId,
     text: String,
     is_error: bool,
 ) -> Vec<Effect> {
     let content = UserContent::Blocks(vec![ContentBlock::ToolResult {
-        tool_use_id: ToolUseId::from(tool_use_id),
+        tool_use_id,
         content: Some(UserContent::Text(text)),
         is_error,
     }]);

@@ -64,7 +64,7 @@ pub(super) struct Pending {
     pub(super) open_tasks: BTreeMap<TaskId, Vec<String>>,
     /// How far each running task got, as last said; a background one runs on after its turn.
     pub(super) progress: BTreeMap<TaskId, String>,
-    pub(super) asked: BTreeMap<String, Asked>,
+    pub(super) asked: BTreeMap<RequestId, Asked>,
     /// Turns under way, counted as the window counts them, for one that attaches meanwhile.
     pub(super) turns: crate::turns::Turns,
     /// A turn the session started itself, as for another session's message: no prompt was
@@ -151,7 +151,7 @@ impl Pending {
                     approval,
                     answer,
                 };
-                self.asked.insert(request_id.to_string(), asked);
+                self.asked.insert(request_id.clone(), asked);
             }
             agent::Event::PermissionAsked {
                 request_id,
@@ -159,9 +159,7 @@ impl Pending {
                 options,
                 ..
             } if self.asked.len() < MAX_PENDING => {
-                let approval = Some(pending_approval_for_acp(
-                    request_id, call, options, cwd, backend,
-                ));
+                let approval = pending_approval_for_acp(request_id, call, options, cwd, backend);
                 let asked = Asked {
                     summary: acp_request_summary(call, cwd),
                     since: SystemTime::now(),
@@ -172,11 +170,11 @@ impl Pending {
                         options: options.clone(),
                     }),
                 };
-                self.asked.insert(request_id.to_string(), asked);
+                self.asked.insert(request_id.clone(), asked);
             }
             agent::Event::RequestCancelled { request_id }
             | agent::Event::RequestResolved { request_id, .. } => {
-                self.asked.remove(&request_id.to_string());
+                self.asked.remove(request_id);
             }
             agent::Event::Result(_) => {
                 self.turns.result();
@@ -329,7 +327,7 @@ impl Pending {
         match command {
             agent::Command::ControlResponse { .. } | agent::Command::Choose { .. } => {
                 if let Some(id) = command.answered_request_id() {
-                    self.asked.remove(&id.to_string());
+                    self.asked.remove(id);
                 }
             }
             agent::Command::Prompt { id, text, .. } => {
@@ -358,7 +356,7 @@ impl Pending {
         request_id: &RequestId,
         decision: ApprovalDecision,
     ) -> Option<(agent::Command, bool)> {
-        let asked = self.asked.get(&request_id.to_string())?;
+        let asked = self.asked.get(request_id)?;
         let answer = asked.answer.as_ref()?;
         match answer {
             PendingAnswer::Control {
@@ -623,7 +621,7 @@ mod tests {
     #[test]
     fn edit_permission_builds_diff_approval_and_deduplicates_answers() {
         let mut pending = Pending::default();
-        let request_id = RequestId::from("req-edit".to_owned());
+        let request_id = RequestId::try_from("req-edit".to_owned()).expect("request id");
         let event = agent::Event::ControlRequest {
             request_id: request_id.clone(),
             request: IncomingRequest::CanUseTool {
@@ -648,10 +646,10 @@ mod tests {
         else {
             panic!("expected waiting state with approval");
         };
-        assert_eq!(approval.request_id, request_id);
+        assert_eq!(approval.request_id(), &request_id);
         assert_eq!(
             approval
-                .choices
+                .choices()
                 .iter()
                 .map(|c| (c.decision, c.label.as_str()))
                 .collect::<Vec<_>>(),
@@ -660,7 +658,7 @@ mod tests {
                 (ApprovalDecision::Reject, "No"),
             ]
         );
-        assert!(!approval.diff.is_empty());
+        assert!(!approval.diff().is_empty());
 
         let (command, allowed) = pending
             .build_answer(&request_id, ApprovalDecision::AllowOnce)
@@ -680,7 +678,7 @@ mod tests {
     #[test]
     fn plan_and_question_requests_leave_inline_approval_empty() {
         let mut pending = Pending::default();
-        let request_id = RequestId::from("req-plan".to_owned());
+        let request_id = RequestId::try_from("req-plan".to_owned()).expect("request id");
         let event = agent::Event::ControlRequest {
             request_id: request_id.clone(),
             request: IncomingRequest::CanUseTool {
@@ -708,7 +706,7 @@ mod tests {
     #[test]
     fn acp_permission_maps_decision_to_choose_option() {
         let mut pending = Pending::default();
-        let request_id = RequestId::from("req-acp".to_owned());
+        let request_id = RequestId::try_from("req-acp".to_owned()).expect("request id");
         let event = agent::Event::PermissionAsked {
             request_id: request_id.clone(),
             tool_use_id: ToolUseId::from("acp-1".to_owned()),
@@ -750,7 +748,7 @@ mod tests {
         };
         assert_eq!(
             approval
-                .choices
+                .choices()
                 .iter()
                 .map(|c| (c.decision, c.label.as_str()))
                 .collect::<Vec<_>>(),

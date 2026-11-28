@@ -516,7 +516,7 @@ pub fn pending_approval_for_control(
         decision: crate::ipc::ApprovalDecision::Reject,
         label: "No".to_owned(),
     });
-    Some(crate::ipc::PendingApproval {
+    crate::ipc::PendingApproval::new(crate::ipc::PendingApprovalDraft {
         request_id: request_id.clone(),
         title,
         summary,
@@ -525,6 +525,7 @@ pub fn pending_approval_for_control(
         diff: view.diff,
         choices,
     })
+    .ok()
 }
 
 /// Builds inline approval details for an ACP agent's `PermissionAsked` request.
@@ -534,7 +535,7 @@ pub fn pending_approval_for_acp(
     options: &[crate::call::AcpOption],
     cwd: &Path,
     backend: crate::provider::Backend,
-) -> crate::ipc::PendingApproval {
+) -> Option<crate::ipc::PendingApproval> {
     let ToolPrompt {
         title,
         summary,
@@ -563,7 +564,7 @@ pub fn pending_approval_for_acp(
             "Deny",
         ),
     });
-    crate::ipc::PendingApproval {
+    crate::ipc::PendingApproval::new(crate::ipc::PendingApprovalDraft {
         request_id: request_id.clone(),
         title,
         summary,
@@ -571,7 +572,8 @@ pub fn pending_approval_for_acp(
         detail: String::new(),
         diff: view.diff,
         choices,
-    }
+    })
+    .ok()
 }
 
 impl<F: Frontend> Presenter<F> {

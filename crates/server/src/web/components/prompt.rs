@@ -47,7 +47,9 @@ impl Grab {
 /// waiting, so that an answer meant for a request that went away isn't given to the next.
 fn request(view: View, serial: i32) -> Option<RequestId> {
     let prompt = view.prompt.peek();
-    (prompt.serial == serial).then(|| RequestId::from(prompt.request.clone()))
+    (prompt.serial == serial)
+        .then(|| RequestId::try_from(prompt.request.clone()).ok())
+        .flatten()
 }
 
 /// Hands the app the answer `made` makes of the request shown as `serial`, if it still waits.

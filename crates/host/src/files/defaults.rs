@@ -456,7 +456,7 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, String> {
         .stdout
         .take()
         .ok_or_else(|| "Claude Code's output wasn't piped.".to_owned())?;
-    let init_id = RequestId::from("d_init".to_owned());
+    let init_id = RequestId::local(crate::ids::RequestKind::DefaultsInit, 0);
     let init = Input::ControlRequest {
         request_id: init_id.clone(),
         request: ControlRequest::Initialize {

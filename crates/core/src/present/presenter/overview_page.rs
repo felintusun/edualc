@@ -59,20 +59,20 @@ impl<F: Frontend> Presenter<F> {
                     && let Some(approval) = &item.approval
                 {
                     waiting_item.can_approve = true;
-                    waiting_item.request_id = approval.request_id.to_string();
-                    waiting_item.title = approval.title.clone();
-                    waiting_item.summary = approval.summary.clone();
-                    waiting_item.summary_prose = approval.summary_prose;
-                    waiting_item.detail = approval.detail.clone();
+                    waiting_item.request_id = approval.request_id().to_string();
+                    waiting_item.title = approval.title().to_owned();
+                    waiting_item.summary = approval.summary().to_owned();
+                    waiting_item.summary_prose = approval.summary_prose();
+                    waiting_item.detail = approval.detail().to_owned();
                     waiting_item.diff = approval
-                        .diff
+                        .diff()
                         .iter()
                         .map(|(kind, text)| DiffLine {
                             kind: diff_kind(*kind),
                             text: text.clone(),
                         })
                         .collect();
-                    for choice in &approval.choices {
+                    for choice in approval.choices() {
                         match choice.decision {
                             crate::ipc::ApprovalDecision::AllowOnce => {
                                 waiting_item.allow_label = choice.label.clone();

@@ -286,7 +286,7 @@ impl Agent {
 
     pub fn request(&mut self, request: ControlRequest) -> Result<RequestId, Error> {
         self.next_request += 1;
-        let id = RequestId::from(format!("gui_{}", self.next_request));
+        let id = RequestId::local(crate::ids::RequestKind::Gui, self.next_request);
         self.send(&Command::ControlRequest {
             request_id: id.clone(),
             request,

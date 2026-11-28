@@ -117,12 +117,12 @@ async fn query_claude(cwd: PathBuf) -> ProviderUsage {
     };
 
     let init = Input::ControlRequest {
-        request_id: RequestId::from("u_init".to_owned()),
+        request_id: RequestId::local(crate::ids::RequestKind::UsageInit, 0),
         request: ControlRequest::Initialize {
             per_task_stop_affordance: false,
         },
     };
-    let usage_id = RequestId::from("u_usage".to_owned());
+    let usage_id = RequestId::local(crate::ids::RequestKind::UsageQuery, 0);
     let usage_req = Input::ControlRequest {
         request_id: usage_id.clone(),
         request: ControlRequest::GetUsage,

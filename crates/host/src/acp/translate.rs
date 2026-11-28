@@ -322,6 +322,14 @@ impl Translator {
         format!("{}-{kind}-{}", self.agent, self.next_local)
     }
 
+    pub(super) fn local_request(
+        &mut self,
+        kind: fn(crate::provider::Backend) -> crate::ids::RequestKind,
+    ) -> RequestId {
+        self.next_local += 1;
+        RequestId::local(kind(self.agent.backend()), self.next_local)
+    }
+
     fn acp_session(&self) -> Option<&str> {
         match &self.phase {
             Phase::Ready(session) => Some(session),
@@ -815,7 +823,7 @@ impl Translator {
                 return Vec::new();
             }
         };
-        let request_id = RequestId::from(self.local_id("message"));
+        let request_id = self.local_request(crate::ids::RequestKind::AcpMessage);
         self.waiting.insert(request_id.clone(), content);
         vec![Effect::ToWindow(Event::ControlRequest {
             request_id,
@@ -1106,9 +1114,9 @@ impl Translator {
                 return Vec::new();
             }
         };
-        let id = self.local_id("plan");
+        let id = ToolUseId::from(self.local_id("plan"));
         let tool_use = ContentBlock::ToolUse {
-            id: ToolUseId::from(id.clone()),
+            id: id.clone(),
             name: ToolName::TodoWrite,
             input,
         };
@@ -1374,9 +1382,13 @@ mod tests {
         })
     }
 
-    fn asks(request_id: &str, request: ControlRequest) -> String {
+    fn req(id: &str) -> RequestId {
+        RequestId::try_from(id.to_owned()).expect("test request id")
+    }
+
+    fn asks(id: &str, request: ControlRequest) -> String {
         said(&Command::ControlRequest {
-            request_id: RequestId::from(request_id.to_owned()),
+            request_id: req(id),
             request,
         })
     }
@@ -1793,7 +1805,7 @@ mod tests {
         let request = asked
             .get("request_id")
             .and_then(Value::as_str)
-            .map(|id| RequestId::from(id.to_owned()))
+            .and_then(|id| RequestId::try_from(id.to_owned()).ok())
             .expect("an id");
         let options = asked.get("options").cloned().expect("choices");
         (
@@ -2706,9 +2718,7 @@ mod tests {
             Some(&json!(0.25))
         );
 
-        let report = window_lines(
-            &translator.quotas_told(Some(RequestId::from("u1".to_owned())), Ok(quotas())),
-        );
+        let report = window_lines(&translator.quotas_told(Some(req("u1")), Ok(quotas())));
         let limits = report
             .first()
             .and_then(|line| line.pointer("/response/response/rate_limits/limits"))
@@ -2745,10 +2755,9 @@ mod tests {
                 .quotas_told(None, Err(super::super::QuotaError::TimedOut))
                 .is_empty()
         );
-        let failed = window_lines(&translator.quotas_told(
-            Some(RequestId::from("u1".to_owned())),
-            Err(super::super::QuotaError::TimedOut),
-        ));
+        let failed = window_lines(
+            &translator.quotas_told(Some(req("u1")), Err(super::super::QuotaError::TimedOut)),
+        );
         assert_eq!(
             failed
                 .first()

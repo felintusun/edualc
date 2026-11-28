@@ -95,7 +95,7 @@ pub fn output_of_line(line: String) -> agent::Output {
         .and_then(|peek| match (peek.kind, peek.request_id) {
             (PeekedKind::Result, _) => Some(agent::Lost::Result),
             (PeekedKind::ControlRequest, Some(request)) => {
-                Some(agent::Lost::Request(RequestId::from(request)))
+                RequestId::try_from(request).ok().map(agent::Lost::Request)
             }
             (PeekedKind::ControlRequest, None)
             | (
@@ -147,7 +147,9 @@ mod tests {
             lost(
                 r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":7}}"#
             ),
-            Some(agent::Lost::Request(RequestId::from("r1".to_owned())))
+            Some(agent::Lost::Request(
+                RequestId::try_from("r1".to_owned()).expect("request id")
+            ))
         );
         assert_eq!(lost(r#"{"type":"assistant","message":5}"#), None);
         assert_eq!(lost("not JSON at all"), None);

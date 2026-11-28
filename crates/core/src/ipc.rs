@@ -694,11 +694,19 @@ pub struct ApprovalChoice {
     pub label: String,
 }
 
-/// Full details of a pending tool approval carried in [`HostedState::Waiting`] so any window
-/// can review and answer it without switching away from its current session.
+/// Why a [`PendingApproval`] could not be constructed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum InvalidApproval {
+    #[error("a pending approval must offer at least one choice")]
+    NoChoices,
+    #[error("an approval choice label cannot be empty")]
+    EmptyChoiceLabel,
+}
+
+/// Inputs for constructing a validated [`PendingApproval`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PendingApproval {
+pub struct PendingApprovalDraft {
     pub request_id: crate::ids::RequestId,
     pub title: String,
     /// Full command, path, URL, or message (with hidden Unicode revealed).
@@ -709,6 +717,69 @@ pub struct PendingApproval {
     pub diff: Vec<(crate::tools::DiffKind, String)>,
     /// The choices offered by the session's program (Allow, optional Always allow, Reject).
     pub choices: Vec<ApprovalChoice>,
+}
+
+/// Full details of a pending tool approval carried in [`HostedState::Waiting`] so any window
+/// can review and answer it without switching away from its current session. Guaranteed to
+/// carry at least one choice with a non-empty label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "PendingApprovalDraft")]
+pub struct PendingApproval(PendingApprovalDraft);
+
+impl TryFrom<PendingApprovalDraft> for PendingApproval {
+    type Error = InvalidApproval;
+
+    fn try_from(draft: PendingApprovalDraft) -> Result<Self, Self::Error> {
+        if draft.choices.is_empty() {
+            return Err(InvalidApproval::NoChoices);
+        }
+        if draft
+            .choices
+            .iter()
+            .any(|choice| choice.label.trim().is_empty())
+        {
+            return Err(InvalidApproval::EmptyChoiceLabel);
+        }
+        Ok(Self(draft))
+    }
+}
+
+impl PendingApproval {
+    /// Builds a validated [`PendingApproval`], refusing empty choice lists or blank labels.
+    ///
+    /// # Errors
+    /// Returns [`InvalidApproval`] if `choices` is empty or any choice label is blank.
+    pub fn new(draft: PendingApprovalDraft) -> Result<Self, InvalidApproval> {
+        Self::try_from(draft)
+    }
+
+    pub fn request_id(&self) -> &crate::ids::RequestId {
+        &self.0.request_id
+    }
+
+    pub fn title(&self) -> &str {
+        &self.0.title
+    }
+
+    pub fn summary(&self) -> &str {
+        &self.0.summary
+    }
+
+    pub fn summary_prose(&self) -> bool {
+        self.0.summary_prose
+    }
+
+    pub fn detail(&self) -> &str {
+        &self.0.detail
+    }
+
+    pub fn diff(&self) -> &[(crate::tools::DiffKind, String)] {
+        &self.0.diff
+    }
+
+    pub fn choices(&self) -> &[ApprovalChoice] {
+        &self.0.choices
+    }
 }
 
 /// What a session the daemon runs is doing now.
@@ -1016,5 +1087,74 @@ mod tests {
         };
         let received: FromDaemon = deframe(&frame(&sent).expect("framed")).expect("deframed");
         assert_eq!(received, sent);
+    }
+
+    #[test]
+    fn pending_approval_rejects_empty_choices_or_blank_labels_and_round_trips() {
+        let req = crate::ids::RequestId::local(crate::ids::RequestKind::Gui, 1);
+        let empty = PendingApprovalDraft {
+            request_id: req,
+            title: "Allow Bash?".to_owned(),
+            summary: "cargo test".to_owned(),
+            summary_prose: false,
+            detail: String::new(),
+            diff: Vec::new(),
+            choices: Vec::new(),
+        };
+        assert_eq!(
+            PendingApproval::new(empty.clone()),
+            Err(InvalidApproval::NoChoices)
+        );
+        let from_empty_wire: Result<PendingApproval, _> =
+            serde_json::from_value(serde_json::to_value(&empty).expect("draft json"));
+        assert!(from_empty_wire.is_err());
+
+        let blank_label = PendingApprovalDraft {
+            choices: vec![ApprovalChoice {
+                decision: ApprovalDecision::AllowOnce,
+                label: "   ".to_owned(),
+            }],
+            ..empty.clone()
+        };
+        assert_eq!(
+            PendingApproval::new(blank_label.clone()),
+            Err(InvalidApproval::EmptyChoiceLabel)
+        );
+        let from_blank_wire: Result<PendingApproval, _> =
+            serde_json::from_value(serde_json::to_value(&blank_label).expect("draft json"));
+        assert!(from_blank_wire.is_err());
+
+        let valid = PendingApproval::new(PendingApprovalDraft {
+            choices: vec![
+                ApprovalChoice {
+                    decision: ApprovalDecision::AllowOnce,
+                    label: "Allow once".to_owned(),
+                },
+                ApprovalChoice {
+                    decision: ApprovalDecision::Reject,
+                    label: "Reject".to_owned(),
+                },
+            ],
+            ..empty
+        })
+        .expect("valid approval");
+        let msg = FromDaemon::Hosted(vec![Hosted {
+            id: HostedId::default(),
+            session: SessionId::new_random(),
+            cwd: PathBuf::from("/tmp/proj"),
+            backend: crate::provider::Backend::Claude,
+            sign_in: crate::provider::SignInWith::Account,
+            attached: false,
+            parent: None,
+            doing: String::new(),
+            steps: 0,
+            state: HostedState::Waiting {
+                question: "cargo test".to_owned(),
+                since: SystemTime::UNIX_EPOCH,
+                approval: Some(valid),
+            },
+        }]);
+        let received: FromDaemon = deframe(&frame(&msg).expect("framed")).expect("deframed");
+        assert_eq!(received, msg);
     }
 }

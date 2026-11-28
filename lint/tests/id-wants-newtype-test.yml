@@ -1,0 +1,23 @@
+id: id-wants-newtype
+valid:
+  - |
+    struct Answer { request_id: RequestId }
+  - |
+    enum Msg { AnswerHosted { request_id: RequestId, session_id: SessionId } }
+  - |
+    fn resolve(request_id: &RequestId, tool_use_id: Option<&ToolUseId>) {}
+  - |
+    struct Title { name: String, summary: String }
+invalid:
+  - |
+    struct Answer { request_id: String }
+  - |
+    enum Msg { AnswerHosted { request_id: String } }
+  - |
+    struct Record { session_id: Option<String> }
+  - |
+    fn resolve(request_id: &str) {}
+  - |
+    fn tool_result(tool_use_id: String, text: String) {}
+  - |
+    fn follow(task_id: Option<&str>) {}

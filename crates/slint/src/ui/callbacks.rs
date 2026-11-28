@@ -78,7 +78,10 @@ impl Actions {
         action: fn(RequestId) -> Action,
     ) -> impl Fn(slint::SharedString) + 'static {
         let actions = self.clone();
-        move |request| actions.send(action(RequestId::from(String::from(request))))
+        move |request| match RequestId::try_from(String::from(request)) {
+            Ok(request) => actions.send(action(request)),
+            Err(error) => tracing::warn!(%error, "an empty request id from the window"),
+        }
     }
 
     /// Makes a callback taking a session's id, as the lists hold it.
@@ -358,9 +361,13 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
                 ApprovalDecision::AllowAlways => crate::ipc::ApprovalDecision::AllowAlways,
                 ApprovalDecision::Reject => crate::ipc::ApprovalDecision::Reject,
             };
+            let Ok(request_id) = RequestId::try_from(String::from(request_id)) else {
+                tracing::warn!("an empty request id from the needs-you popover");
+                return;
+            };
             actions.send(Action::AnswerWaiting {
                 hosted,
-                request_id: RequestId::from(String::from(request_id)),
+                request_id,
                 decision,
             });
         }
@@ -445,11 +452,12 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     prompt.on_allow_always(actions.on_request(Action::AllowAlways));
     prompt.on_deny({
         let actions = actions.clone();
-        move |request, feedback| {
-            actions.send(Action::Deny {
-                request: RequestId::from(String::from(request)),
+        move |request, feedback| match RequestId::try_from(String::from(request)) {
+            Ok(request) => actions.send(Action::Deny {
+                request,
                 feedback: feedback.into(),
-            });
+            }),
+            Err(error) => tracing::warn!(%error, "an empty request id from prompt deny"),
         }
     });
     prompt.on_answer(actions.on_request(Action::AnswerQuestions));
@@ -468,13 +476,17 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     prompt.on_approve_plan({
         let actions = actions.clone();
         move |request, accept_edits, overall| {
+            let Ok(request) = RequestId::try_from(String::from(request)) else {
+                tracing::warn!("an empty request id from plan approval");
+                return;
+            };
             let mode = if accept_edits {
                 PermissionMode::AcceptEdits
             } else {
                 PermissionMode::Default
             };
             actions.send(Action::ApprovePlan {
-                request: RequestId::from(String::from(request)),
+                request,
                 mode,
                 overall: overall.into(),
             });

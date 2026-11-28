@@ -164,7 +164,7 @@ impl Translator {
             Call::Named { name, input } => (name, input),
             // Asked about as the agent asks: the call, and the agent's choices.
             Call::Acp(call) => {
-                let request = RequestId::from(self.local_id("permission"));
+                let request = self.local_request(crate::ids::RequestKind::AcpPermission);
                 let options = asked.options.iter().cloned().map(AcpOption::from).collect();
                 self.permissions.insert(
                     request.clone(),
@@ -216,7 +216,7 @@ impl Translator {
         .flatten()
         .into_iter()
         .collect();
-        let request = RequestId::from(self.local_id("permission"));
+        let request = self.local_request(crate::ids::RequestKind::AcpPermission);
         self.permissions.insert(
             request.clone(),
             Permission {

@@ -1,0 +1,86 @@
+id: id-wants-newtype
+snapshots:
+  "enum Msg { AnswerHosted { request_id: String } }\n":
+    labels:
+    - source: "request_id: String"
+      style: primary
+      start: 26
+      end: 44
+    - source: request_id
+      style: secondary
+      start: 26
+      end: 36
+    - source: String
+      style: secondary
+      start: 38
+      end: 44
+  "fn follow(task_id: Option<&str>) {}\n":
+    labels:
+    - source: "task_id: Option<&str>"
+      style: primary
+      start: 10
+      end: 31
+    - source: task_id
+      style: secondary
+      start: 10
+      end: 17
+    - source: Option<&str>
+      style: secondary
+      start: 19
+      end: 31
+  "fn resolve(request_id: &str) {}\n":
+    labels:
+    - source: "request_id: &str"
+      style: primary
+      start: 11
+      end: 27
+    - source: request_id
+      style: secondary
+      start: 11
+      end: 21
+    - source: "&str"
+      style: secondary
+      start: 23
+      end: 27
+  "fn tool_result(tool_use_id: String, text: String) {}\n":
+    labels:
+    - source: "tool_use_id: String"
+      style: primary
+      start: 15
+      end: 34
+    - source: tool_use_id
+      style: secondary
+      start: 15
+      end: 26
+    - source: String
+      style: secondary
+      start: 28
+      end: 34
+  "struct Answer { request_id: String }\n":
+    labels:
+    - source: "request_id: String"
+      style: primary
+      start: 16
+      end: 34
+    - source: request_id
+      style: secondary
+      start: 16
+      end: 26
+    - source: String
+      style: secondary
+      start: 28
+      end: 34
+  "struct Record { session_id: Option<String> }\n":
+    labels:
+    - source: "session_id: Option<String>"
+      style: primary
+      start: 16
+      end: 42
+    - source: session_id
+      style: secondary
+      start: 16
+      end: 26
+    - source: Option<String>
+      style: secondary
+      start: 28
+      end: 42
