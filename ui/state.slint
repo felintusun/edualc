@@ -26,18 +26,21 @@ export global Session {
     // What Claude is doing ("Thinking", "Running Bash"); empty when idle.
     in property <string> status;
     in property <Activity> activity;
-    // What runs besides the turn's own steps (subagents, commands), and how much of each
-    // ("2 agents, 1 command"); some of it runs on between turns.
+    // What runs besides the turn's own steps (subagents, child sessions, commands), and how
+    // much of each ("2 agents, 1 session"); some of it runs on between turns.
     in property <[TaskItem]> tasks;
     in property <string> tasks-summary;
+    // Set when a child session in the list is waiting for your approval.
+    in property <bool> tasks-waiting;
     // Bumped to open the list of what runs: the sidebar's count of agents asks for it, and a
     // stopped turn that left tasks running.
     in-out property <int> tasks-wanted;
     // The user stopped a turn and these run on; the list says so until the next prompt.
     in property <bool> tasks-left-running;
-    // Stop the task with this id, or all of them.
+    // Stop the task with this id, or all of them; end a child session by hosted id.
     callback stop-task(string);
     callback stop-all-tasks;
+    callback end-hosted(string);
     // The context used ("25k / 1M") and how full it is, 0 to 1.
     in property <string> context;
     in property <float> context-fraction;
@@ -279,13 +282,18 @@ export global Peek {
     in property <string> detail;
     // It still runs; else it ended, and what is shown is all it did.
     in property <bool> running;
+    // A peeked child session can be opened in full, and may be waiting for your approval.
+    in property <bool> can-open;
+    in property <bool> waiting;
     in property <[PeekStep]> steps;
     // A command's: the lines it printed, as far as Claude Code tells (the end of them), and
     // what is said of that (only the end of it; why there is none).
     in property <[string]> output;
     in property <string> note;
-    // Follow the task with this id.
+    // Follow the task with this id, or a child session by its hosted id.
     callback follow(string);
+    callback follow-hosted(string);
+    callback open-session;
     callback close;
 }
 

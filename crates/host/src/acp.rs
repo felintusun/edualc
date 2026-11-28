@@ -777,6 +777,7 @@ fn spawn_in_daemon(
             | FromDaemon::Trusted { .. }
             | FromDaemon::ClaudeTrust { .. }
             | FromDaemon::Hosted(_)
+            | FromDaemon::HostedPeek { .. }
             | FromDaemon::Answer { .. }
             | FromDaemon::OverviewChunk { .. }
             | FromDaemon::Lines { .. }

@@ -175,6 +175,10 @@ pub(super) enum Ask {
         request_id: crate::ids::RequestId,
         decision: ipc::ApprovalDecision,
     },
+    PeekHosted {
+        request: ActId,
+        hosted: HostedId,
+    },
     Identify {
         key: Generation,
         session: SessionId,
@@ -380,6 +384,9 @@ impl Connection {
                 request_id,
                 decision,
             })],
+            ToDaemon::PeekHosted { request, hosted } => {
+                vec![Effect::Hub(Ask::PeekHosted { request, hosted })]
+            }
             ToDaemon::Identify { key, session } if self.keys.contains_key(&key) => {
                 vec![Effect::Hub(Ask::Identify { key, session })]
             }

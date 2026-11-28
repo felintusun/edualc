@@ -212,7 +212,9 @@ instead.
 An agy or opencode session can also ask your permission (via its `start_session` tool) to start
 a new Claude Code, agy or opencode session in the same repository. The new session and its parent
 can message each other straight away, and a session started by another session can't start
-further sessions.
+further sessions. Any child session started this way appears in the parent's running-tasks chip
+with its program, live state and current step; clicking it follows its conversation live in the
+read-only peek panel without leaving the parent session.
 
 Messages to a Claude Code session follow Claude Code's own `crossSessionInbound` setting. By
 default Claude Code holds a message from a session that bypasses permissions when yours asks, or

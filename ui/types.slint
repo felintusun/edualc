@@ -316,12 +316,11 @@ export enum FocusArea { topbar, page, conversation, writing, side }
 export enum Activity { idle, model, tool }
 
 // What runs in the background, for its icon.
-export enum TaskKind { agent, command, workflow, monitor, other }
+export enum TaskKind { agent, session, command, workflow, monitor, other }
 
-// A task running in the background: what it does, and what kind of agent runs it ("Explore"),
-// or what it is ("Shell command").
+// A task or child session running alongside the conversation.
 export struct TaskItem {
-    // Claude Code's id for it, to peek into it by.
+    // Claude Code's task id, or the daemon's hosted id for a child session.
     id: string,
     kind: TaskKind,
     title: string,
@@ -330,8 +329,15 @@ export struct TaskItem {
     used: string,
     // What it does now, as far as known; empty if nothing is.
     now: string,
-    // Its conversation can be followed (a subagent's).
+    // Its conversation can be followed (a subagent or child session).
     peekable: bool,
+    // Live state for a child session (busy, waiting, idle).
+    state: LiveState,
+    // A child session can be opened in full from the list.
+    can-open: bool,
+    project-folder: string,
+    session-id: string,
+    hosted-id: string,
 }
 
 // An image pasted into the composer, to go with the next message.

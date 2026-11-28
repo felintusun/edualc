@@ -1,6 +1,6 @@
 //! What a window attaching later is told again, and what a session waits on you for.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -8,16 +8,21 @@ use crate::agent;
 use crate::call::{self, AcpOption, AcpOptionKind};
 use crate::edualc_tool::EdualcTool;
 use crate::external::wire::{
-    self, DENIED_STOP, IncomingRequest, PermissionResult, PermissionUpdate, Reply, TaskId,
-    ToolInput, ToolName,
+    self, ContentBlock, DENIED_STOP, IncomingRequest, PermissionResult, PermissionUpdate, Reply,
+    TaskId, ToolInput, ToolName, UserContent,
 };
-use crate::ids::RequestId;
-use crate::ipc::{ApprovalDecision, HostedState, PendingApproval};
+use crate::ids::{RequestId, ToolUseId};
+use crate::ipc::{ApprovalDecision, HostedState, HostedStep, HostedStepKind, PendingApproval};
 use crate::present::{pending_approval_for_acp, pending_approval_for_control};
 use crate::provider::Backend;
 use crate::tools;
 
 use super::MAX_PENDING;
+
+/// Most recent conversation steps kept in memory per hosted session for read-only peeking.
+const MAX_HOSTED_STEPS: usize = 120;
+/// Most characters of prompt or assistant prose kept per peek step.
+const MAX_STEP_CHARS: usize = 600;
 
 /// What the daemon needs to answer a pending approval directly from another window.
 #[derive(Debug, PartialEq)]
@@ -65,6 +70,14 @@ pub(super) struct Pending {
     /// A turn the session started itself, as for another session's message: no prompt was
     /// written for it, so the model's first words tell it, and its result ends it.
     pub(super) own_turn: bool,
+    /// One-line summary of what the session is doing right now.
+    pub(super) doing: String,
+    /// Rolling in-memory steps for read-only peeking from the parent session.
+    pub(super) steps: VecDeque<HostedStep>,
+    /// Total steps recorded (monotonic), so a peeking window notices new steps.
+    pub(super) steps_total: u32,
+    /// Last ACP tool call recorded in `steps`, so status updates update it in place.
+    pub(super) last_tool: Option<ToolUseId>,
 }
 
 impl Pending {
@@ -168,25 +181,141 @@ impl Pending {
             agent::Event::Result(_) => {
                 self.turns.result();
                 self.own_turn = false;
+                self.doing.clear();
+                self.last_tool = None;
                 // No foreground task outlives its turn, and the list names those that run on.
                 self.open_tasks.clear();
             }
-            agent::Event::Assistant { .. }
-            | agent::Event::Stream { .. }
-            | agent::Event::AgentMessageChunk { .. }
-            | agent::Event::AgentThoughtChunk { .. }
-            | agent::Event::ToolCall { .. }
-                if !self.turns.under_way() =>
-            {
-                self.own_turn = true;
+            agent::Event::Assistant {
+                message,
+                parent_tool_use_id,
+                ..
+            } => {
+                if !self.turns.under_way() {
+                    self.own_turn = true;
+                }
+                if parent_tool_use_id.is_none() {
+                    for block in &message.content {
+                        match block {
+                            ContentBlock::Text { text } if !text.trim().is_empty() => {
+                                self.push_step(HostedStep {
+                                    kind: HostedStepKind::Said,
+                                    title: String::new(),
+                                    text: clip_step(text),
+                                });
+                                if self.doing.is_empty() {
+                                    "Writing".clone_into(&mut self.doing);
+                                }
+                            }
+                            ContentBlock::ToolUse { name, input, .. } => {
+                                let view =
+                                    tools::describe(name, input, cwd, tools::Depth::Headline);
+                                self.doing = tool_doing(&view.title, &view.summary);
+                                self.push_step(HostedStep {
+                                    kind: HostedStepKind::Called,
+                                    title: view.title,
+                                    text: view.summary,
+                                });
+                            }
+                            ContentBlock::Text { .. }
+                            | ContentBlock::Thinking { .. }
+                            | ContentBlock::ToolResult { .. }
+                            | ContentBlock::Image { .. }
+                            | ContentBlock::ServerToolUse { .. }
+                            | ContentBlock::Other => {}
+                        }
+                    }
+                }
             }
-            agent::Event::Stream { .. }
-            | agent::Event::Assistant { .. }
-            | agent::Event::AgentMessageChunk { .. }
-            | agent::Event::AgentThoughtChunk { .. }
-            | agent::Event::ToolCall { .. }
-            | agent::Event::User(_)
-            | agent::Event::System(_)
+            agent::Event::ToolCall {
+                id,
+                call,
+                parent_tool_use_id,
+            } => {
+                if !self.turns.under_way() {
+                    self.own_turn = true;
+                }
+                if parent_tool_use_id.is_none() {
+                    let view = tools::describe_acp(call, cwd, tools::Depth::Headline);
+                    self.doing = tool_doing(&view.title, &view.summary);
+                    let step = HostedStep {
+                        kind: HostedStepKind::Called,
+                        title: view.title,
+                        text: view.summary,
+                    };
+                    if self.last_tool.as_ref() == Some(id)
+                        && let Some(back) = self.steps.back_mut()
+                        && back.kind == HostedStepKind::Called
+                    {
+                        *back = step;
+                    } else {
+                        self.last_tool = Some(id.clone());
+                        self.push_step(step);
+                    }
+                }
+            }
+            agent::Event::AgentMessageChunk { text } => {
+                if !self.turns.under_way() {
+                    self.own_turn = true;
+                }
+                self.last_tool = None;
+                if !text.is_empty() {
+                    if self.doing.is_empty() || self.doing == "Thinking" || self.doing == "Working"
+                    {
+                        "Writing".clone_into(&mut self.doing);
+                    }
+                    if let Some(back) = self.steps.back_mut()
+                        && back.kind == HostedStepKind::Said
+                    {
+                        if back.text.chars().count() < MAX_STEP_CHARS {
+                            back.text.push_str(text);
+                            if back.text.chars().count() > MAX_STEP_CHARS {
+                                back.text = tools::truncate_chars(&back.text, MAX_STEP_CHARS);
+                            }
+                        }
+                    } else if !text.trim().is_empty() {
+                        // Keep trailing whitespace on the first chunk so the next chunk joins cleanly.
+                        let started = text.trim_start();
+                        let started = if started.chars().count() > MAX_STEP_CHARS {
+                            tools::truncate_chars(started, MAX_STEP_CHARS)
+                        } else {
+                            started.to_owned()
+                        };
+                        self.push_step(HostedStep {
+                            kind: HostedStepKind::Said,
+                            title: String::new(),
+                            text: started,
+                        });
+                    }
+                }
+            }
+            agent::Event::AgentThoughtChunk { .. } => {
+                if !self.turns.under_way() {
+                    self.own_turn = true;
+                }
+                if self.doing.is_empty() || self.doing == "Working" {
+                    "Thinking".clone_into(&mut self.doing);
+                }
+            }
+            agent::Event::Stream { .. } => {
+                if !self.turns.under_way() {
+                    self.own_turn = true;
+                }
+            }
+            agent::Event::User(line) => {
+                if let UserContent::Text(text) = &line.message.content {
+                    let body = unwrap_prompt(text);
+                    if !body.is_empty() {
+                        self.last_tool = None;
+                        self.push_step(HostedStep {
+                            kind: HostedStepKind::Asked,
+                            title: String::new(),
+                            text: clip_step(body),
+                        });
+                    }
+                }
+            }
+            agent::Event::System(_)
             | agent::Event::RateLimits(_)
             | agent::Event::ControlRequest { .. }
             | agent::Event::PermissionAsked { .. }
@@ -203,7 +332,21 @@ impl Pending {
                     self.asked.remove(&id.to_string());
                 }
             }
-            agent::Command::Prompt { id, .. } => self.turns.sent(*id),
+            agent::Command::Prompt { id, text, .. } => {
+                self.turns.sent(*id);
+                let body = unwrap_prompt(text);
+                if !body.is_empty() {
+                    self.last_tool = None;
+                    self.push_step(HostedStep {
+                        kind: HostedStepKind::Asked,
+                        title: String::new(),
+                        text: clip_step(body),
+                    });
+                }
+                if self.doing.is_empty() {
+                    "Working".clone_into(&mut self.doing);
+                }
+            }
             agent::Command::Shell { .. } | agent::Command::ControlRequest { .. } => {}
         }
     }
@@ -318,6 +461,39 @@ impl Pending {
         self.turns.under_way() || self.own_turn
     }
 
+    /// Returns a one-line summary of what the session is doing right now.
+    pub(super) fn doing(&self) -> &str {
+        if let Some(asked) = self.asked.values().min_by_key(|asked| asked.since) {
+            &asked.summary
+        } else if self.in_turn() {
+            if self.doing.is_empty() {
+                "Working"
+            } else {
+                &self.doing
+            }
+        } else {
+            ""
+        }
+    }
+
+    /// Returns the total number of steps seen for this session.
+    pub(super) fn steps_count(&self) -> u32 {
+        self.steps_total
+    }
+
+    /// Returns the recent conversation steps for read-only peeking.
+    pub(super) fn steps(&self) -> Vec<HostedStep> {
+        self.steps.iter().cloned().collect()
+    }
+
+    fn push_step(&mut self, step: HostedStep) {
+        if self.steps.len() >= MAX_HOSTED_STEPS {
+            self.steps.pop_front();
+        }
+        self.steps.push_back(step);
+        self.steps_total = self.steps_total.saturating_add(1);
+    }
+
     pub(super) fn lines(&self) -> impl Iterator<Item = &String> {
         self.init
             .iter()
@@ -397,6 +573,40 @@ pub(super) fn acp_request_summary(call: &crate::call::AcpCall, cwd: &Path) -> St
     };
     let first = summary.lines().next().unwrap_or(&summary).trim();
     tools::truncate_chars(first, 120)
+}
+
+fn unwrap_prompt(text: &str) -> &str {
+    if let Some(open) = text.find("<cross-session-message")
+        && let Some(gt) = text[open..].find('>')
+    {
+        let body_start = open + gt + 1;
+        if let Some(close) = text[body_start..].rfind("</cross-session-message>") {
+            return text[body_start..body_start + close].trim();
+        }
+    }
+    text.trim()
+}
+
+fn clip_step(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.chars().count() > MAX_STEP_CHARS {
+        tools::truncate_chars(trimmed, MAX_STEP_CHARS)
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn tool_doing(title: &str, summary: &str) -> String {
+    let line = if summary.trim().is_empty() {
+        tools::first_line(title)
+    } else {
+        format!(
+            "{}: {}",
+            tools::first_line(title),
+            tools::first_line(summary)
+        )
+    };
+    tools::truncate_chars(&line, 120)
 }
 
 #[cfg(test)]
@@ -559,5 +769,81 @@ mod tests {
             command,
             agent::Command::Choose { ref option, .. } if option.as_str() == "reject"
         ));
+    }
+
+    #[test]
+    fn pending_tracks_live_activity_and_deduplicates_acp_tool_updates() {
+        let mut pending = Pending::default();
+        let prompt = agent::Command::Prompt {
+            id: crate::ids::PromptId::new_random(),
+            shell: Vec::new(),
+            text: "Review ipc.rs".to_owned(),
+            images: Vec::new(),
+        };
+        pending.sent(&prompt);
+        assert_eq!(pending.doing(), "Working");
+        assert_eq!(pending.steps_count(), 1);
+
+        let tool_id = ToolUseId::from("acp-read-1".to_owned());
+        let call = AcpCall {
+            title: "Read crates/core/src/ipc.rs".to_owned(),
+            kind: Some(crate::call::AcpKind::Read),
+            input: None,
+            locations: Vec::new(),
+            diffs: Vec::new(),
+            status: crate::call::AcpStatus::InProgress,
+            output: None,
+        };
+        pending.saw(
+            &agent::Event::ToolCall {
+                id: tool_id.clone(),
+                call: call.clone(),
+                parent_tool_use_id: None,
+            },
+            "{}",
+            Path::new("/work"),
+            Backend::Opencode,
+        );
+        // Updating the same tool call in place does not add a duplicate step.
+        pending.saw(
+            &agent::Event::ToolCall {
+                id: tool_id,
+                call: AcpCall {
+                    status: crate::call::AcpStatus::Completed,
+                    ..call
+                },
+                parent_tool_use_id: None,
+            },
+            "{}",
+            Path::new("/work"),
+            Backend::Opencode,
+        );
+        assert_eq!(pending.doing(), "Read crates/core/src/ipc.rs");
+        assert_eq!(pending.steps_count(), 2);
+
+        pending.saw(
+            &agent::Event::AgentMessageChunk {
+                text: "Looks ".to_owned(),
+            },
+            "{}",
+            Path::new("/work"),
+            Backend::Opencode,
+        );
+        pending.saw(
+            &agent::Event::AgentMessageChunk {
+                text: "clean.".to_owned(),
+            },
+            "{}",
+            Path::new("/work"),
+            Backend::Opencode,
+        );
+        let steps = pending.steps();
+        assert_eq!(steps.len(), 3);
+        assert_eq!(steps.first().map(|s| s.kind), Some(HostedStepKind::Asked));
+        assert_eq!(steps.get(1).map(|s| s.kind), Some(HostedStepKind::Called));
+        assert_eq!(
+            steps.get(2).map(|s| (s.kind, s.text.as_str())),
+            Some((HostedStepKind::Said, "Looks clean."))
+        );
     }
 }

@@ -123,6 +123,13 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     session.on_interrupt(actions.on(|| Action::Interrupt));
     session.on_stop_task(actions.on_text(|task| Action::StopTask(task.into())));
     session.on_stop_all_tasks(actions.on(|| Action::StopAllTasks));
+    session.on_end_hosted({
+        let actions = actions.clone();
+        move |hosted| match hosted.parse::<HostedId>() {
+            Ok(hosted) => actions.send(Action::EndHosted(hosted)),
+            Err(error) => tracing::warn!(%error, %hosted, "an unknown child session to end"),
+        }
+    });
     session.on_choose_model(actions.on_index(Action::ChooseModel));
     session.on_choose_mode(actions.on_index(Action::ChooseMode));
     session.on_open_url(actions.on_text(Action::OpenUrl));
@@ -201,6 +208,14 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
 
     let peek = window.global::<Peek>();
     peek.on_follow(actions.on_text(|task| Action::OpenPeek(task.into())));
+    peek.on_follow_hosted({
+        let actions = actions.clone();
+        move |hosted| match hosted.parse::<HostedId>() {
+            Ok(hosted) => actions.send(Action::OpenHostedPeek(hosted)),
+            Err(error) => tracing::warn!(%error, %hosted, "an unknown child session to follow"),
+        }
+    });
+    peek.on_open_session(actions.on(|| Action::OpenPeekedSession));
     peek.on_close(actions.on(|| Action::ClosePeek));
 
     let changes = window.global::<Changes>();

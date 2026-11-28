@@ -157,6 +157,9 @@ impl Inbox {
             FromDaemon::Done { request, result } => Some(Event::Acted { request, result }),
             FromDaemon::Trusted { request, trust } => Some(Event::Trusted { request, trust }),
             FromDaemon::Hosted(sessions) => Some(Event::Hosted(sessions)),
+            FromDaemon::HostedPeek { hosted, steps, .. } => {
+                Some(Event::HostedPeek { hosted, steps })
+            }
             FromDaemon::ClaudeTrust { request, trusted } => {
                 Some(Event::ClaudeTrustRead { request, trusted })
             }

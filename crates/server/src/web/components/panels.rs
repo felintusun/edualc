@@ -226,7 +226,7 @@ fn Waiting(#[props(into)] text: String) -> Element {
 pub fn PeekPanel() -> Element {
     let view = use_context::<View>();
     let peek = view.peek.read();
-    let conversation = peek.kind == TaskKind::Agent;
+    let conversation = matches!(peek.kind, TaskKind::Agent | TaskKind::Session);
     let mut list = use_signal(|| None::<MountedEvent>);
     let (icon, close) = if conversation {
         (Lucide::Bot, "Stop following this agent")

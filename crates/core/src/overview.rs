@@ -732,6 +732,9 @@ mod tests {
             backend: Backend::Claude,
             sign_in: SignInWith::Account,
             attached: false,
+            parent: None,
+            doing: String::new(),
+            steps: 0,
             state,
         }
     }

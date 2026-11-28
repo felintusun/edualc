@@ -42,6 +42,7 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
             | ToDaemon::Detach { .. }
             | ToDaemon::EndHosted { .. }
             | ToDaemon::AnswerHosted { .. }
+            | ToDaemon::PeekHosted { .. }
             | ToDaemon::Identify { .. }
             | ToDaemon::ShutDown
             | ToDaemon::ChangeSettings(_)

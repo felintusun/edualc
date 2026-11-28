@@ -5,8 +5,8 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Cjk, CjkChars, HanLanguage, StepKind, TaskKind } from "types.slint";
-import { Peek, Preferences } from "state.slint";
-import { Caption, Icon, IconButton, Small } from "widgets.slint";
+import { Nav, Peek, Preferences } from "state.slint";
+import { Caption, Icon, IconButton, Small, TextButton } from "widgets.slint";
 
 // What is said where nothing is shown yet.
 component Empty inherits VerticalLayout {
@@ -133,7 +133,7 @@ component Output inherits VerticalLayout {
 }
 
 export component PeekPanel inherits Rectangle {
-    property <bool> conversation: Peek.kind == TaskKind.agent;
+    property <bool> conversation: Peek.kind == TaskKind.agent || Peek.kind == TaskKind.session;
     property <CjkChars> han-cjk: {
         language: Preferences.han-language == HanLanguage.japanese ? Cjk.japanese
             : Preferences.han-language == HanLanguage.simplified-chinese ? Cjk.simplified-chinese
@@ -150,7 +150,7 @@ export component PeekPanel inherits Rectangle {
             spacing: Theme.space-s;
             Icon {
                 source: root.conversation ? @image-url("@lucide/bot.svg") : @image-url("@lucide/square-terminal.svg");
-                tint: Theme.agent;
+                tint: Peek.waiting ? Theme.warning-text : Theme.agent;
                 y: (parent.height - self.height) / 2;
             }
             VerticalLayout {
@@ -166,10 +166,17 @@ export component PeekPanel inherits Rectangle {
                     language: Theme.language-tag(root.han-cjk);
                 }
                 Caption {
-                    text: Peek.running ? Peek.detail + " · running" : Peek.detail + " · ended";
+                    text: Peek.kind == TaskKind.session ? Peek.detail
+                        : Peek.running ? Peek.detail + " · running" : Peek.detail + " · ended";
                     overflow: elide;
                     min-width: 0px;
                 }
+            }
+            if Peek.can-open: IconButton {
+                icon: @image-url("@lucide/arrow-up-right.svg");
+                label: "Open session";
+                y: (parent.height - self.height) / 2;
+                clicked => { Peek.open-session(); }
             }
             IconButton {
                 icon: @image-url("@lucide/x.svg");
@@ -179,6 +186,34 @@ export component PeekPanel inherits Rectangle {
             }
         }
         Rectangle {
+            height: 1px;
+            background: Theme.divider;
+        }
+        if Peek.waiting: Rectangle {
+            background: Theme.card;
+            VerticalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-m;
+                HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Small {
+                        text: "Waiting for your approval";
+                        color: Theme.warning-text;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                    }
+                    TextButton {
+                        text: "Review";
+                        primary: true;
+                        clicked => { Nav.needs-you-open = true; }
+                    }
+                }
+            }
+        }
+        if Peek.waiting: Rectangle {
             height: 1px;
             background: Theme.divider;
         }

@@ -143,7 +143,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 47;
+pub const PROTOCOL: u32 = 48;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -247,6 +247,11 @@ pub enum ToDaemon {
         hosted: HostedId,
         request_id: crate::ids::RequestId,
         decision: ApprovalDecision,
+    },
+    /// Reads the recent conversation steps of a hosted session for read-only peeking.
+    PeekHosted {
+        request: ActId,
+        hosted: HostedId,
     },
     /// Tells the program's id for the session, as its process told the window, for the list.
     Identify {
@@ -558,6 +563,29 @@ pub enum FromDaemon {
         request: ActId,
         result: Result<SpawnedSession, StartFailure>,
     },
+    /// Recent steps of a hosted session; answers [`ToDaemon::PeekHosted`].
+    HostedPeek {
+        request: ActId,
+        hosted: HostedId,
+        steps: Vec<HostedStep>,
+    },
+}
+
+/// One step of a hosted session's work, for read-only peeking from its parent window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HostedStepKind {
+    Asked,
+    Said,
+    Called,
+}
+
+/// What a hosted session was asked, said, or called, shown read-only in the peek panel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostedStep {
+    pub kind: HostedStepKind,
+    pub title: String,
+    pub text: String,
 }
 
 /// A session started in the daemon with no window attached yet.
@@ -712,6 +740,12 @@ pub struct Hosted {
     pub sign_in: crate::provider::SignInWith,
     /// Set while a window shows it.
     pub attached: bool,
+    /// Messaging name of the session that started this one via `start_session`, if any.
+    pub parent: Option<String>,
+    /// One-line summary of what the session is doing right now (e.g. a running tool call).
+    pub doing: String,
+    /// Number of conversation steps seen for this session, for live peek refreshes.
+    pub steps: u32,
     pub state: HostedState,
 }
 

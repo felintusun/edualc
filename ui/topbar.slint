@@ -2,9 +2,9 @@
 // controls on desktop. Also exports `TasksChip` and `ContextMeter` for the in-chat controls.
 
 import { Look, Theme } from "theme.slint";
-import { FocusArea, PlaceView, TaskKind } from "types.slint";
+import { FocusArea, LiveState, PlaceView, TaskKind } from "types.slint";
 import { Focus, Nav, Peek, Preferences, Session, Usage } from "state.slint";
-import { AreaFence, Caption, Icon, IconButton, Meter, Pressable, Small, TextButton } from "widgets.slint";
+import { AreaFence, Caption, Icon, IconButton, LiveDot, Meter, Pressable, Small, TextButton } from "widgets.slint";
 import { HeronMark } from "heron.slint";
 
 // What runs besides the turn's own steps, and how much ("2 agents, 1 command"); a click lists
@@ -14,6 +14,8 @@ export component TasksChip inherits Pressable {
     height: Theme.chip;
     min-width: 0px;
     border-radius: Theme.radius-m;
+    border-width: Session.tasks-waiting ? 1px : 0px;
+    border-color: Theme.warning-text;
     accessible-label: "Running now: " + Session.tasks-summary;
     clicked => { tasks-menu.show(); }
     property <int> wanted: Session.tasks-wanted;
@@ -24,13 +26,13 @@ export component TasksChip inherits Pressable {
         spacing: Theme.space-xs;
         Icon {
             source: @image-url("@lucide/layers.svg");
-            tint: Theme.agent;
+            tint: Session.tasks-waiting ? Theme.warning-text : Theme.agent;
             width: Theme.icon-small;
             y: (parent.height - self.height) / 2;
         }
         Small {
             text: Session.tasks-summary;
-            color: Theme.text-secondary;
+            color: Session.tasks-waiting ? Theme.warning-text : Theme.text-secondary;
             vertical-alignment: center;
             overflow: elide;
             min-width: 0px;
@@ -78,12 +80,20 @@ export component TasksChip inherits Pressable {
                     accessible-label: task.peekable ? "Follow " + task.title : task.title;
                     clicked => {
                         tasks-menu.close();
-                        Peek.follow(task.id);
+                        if task.kind == TaskKind.session {
+                            Peek.follow-hosted(task.hosted-id);
+                        } else {
+                            Peek.follow(task.id);
+                        }
                     }
                     HorizontalLayout {
                         padding: Theme.space-xs;
                         spacing: Theme.space-s;
-                        Icon {
+                        if task.kind == TaskKind.session: LiveDot {
+                            state: task.state;
+                            y: Theme.space-xs;
+                        }
+                        if task.kind != TaskKind.session: Icon {
                             source: task.kind == TaskKind.agent ? @image-url("@lucide/bot.svg")
                                 : task.kind == TaskKind.command ? @image-url("@lucide/square-terminal.svg")
                                 : task.kind == TaskKind.workflow ? @image-url("@lucide/workflow.svg")
@@ -95,9 +105,10 @@ export component TasksChip inherits Pressable {
                         }
                         VerticalLayout {
                             horizontal-stretch: 1;
+                            min-width: 0px;
                             Text {
                                 text: task.title;
-                                color: Theme.text;
+                                color: task.kind == TaskKind.session && task.state == LiveState.waiting ? Theme.warning-text : Theme.text;
                                 wrap: word-wrap;
                             }
                             Caption {
@@ -111,12 +122,28 @@ export component TasksChip inherits Pressable {
                                 wrap: word-wrap;
                             }
                         }
+                        if task.can-open: IconButton {
+                            icon: @image-url("@lucide/arrow-up-right.svg");
+                            icon-size: Theme.icon-small;
+                            label: "Open " + task.title;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                tasks-menu.close();
+                                Nav.jump-to(task.project-folder, task.session-id, task.hosted-id);
+                            }
+                        }
                         IconButton {
                             icon: @image-url("@lucide/circle-stop.svg");
                             icon-size: Theme.icon-small;
-                            label: "Stop " + task.title;
+                            label: task.kind == TaskKind.session ? "End " + task.title : "Stop " + task.title;
                             y: (parent.height - self.height) / 2;
-                            clicked => { Session.stop-task(task.id); }
+                            clicked => {
+                                if task.kind == TaskKind.session {
+                                    Session.end-hosted(task.hosted-id);
+                                } else {
+                                    Session.stop-task(task.id);
+                                }
+                            }
                         }
                         if task.peekable: Icon {
                             source: @image-url("@lucide/chevron-right.svg");

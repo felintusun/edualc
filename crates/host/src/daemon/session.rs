@@ -93,8 +93,16 @@ impl Doing {
 /// What a running session tells the hub about itself.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum SessionUpdate {
-    State(HostedState),
+    Activity(SessionActivity),
     Identified(SessionId),
+}
+
+/// Snapshot of a running session's live state, current activity, and peek step count.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct SessionActivity {
+    pub(super) state: HostedState,
+    pub(super) doing: String,
+    pub(super) steps: u32,
 }
 
 /// Whom a session tells about itself: the hub, what it does; the changes' keeper, its turns.
@@ -206,6 +214,11 @@ pub(super) enum Command {
         request_id: RequestId,
         decision: ApprovalDecision,
     },
+    /// Sends the session's recent conversation steps to a peeking window.
+    Peek {
+        request: crate::ipc::ActId,
+        outbox: mpsc::Sender<FromDaemon>,
+    },
 }
 
 /// Where a session's process is in its life (sans-io: the event loop says what happened and
@@ -300,11 +313,11 @@ impl Session {
         &mut self,
         command: agent::Command,
         stdin: &mut Option<Input>,
-        last_state: &mut HostedState,
+        last_activity: &mut SessionActivity,
         updates: Option<&mpsc::UnboundedSender<(HostedId, SessionUpdate)>>,
     ) {
         self.pending.sent(&command);
-        self.publish_state(last_state, updates);
+        self.publish_activity(last_activity, updates);
         match self.driver.encode_command(command) {
             Ok(Some(encoded)) => self.write(stdin, encoded),
             Ok(None) => {
@@ -337,7 +350,7 @@ impl Session {
             return self;
         };
         let mut shown = shown;
-        let mut last_state = HostedState::Idle;
+        let mut last_activity = SessionActivity::default();
         if shown.is_none() {
             self.alone_since = Some(Instant::now());
         }
@@ -369,7 +382,7 @@ impl Session {
                     images: Vec::new(),
                     text,
                 };
-                self.deliver_command(prompt, &mut stdin, &mut last_state, updates.as_ref());
+                self.deliver_command(prompt, &mut stdin, &mut last_activity, updates.as_ref());
                 if let Some(job) = doing.follow(self.pending.in_turn(), &place, &changed) {
                     keep(&keeper, job).await;
                 }
@@ -418,7 +431,7 @@ impl Session {
                                 self.deliver_command(
                                     command,
                                     &mut stdin,
-                                    &mut last_state,
+                                    &mut last_activity,
                                     updates.as_ref(),
                                 );
                                 if let Some(job) =
@@ -457,7 +470,7 @@ impl Session {
                             self.deliver_command(
                                 command,
                                 &mut stdin,
-                                &mut last_state,
+                                &mut last_activity,
                                 updates.as_ref(),
                             );
                             if let Some((key, outbox)) = &shown {
@@ -470,6 +483,17 @@ impl Session {
                                 }
                             }
                         }
+                    }
+                    Some(Command::Peek { request, outbox }) => {
+                        tell(
+                            &outbox,
+                            FromDaemon::HostedPeek {
+                                request,
+                                hosted: self.id,
+                                steps: self.pending.steps(),
+                            },
+                        )
+                        .await;
                     }
                     None => {
                         commands_open = false;
@@ -495,7 +519,7 @@ impl Session {
                                     answer_spawned(request, &outbox, self.id, &place).await;
                                 }
                                 self.pending.saw(&event, &wire_line, &cwd, self.backend);
-                                self.publish_state(&mut last_state, updates.as_ref());
+                                self.publish_activity(&mut last_activity, updates.as_ref());
                                 if let Some(job) = doing.follow(self.pending.in_turn(), &place, &changed) {
                                     keep(&keeper, job).await;
                                 }
@@ -623,20 +647,24 @@ impl Session {
         self
     }
 
-    pub(super) fn publish_state(
+    pub(super) fn publish_activity(
         &self,
-        last: &mut HostedState,
+        last: &mut SessionActivity,
         updates: Option<&mpsc::UnboundedSender<(HostedId, SessionUpdate)>>,
     ) {
-        let next = self.pending.state();
+        let next = SessionActivity {
+            state: self.pending.state(),
+            doing: self.pending.doing().to_owned(),
+            steps: self.pending.steps_count(),
+        };
         if next == *last {
             return;
         }
         *last = next.clone();
         if let Some(tx) = updates
-            && tx.send((self.id, SessionUpdate::State(next))).is_err()
+            && tx.send((self.id, SessionUpdate::Activity(next))).is_err()
         {
-            tracing::debug!(id = ?self.id, "hub ended before state update");
+            tracing::debug!(id = ?self.id, "hub ended before activity update");
         }
     }
 

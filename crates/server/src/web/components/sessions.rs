@@ -159,7 +159,7 @@ pub fn TasksChip() -> Element {
 fn TaskRow(task: TaskItem, onfollow: EventHandler<()>) -> Element {
     let view = use_context::<View>();
     let icon = match task.kind {
-        TaskKind::Agent => Lucide::Bot,
+        TaskKind::Agent | TaskKind::Session => Lucide::Bot,
         TaskKind::Command => Lucide::SquareTerminal,
         TaskKind::Workflow => Lucide::Workflow,
         TaskKind::Monitor => Lucide::Radar,
@@ -170,7 +170,9 @@ fn TaskRow(task: TaskItem, onfollow: EventHandler<()>) -> Element {
     } else {
         task.title.clone()
     };
+    let is_session = task.kind == TaskKind::Session;
     let follow = task.id.clone();
+    let hosted_follow = task.hosted_id.clone();
     let stop = task.id.clone();
     rsx! {
         // The row's click is its button's: Enter on the button clicks it too.
@@ -179,7 +181,13 @@ fn TaskRow(task: TaskItem, onfollow: EventHandler<()>) -> Element {
             onclick: move |_| {
                 if task.peekable {
                     onfollow.call(());
-                    view.act(Action::OpenPeek(TaskId::from(follow.clone())));
+                    if is_session {
+                        if let Ok(hosted) = hosted_follow.parse() {
+                            view.act(Action::OpenHostedPeek(hosted));
+                        }
+                    } else {
+                        view.act(Action::OpenPeek(TaskId::from(follow.clone())));
+                    }
                 }
             },
             button {

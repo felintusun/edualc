@@ -53,7 +53,9 @@ mod worktree;
 pub use asks::{AnswerError, Ask, AskKind, answer_as};
 pub use changes::{ChangesView, LineComment, Listed, Picked, comments_on, rows as diff_rows};
 pub use modes::{ChosenMode, Mode, Modes, PermissionMode};
-pub use peek::{CommandOutput, Conversation, Followed, Peek, PeekView, Step, StepKind};
+pub use peek::{
+    CommandOutput, Conversation, Followed, HostedPeek, Peek, PeekTarget, PeekView, Step, StepKind,
+};
 pub use process::SignIn;
 pub(crate) use program_defaults::ProgramDefaultState;
 use program_defaults::ProgramDefaultsPanel;
@@ -152,6 +154,11 @@ pub enum Event {
     DaemonShuttingDown,
     /// The sessions the daemon runs, sent again whenever they change.
     Hosted(Vec<Hosted>),
+    /// Recent conversation steps of a hosted session being peeked into.
+    HostedPeek {
+        hosted: ipc::HostedId,
+        steps: Vec<ipc::HostedStep>,
+    },
     /// The worktree a session's transcript says it works in.
     WorktreeRead {
         id: SessionId,
@@ -405,6 +412,12 @@ pub enum Action {
     SendLineComments,
     /// Follows a subagent's conversation in the side panel.
     OpenPeek(wire::TaskId),
+    /// Follows a child session started by this session in the read-only peek panel.
+    OpenHostedPeek(ipc::HostedId),
+    /// Jumps from the peek panel into the child session in full.
+    OpenPeekedSession,
+    /// Ends a hosted child session by its daemon id.
+    EndHosted(ipc::HostedId),
     ClosePeek,
     StopTask(wire::TaskId),
     StopAllTasks,
@@ -1509,8 +1522,12 @@ impl<F: Frontend> App<F> {
                 self.view.set_running_sessions(hosted.len());
                 self.hosted = hosted;
                 self.refresh_overview();
+                self.refresh_hosted_peek();
                 self.redraw.sessions = true;
+                self.redraw.tasks = true;
+                self.redraw.peek = true;
             }
+            Event::HostedPeek { hosted, steps } => self.hosted_peek_read(hosted, steps),
             Event::Changed(watched) => self.changed(watched),
             Event::Tick => self.tick(),
             Event::Listen => self.listen(),
@@ -1652,6 +1669,13 @@ impl<F: Frontend> App<F> {
             Action::CancelLineComment => self.cancel_line_comment(),
             Action::SendLineComments => self.send_line_comments(),
             Action::OpenPeek(task) => self.open_peek(task),
+            Action::OpenHostedPeek(hosted) => self.open_hosted_peek(hosted),
+            Action::OpenPeekedSession => self.open_peeked_session(),
+            Action::EndHosted(hosted) => {
+                if link::send(&self.link, ToDaemon::EndHosted { hosted }).is_err() {
+                    self.chat.error("Lost the edualc daemon.");
+                }
+            }
             Action::ClosePeek => self.close_peek(),
             Action::StopTask(task) => self.stop_task(task),
             Action::StopAllTasks => self.stop_all_tasks(),
@@ -1886,12 +1910,23 @@ impl<F: Frontend> App<F> {
             self.view.render_usage(&self.usage, &self.status);
         }
         if redraw.tasks {
-            self.view
-                .render_tasks(&self.status.tasks, self.status.tasks_left_running);
+            let children = child_sessions(
+                &self.hosted,
+                self.location.cwd(),
+                self.watch.as_ref(),
+                self.status.session_id.as_ref(),
+            );
+            self.view.render_tasks(
+                &self.status.tasks,
+                &children,
+                self.status.tasks_left_running,
+                self.location.cwd(),
+                &self.live,
+            );
         }
         if redraw.peek || redraw.tasks {
             self.view
-                .render_peek(self.peek.as_ref(), &self.status.tasks);
+                .render_peek(self.peek.as_ref(), &self.status.tasks, &self.hosted);
         }
         if redraw.changes {
             self.view.render_changes(
@@ -2298,6 +2333,26 @@ impl Desktop {
             claude_home: None,
         }
     }
+}
+
+/// Returns hosted sessions started by the session currently shown in this window.
+fn child_sessions<'a>(
+    hosted: &'a [Hosted],
+    cwd: Option<&Path>,
+    watch: Option<&Watch>,
+    session_id: Option<&SessionId>,
+) -> Vec<&'a Hosted> {
+    let Some(cwd) = cwd else {
+        return Vec::new();
+    };
+    let Some(id) = watch.map(|watch| &watch.session.id).or(session_id) else {
+        return Vec::new();
+    };
+    let parent_name = MessagingName::of(id, cwd).to_string();
+    hosted
+        .iter()
+        .filter(|item| item.parent.as_deref() == Some(parent_name.as_str()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -3876,6 +3931,9 @@ mod tests {
             backend: provider::Backend::Claude,
             sign_in: provider::SignInWith::Account,
             attached: false,
+            parent: None,
+            doing: String::new(),
+            steps: 0,
             state: ipc::HostedState::Idle,
         };
         test.send(Event::Hosted(vec![hosted.clone()]));
@@ -4025,6 +4083,9 @@ mod tests {
             backend: provider::Backend::Claude,
             sign_in: provider::SignInWith::Account,
             attached: false,
+            parent: None,
+            doing: String::new(),
+            steps: 0,
             state: ipc::HostedState::Idle,
         };
         test.send(Event::Hosted(vec![hosted.clone()]));
@@ -4525,6 +4586,9 @@ mod tests {
                 backend: provider::Backend::Claude,
                 sign_in: provider::SignInWith::Account,
                 attached: true,
+                parent: None,
+                doing: String::new(),
+                steps: 0,
                 state: ipc::HostedState::Waiting {
                     question: "Allow Bash: ls".to_owned(),
                     since: web_time::SystemTime::UNIX_EPOCH,
@@ -4538,6 +4602,9 @@ mod tests {
                 backend: provider::Backend::Opencode,
                 sign_in: provider::SignInWith::Account,
                 attached: true,
+                parent: None,
+                doing: String::new(),
+                steps: 0,
                 state: ipc::HostedState::Waiting {
                     question: "cargo test".to_owned(),
                     since: web_time::SystemTime::UNIX_EPOCH,
@@ -4646,5 +4713,73 @@ mod tests {
             }
         });
         assert_eq!(state, Some(crate::chat::ToolState::Running));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn child_sessions_appear_in_parent_tasks_and_peek_live() {
+        let parent_id = SessionId::new_random();
+        let child_id = SessionId::new_random();
+        let child_hosted = ipc::HostedId::default().next();
+        let proj = PathBuf::from("/tmp/proj-parent");
+        let parent_name = MessagingName::of(&parent_id, &proj).to_string();
+
+        let mut test = TestApp::start(Some(proj.clone()), Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        test.app.location = Location::Session(proj.clone());
+        test.app.status.session_id = Some(parent_id);
+        drop(test.drain_daemon());
+
+        test.send(Event::Hosted(vec![Hosted {
+            id: child_hosted,
+            session: child_id,
+            cwd: proj,
+            backend: provider::Backend::Claude,
+            sign_in: provider::SignInWith::Account,
+            attached: false,
+            parent: Some(parent_name),
+            doing: "Read: crates/core/src/ipc.rs".to_owned(),
+            steps: 2,
+            state: ipc::HostedState::Busy,
+        }]));
+
+        test.send(Event::Action(Action::OpenHostedPeek(child_hosted)));
+        assert!(test.drain_daemon().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::PeekHosted { hosted, .. } if *hosted == child_hosted
+        )));
+
+        test.send(Event::HostedPeek {
+            hosted: child_hosted,
+            steps: vec![
+                ipc::HostedStep {
+                    kind: ipc::HostedStepKind::Asked,
+                    title: String::new(),
+                    text: "Review the codebase".to_owned(),
+                },
+                ipc::HostedStep {
+                    kind: ipc::HostedStepKind::Called,
+                    title: "Read".to_owned(),
+                    text: "crates/core/src/ipc.rs".to_owned(),
+                },
+            ],
+        });
+        let Some(Peek {
+            target: PeekTarget::Hosted(id),
+            view: PeekView::Hosted(peek),
+            ..
+        }) = &test.app.peek
+        else {
+            panic!("expected hosted peek");
+        };
+        assert_eq!(*id, child_hosted);
+        assert_eq!(peek.steps.len(), 2);
+
+        test.send(Event::Action(Action::OpenPeekedSession));
+        assert!(test.app.peek.is_none());
+        assert!(test.drain_daemon().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::Attach { hosted, .. } if *hosted == child_hosted
+        )));
     }
 }

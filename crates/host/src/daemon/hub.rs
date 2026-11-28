@@ -42,6 +42,12 @@ pub(super) struct Kept {
     pub(super) backend: crate::provider::Backend,
     /// What it was started signed in with: a window attaching to it is told.
     pub(super) sign_in: SignInWith,
+    /// Messaging name of the session that started this one via `start_session`, if any.
+    pub(super) parent: Option<String>,
+    /// One-line summary of what the session is doing right now.
+    pub(super) doing: String,
+    /// Number of conversation steps seen so far, for live peeking.
+    pub(super) steps: u32,
     /// The window and key it is shown under.
     pub(super) shown: Option<(WindowId, Generation)>,
     pub(super) state: HostedState,
@@ -87,6 +93,9 @@ pub(super) enum Order {
     Answer {
         request_id: crate::ids::RequestId,
         decision: ApprovalDecision,
+    },
+    Peek {
+        request: ActId,
     },
     End,
 }
@@ -177,6 +186,9 @@ impl Hub {
                                 Step::Tell { id, command: Order::Attach { key } } => {
                                     send(&orders, id, Command::Attach { key, outbox: outbox.clone() }).await;
                                 }
+                                Step::Tell { id, command: Order::Peek { request } } => {
+                                    send(&orders, id, Command::Peek { request, outbox: outbox.clone() }).await;
+                                }
                                 Step::Answer(answer) => tell(&outbox, answer).await,
                                 other @ (Step::Tell { .. } | Step::Changed | Step::ShutDown) => rest.push(other),
                             }
@@ -191,7 +203,7 @@ impl Hub {
                     None => break,
                 },
                 Some((id, update)) = session_updates.recv() => match update {
-                    SessionUpdate::State(state) => self.set_state(id, state),
+                    SessionUpdate::Activity(activity) => self.set_activity(id, activity),
                     SessionUpdate::Identified(session) => self.identify(id, session),
                 },
                 Some(ended) = tasks.join_next_with_id() => {
@@ -242,7 +254,7 @@ impl Hub {
                                 orders.remove(&id);
                                 continue;
                             }
-                            Order::Attach { .. } => continue,
+                            Order::Attach { .. } | Order::Peek { .. } => continue,
                         };
                         send(&orders, id, command).await;
                     }
@@ -296,6 +308,10 @@ impl Hub {
             Ask::Start { key, launch } => {
                 self.last = self.last.next();
                 let id = self.last;
+                let parent = match &launch.origin {
+                    crate::provider::Origin::User => None,
+                    crate::provider::Origin::Session { parent } => Some(parent.clone()),
+                };
                 self.sessions.insert(
                     id,
                     Kept {
@@ -303,6 +319,9 @@ impl Hub {
                         session: launch.conversation.id().clone(),
                         backend: launch.backend,
                         sign_in: launch.sign_in,
+                        parent,
+                        doing: String::new(),
+                        steps: 0,
                         shown: Some((window, key)),
                         state: HostedState::Idle,
                     },
@@ -316,6 +335,10 @@ impl Hub {
             } => {
                 self.last = self.last.next();
                 let id = self.last;
+                let parent = match &launch.origin {
+                    crate::provider::Origin::User => None,
+                    crate::provider::Origin::Session { parent } => Some(parent.clone()),
+                };
                 self.sessions.insert(
                     id,
                     Kept {
@@ -323,6 +346,9 @@ impl Hub {
                         session: launch.conversation.id().clone(),
                         backend: launch.backend,
                         sign_in: launch.sign_in,
+                        parent,
+                        doing: String::new(),
+                        steps: 0,
                         shown: None,
                         state: HostedState::Idle,
                     },
@@ -397,6 +423,17 @@ impl Hub {
                     decision,
                 },
             }],
+            Ask::PeekHosted { request, hosted } if self.sessions.contains_key(&hosted) => {
+                vec![Step::Tell {
+                    id: hosted,
+                    command: Order::Peek { request },
+                }]
+            }
+            Ask::PeekHosted { request, hosted } => vec![Step::Answer(FromDaemon::HostedPeek {
+                request,
+                hosted,
+                steps: Vec::new(),
+            })],
             Ask::EndHosted { .. } | Ask::AnswerHosted { .. } => Vec::new(),
             Ask::ShutDown => vec![Step::ShutDown],
             Ask::Identify { key, session } => match self.shown_as(window, key) {
@@ -437,14 +474,23 @@ impl Hub {
         }
     }
 
-    pub(super) fn set_state(&mut self, id: HostedId, state: HostedState) -> Vec<Step> {
+    pub(super) fn set_activity(
+        &mut self,
+        id: HostedId,
+        activity: super::session::SessionActivity,
+    ) -> Vec<Step> {
         let Some(kept) = self.sessions.get_mut(&id) else {
             return Vec::new();
         };
-        if kept.state == state {
+        if kept.state == activity.state
+            && kept.doing == activity.doing
+            && kept.steps == activity.steps
+        {
             return Vec::new();
         }
-        kept.state = state;
+        kept.state = activity.state;
+        kept.doing = activity.doing;
+        kept.steps = activity.steps;
         vec![Step::Changed]
     }
 
@@ -469,6 +515,9 @@ impl Hub {
                 backend: kept.backend,
                 sign_in: kept.sign_in,
                 attached: kept.shown.is_some(),
+                parent: kept.parent.clone(),
+                doing: kept.doing.clone(),
+                steps: kept.steps,
                 state: kept.state.clone(),
             })
             .collect()

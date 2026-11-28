@@ -1,24 +1,47 @@
 //! What runs in the background, and the subagent or command followed in the side panel.
 
-use crate::app::{CommandOutput, Conversation, Followed, Peek, PeekView, Place, Running, Tasks};
+use std::path::Path;
+
+use crate::app::{
+    CommandOutput, Conversation, Followed, Peek, PeekTarget, PeekView, Place, Running, Tasks,
+};
 use crate::external::wire;
-use crate::present::model::{PeekStep, StepKind, TaskItem, TaskKind};
+use crate::ipc::{Hosted, HostedState};
+use crate::present::model::{LiveState, PeekStep, StepKind, TaskItem, TaskKind};
 use crate::present::{Command, Frontend};
+use crate::sessions::{self, LiveSession, MessagingName};
 
 use super::Presenter;
 use super::usage::duration_text;
 
 impl<F: Frontend> Presenter<F> {
-    /// Shows what runs besides the turn, how much of each kind, and whether a stopped turn
-    /// left it running.
-    pub fn render_tasks(&mut self, tasks: &Tasks, left_running: bool) {
+    /// Shows what runs besides the turn (native subagents, child sessions started with
+    /// `start_session`, and background commands), how much of each kind, and whether a stopped
+    /// turn left tasks running.
+    pub fn render_tasks(
+        &mut self,
+        tasks: &Tasks,
+        children: &[&Hosted],
+        left_running: bool,
+        parent_cwd: Option<&Path>,
+        live: &[LiveSession],
+    ) {
         let session = &mut self.session;
-        let kinds: Vec<wire::TaskKind> = tasks
+        let mut kinds: Vec<TaskKind> = tasks
             .running()
-            .map(|running| running.task.task_type)
+            .map(|running| task_kind(running.task.task_type))
             .collect();
-        session.tasks_summary = tasks_summary(&kinds);
-        let items: Vec<TaskItem> = tasks.running().map(task_item).collect();
+        kinds.extend(std::iter::repeat_n(TaskKind::Session, children.len()));
+        session.tasks_summary = task_kinds_summary(&kinds);
+        session.tasks_waiting = children
+            .iter()
+            .any(|child| matches!(child.state, HostedState::Waiting { .. }));
+        let mut items: Vec<TaskItem> = tasks.running().map(task_item).collect();
+        items.extend(
+            children
+                .iter()
+                .map(|child| child_session_item(child, parent_cwd, live)),
+        );
         session.tasks = items;
         session.tasks_left_running = left_running;
     }
@@ -28,38 +51,74 @@ impl<F: Frontend> Presenter<F> {
         self.command(Command::ShowTasks);
     }
 
-    /// Shows the subagent followed in the side panel, if one is, and whether it still runs.
-    pub fn render_peek(&mut self, peek: Option<&Peek>, tasks: &Tasks) {
+    /// Shows the subagent, command, or child session followed in the side panel, if one is,
+    /// and whether it still runs.
+    pub fn render_peek(&mut self, peek: Option<&Peek>, tasks: &Tasks, hosted: &[Hosted]) {
         let global = &mut self.peek;
         let Some(peek) = peek else {
             global.open = false;
+            global.can_open = false;
+            global.waiting = false;
             global.steps = Vec::new();
             global.output = Vec::new();
             return;
         };
-        let running = tasks
-            .running()
-            .any(|running| running.task.task_id == peek.task);
         global.open = true;
-        global.kind = task_kind(peek.kind);
         global.title = peek.title.as_str().into();
-        global.detail = peek_detail(peek);
-        global.running = running;
-        let (steps, lines, note): (Vec<PeekStep>, Vec<String>, String) = match &peek.view {
-            PeekView::Conversation(conversation) => (
-                conversation.steps.iter().map(peek_step).collect(),
-                Vec::new(),
-                String::new(),
-            ),
-            PeekView::Output(output) => (
-                Vec::new(),
-                output.text.lines().map(String::from).collect(),
-                output_note(output),
-            ),
-        };
-        global.steps = steps;
-        global.output = lines;
-        global.note = note;
+        match (&peek.target, &peek.view) {
+            (PeekTarget::Task(task_id), PeekView::Conversation(conversation)) => {
+                global.kind = task_kind(peek.kind);
+                global.detail = peek_detail(peek);
+                global.running = tasks
+                    .running()
+                    .any(|running| running.task.task_id == *task_id);
+                global.can_open = false;
+                global.waiting = false;
+                global.steps = conversation.steps.iter().map(peek_step).collect();
+                global.output = Vec::new();
+                global.note = String::new();
+            }
+            (PeekTarget::Task(task_id), PeekView::Output(output)) => {
+                global.kind = task_kind(peek.kind);
+                global.detail = peek_detail(peek);
+                global.running = tasks
+                    .running()
+                    .any(|running| running.task.task_id == *task_id);
+                global.can_open = false;
+                global.waiting = false;
+                global.steps = Vec::new();
+                global.output = output.text.lines().map(String::from).collect();
+                global.note = output_note(output);
+            }
+            (PeekTarget::Hosted(hosted_id), PeekView::Hosted(child)) => {
+                let current = hosted.iter().find(|item| item.id == *hosted_id);
+                global.kind = TaskKind::Session;
+                global.can_open = true;
+                global.running = current.is_some();
+                global.waiting =
+                    current.is_some_and(|item| matches!(item.state, HostedState::Waiting { .. }));
+                let state_note = match current.map(|item| &item.state) {
+                    Some(HostedState::Waiting { .. }) => "waiting for you",
+                    Some(HostedState::Busy) => "working",
+                    Some(HostedState::Idle) => "idle",
+                    None => "ended",
+                };
+                global.detail = format!("{} · {state_note}", child.backend.program());
+                global.steps = child.steps.iter().map(peek_step).collect();
+                global.output = Vec::new();
+                global.note = String::new();
+            }
+            _ => {
+                global.kind = task_kind(peek.kind);
+                global.detail = peek_detail(peek);
+                global.running = false;
+                global.can_open = false;
+                global.waiting = false;
+                global.steps = Vec::new();
+                global.output = Vec::new();
+                global.note = String::new();
+            }
+        }
     }
 }
 
@@ -116,6 +175,55 @@ pub(super) fn task_item(running: Running<'_>) -> TaskItem {
         used: used.unwrap_or_default(),
         now: now.unwrap_or_default(),
         peekable: Followed::of(task.task_type).is_some(),
+        state: LiveState::Busy,
+        can_open: false,
+        project_folder: String::new(),
+        session_id: String::new(),
+        hosted_id: String::new(),
+    }
+}
+
+fn child_session_item(child: &Hosted, parent_cwd: Option<&Path>, live: &[LiveSession]) -> TaskItem {
+    let messaging_name = MessagingName::of(&child.session, &child.cwd).to_string();
+    let title = live
+        .iter()
+        .find(|item| item.id == child.session)
+        .and_then(|item| item.title.clone())
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or(messaging_name);
+    let mut detail = child.backend.program().to_owned();
+    if parent_cwd != Some(child.cwd.as_path()) {
+        detail.push_str(" · ");
+        detail.push_str(&sessions::folder_name(&child.cwd));
+    }
+    let (state, now) = match &child.state {
+        HostedState::Waiting { question, .. } => {
+            (LiveState::Waiting, format!("Waiting: {question}"))
+        }
+        HostedState::Busy => (
+            LiveState::Busy,
+            if child.doing.is_empty() {
+                "Working".to_owned()
+            } else {
+                child.doing.clone()
+            },
+        ),
+        HostedState::Idle => (LiveState::Idle, "Idle".to_owned()),
+    };
+    let hosted_id = child.id.to_string();
+    TaskItem {
+        id: hosted_id.clone(),
+        kind: TaskKind::Session,
+        title,
+        detail,
+        used: String::new(),
+        now,
+        peekable: true,
+        state,
+        can_open: true,
+        project_folder: child.cwd.to_string_lossy().into_owned(),
+        session_id: child.session.as_str().to_owned(),
+        hosted_id,
     }
 }
 
@@ -127,6 +235,7 @@ pub(super) fn peek_detail(peek: &Peek) -> String {
         }) => format!("Agent · {agent}"),
         PeekView::Conversation(_) => "Agent".to_owned(),
         PeekView::Output(_) => "Shell command".to_owned(),
+        PeekView::Hosted(child) => child.backend.program().to_owned(),
     }
 }
 
@@ -184,9 +293,16 @@ pub(super) fn task_used(usage: wire::TaskUsage) -> String {
 }
 
 /// Says how much runs of each kind, the most common first: "2 agents, 1 command".
+#[cfg(test)]
 pub(super) fn tasks_summary(kinds: &[wire::TaskKind]) -> String {
+    let mapped: Vec<TaskKind> = kinds.iter().map(|kind| task_kind(*kind)).collect();
+    task_kinds_summary(&mapped)
+}
+
+fn task_kinds_summary(kinds: &[TaskKind]) -> String {
     [
         TaskKind::Agent,
+        TaskKind::Session,
         TaskKind::Command,
         TaskKind::Workflow,
         TaskKind::Monitor,
@@ -194,12 +310,10 @@ pub(super) fn tasks_summary(kinds: &[wire::TaskKind]) -> String {
     ]
     .into_iter()
     .filter_map(|kind| {
-        let count = kinds
-            .iter()
-            .filter(|task_type| task_kind(**task_type) == kind)
-            .count();
+        let count = kinds.iter().filter(|item| **item == kind).count();
         let (one, many) = match kind {
             TaskKind::Agent => ("agent", "agents"),
+            TaskKind::Session => ("session", "sessions"),
             TaskKind::Command => ("command", "commands"),
             TaskKind::Workflow => ("workflow", "workflows"),
             TaskKind::Monitor => ("monitor", "monitors"),

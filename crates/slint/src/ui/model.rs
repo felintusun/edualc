@@ -348,6 +348,7 @@ impl ToSlint for present::TaskKind {
     fn to_slint(&self, _: &Drawing) -> Self::Slint {
         match self {
             Self::Agent => slint_ui::TaskKind::Agent,
+            Self::Session => slint_ui::TaskKind::Session,
             Self::Command => slint_ui::TaskKind::Command,
             Self::Workflow => slint_ui::TaskKind::Workflow,
             Self::Monitor => slint_ui::TaskKind::Monitor,
@@ -702,6 +703,11 @@ impl ToSlint for present::TaskItem {
             used: self.used.to_slint(images),
             now: self.now.to_slint(images),
             peekable: self.peekable.to_slint(images),
+            state: self.state.to_slint(images),
+            can_open: self.can_open.to_slint(images),
+            project_folder: self.project_folder.to_slint(images),
+            session_id: self.session_id.to_slint(images),
+            hosted_id: self.hosted_id.to_slint(images),
         }
     }
 }
@@ -917,6 +923,9 @@ pub(super) fn apply_session(
     }
     if old.is_none_or(|old| old.tasks_summary != new.tasks_summary) {
         global.set_tasks_summary(new.tasks_summary.to_slint(images));
+    }
+    if old.is_none_or(|old| old.tasks_waiting != new.tasks_waiting) {
+        global.set_tasks_waiting(new.tasks_waiting.to_slint(images));
     }
     if old.is_none_or(|old| old.tasks_left_running != new.tasks_left_running) {
         global.set_tasks_left_running(new.tasks_left_running.to_slint(images));
@@ -1235,6 +1244,12 @@ pub(super) fn apply_peek(
     }
     if old.is_none_or(|old| old.running != new.running) {
         global.set_running(new.running.to_slint(images));
+    }
+    if old.is_none_or(|old| old.can_open != new.can_open) {
+        global.set_can_open(new.can_open.to_slint(images));
+    }
+    if old.is_none_or(|old| old.waiting != new.waiting) {
+        global.set_waiting(new.waiting.to_slint(images));
     }
     match old {
         Some(old) if old.steps != new.steps => {

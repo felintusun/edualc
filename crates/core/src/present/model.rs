@@ -259,6 +259,7 @@ pub enum Activity {
 pub enum TaskKind {
     #[default]
     Agent,
+    Session,
     Command,
     Workflow,
     Monitor,
@@ -478,6 +479,11 @@ pub struct TaskItem {
     pub used: String,
     pub now: String,
     pub peekable: bool,
+    pub state: LiveState,
+    pub can_open: bool,
+    pub project_folder: String,
+    pub session_id: String,
+    pub hosted_id: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -592,6 +598,7 @@ pub struct Session {
     pub activity: Activity,
     pub tasks: Vec<TaskItem>,
     pub tasks_summary: String,
+    pub tasks_waiting: bool,
     pub tasks_left_running: bool,
     pub context: String,
     pub context_fraction: f32,
@@ -682,6 +689,8 @@ pub struct Peek {
     pub title: String,
     pub detail: String,
     pub running: bool,
+    pub can_open: bool,
+    pub waiting: bool,
     pub steps: Vec<PeekStep>,
     pub output: Vec<String>,
     pub note: String,

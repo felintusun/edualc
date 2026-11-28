@@ -1,7 +1,7 @@
 //! Peeking into a task in the side panel, read only: a subagent's transcript, or what a
 //! background command printed.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -11,10 +11,15 @@ use crate::chat::strip_ansi;
 use crate::external::wire::{
     ContentBlock, ControlRequest, TaskId, TaskKind, TaskOutput, TranscriptLine, UserContent,
 };
-use crate::ipc::{Place, Read, Target, Watched};
+use crate::ids::SessionId;
+use crate::ipc::{self, HostedId, HostedState, Place, Read, Target, ToDaemon, Watched};
+use crate::link;
+use crate::overview::SessionRef;
+use crate::provider::Backend;
+use crate::sessions::MessagingName;
 use crate::tools::{self, Depth};
 
-use super::{App, Event, Reading, Refresh, Request};
+use super::{App, Event, Reading, Refresh, Request, SessionTarget};
 use crate::present::Frontend;
 
 /// How often a followed command's output is asked for while it runs.
@@ -47,7 +52,7 @@ impl<F: Frontend> App<F> {
         };
         self.close_peek();
         self.peek = Some(Peek {
-            task,
+            target: PeekTarget::Task(task),
             title,
             kind,
             view,
@@ -67,6 +72,130 @@ impl<F: Frontend> App<F> {
         }
     }
 
+    /// Shows a hosted child session in the side panel, followed read-only as it works.
+    pub(super) fn open_hosted_peek(&mut self, hosted_id: HostedId) {
+        let Some(hosted) = self
+            .hosted
+            .iter()
+            .find(|item| item.id == hosted_id)
+            .cloned()
+        else {
+            return;
+        };
+        let title = self
+            .live
+            .iter()
+            .find(|live| live.id == hosted.session)
+            .and_then(|live| live.title.clone())
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| MessagingName::of(&hosted.session, &hosted.cwd).to_string());
+        let busy = matches!(hosted.state, HostedState::Busy);
+        self.close_peek();
+        self.peek = Some(Peek {
+            target: PeekTarget::Hosted(hosted.id),
+            title,
+            kind: TaskKind::LocalAgent,
+            view: PeekView::Hosted(HostedPeek {
+                session: hosted.session,
+                cwd: hosted.cwd,
+                backend: hosted.backend,
+                steps: Vec::new(),
+                steps_seen: hosted.steps,
+            }),
+        });
+        self.redraw.peek = true;
+        self.request_hosted_peek(hosted.id);
+        if busy {
+            self.start_polling();
+        }
+    }
+
+    /// Refreshes a peeked child session when the daemon reports new steps or a state change.
+    pub(super) fn refresh_hosted_peek(&mut self) {
+        let Some(Peek {
+            target: PeekTarget::Hosted(hosted_id),
+            view: PeekView::Hosted(hosted_peek),
+            ..
+        }) = self.peek.as_mut()
+        else {
+            return;
+        };
+        let hosted_id = *hosted_id;
+        let Some(hosted) = self.hosted.iter().find(|item| item.id == hosted_id) else {
+            self.polling.stop();
+            return;
+        };
+        let busy = matches!(hosted.state, HostedState::Busy);
+        let steps_changed = hosted.steps != hosted_peek.steps_seen;
+        hosted_peek.steps_seen = hosted.steps;
+        if steps_changed {
+            self.request_hosted_peek(hosted_id);
+        }
+        if busy {
+            self.start_polling();
+        } else {
+            self.polling.stop();
+        }
+    }
+
+    /// Takes the recent steps the daemon sent for a peeked child session.
+    pub(super) fn hosted_peek_read(&mut self, hosted_id: HostedId, steps: Vec<ipc::HostedStep>) {
+        let Some(Peek {
+            target: PeekTarget::Hosted(target_id),
+            view: PeekView::Hosted(hosted_peek),
+            ..
+        }) = self.peek.as_mut()
+        else {
+            return;
+        };
+        if *target_id != hosted_id {
+            return;
+        }
+        hosted_peek.steps = steps
+            .into_iter()
+            .map(|step| Step {
+                kind: match step.kind {
+                    ipc::HostedStepKind::Asked => StepKind::Asked,
+                    ipc::HostedStepKind::Said => StepKind::Said,
+                    ipc::HostedStepKind::Called => StepKind::Called,
+                },
+                title: step.title,
+                text: step.text,
+            })
+            .collect();
+        self.redraw.peek = true;
+    }
+
+    /// Opens the currently peeked child session in full in this window.
+    pub(super) fn open_peeked_session(&mut self) {
+        let target = match self.peek.as_ref() {
+            Some(Peek {
+                target: PeekTarget::Hosted(hosted),
+                view: PeekView::Hosted(peek),
+                ..
+            }) => Some(SessionTarget {
+                folder: peek.cwd.clone(),
+                opens: SessionRef::Hosted {
+                    hosted: *hosted,
+                    session: peek.session.clone(),
+                },
+            }),
+            _ => None,
+        };
+        if let Some(target) = target {
+            self.close_peek();
+            self.jump_to(target);
+        }
+    }
+
+    fn request_hosted_peek(&mut self, hosted: HostedId) {
+        self.last_act = self.last_act.next();
+        let request = self.last_act;
+        if link::send(&self.link, ToDaemon::PeekHosted { request, hosted }).is_err() {
+            tracing::debug!("daemon gone before hosted peek request");
+        }
+    }
+
     /// Returns where subagent `task` of the session shown keeps its transcript, beside the
     /// session's.
     fn subagent_transcript(&self, task: &TaskId) -> Option<Place> {
@@ -83,7 +212,7 @@ impl<F: Frontend> App<F> {
     fn conversation(&mut self) -> Option<&mut Conversation> {
         match self.peek.as_mut().map(|peek| &mut peek.view) {
             Some(PeekView::Conversation(conversation)) => Some(conversation),
-            Some(PeekView::Output(_)) | None => None,
+            Some(PeekView::Output(_) | PeekView::Hosted(_)) | None => None,
         }
     }
 
@@ -91,7 +220,7 @@ impl<F: Frontend> App<F> {
     fn output(&mut self) -> Option<&mut CommandOutput> {
         match self.peek.as_mut().map(|peek| &mut peek.view) {
             Some(PeekView::Output(output)) => Some(output),
-            Some(PeekView::Conversation(_)) | None => None,
+            Some(PeekView::Conversation(_) | PeekView::Hosted(_)) | None => None,
         }
     }
 
@@ -103,10 +232,30 @@ impl<F: Frontend> App<F> {
             .start(POLL_OUTPUT, self.events.clone(), || Event::PollOutput);
     }
 
-    /// Asks Claude Code for the followed command's output, unless the last question is still
-    /// out; stops polling once there is nothing more to ask.
+    /// Asks Claude Code for the followed command's output (or refreshes a live hosted child
+    /// session), stopping once there is nothing more to poll.
     pub(super) fn poll_output(&mut self) {
-        let task = self.peek.as_ref().map(|peek| peek.task.clone());
+        if let Some(Peek {
+            target: PeekTarget::Hosted(hosted_id),
+            ..
+        }) = self.peek.as_ref()
+        {
+            let hosted_id = *hosted_id;
+            let busy = self
+                .hosted
+                .iter()
+                .find(|item| item.id == hosted_id)
+                .is_some_and(|item| matches!(item.state, HostedState::Busy));
+            self.request_hosted_peek(hosted_id);
+            if !busy {
+                self.polling.stop();
+            }
+            return;
+        }
+        let task = match self.peek.as_ref().map(|peek| &peek.target) {
+            Some(PeekTarget::Task(task)) => Some(task.clone()),
+            Some(PeekTarget::Hosted(_)) | None => None,
+        };
         let running = task.as_ref().is_some_and(|task| {
             self.status
                 .tasks
@@ -135,7 +284,10 @@ impl<F: Frontend> App<F> {
 
     /// Takes what Claude Code says the command printed, or why it doesn't.
     pub(super) fn output_told(&mut self, task: &TaskId, answer: Result<Value, String>) {
-        if self.peek.as_ref().is_none_or(|peek| &peek.task != task) {
+        if !matches!(
+            self.peek.as_ref().map(|peek| &peek.target),
+            Some(PeekTarget::Task(current)) if current == task
+        ) {
             return;
         }
         let Some(output) = self.output() else {
@@ -159,7 +311,7 @@ impl<F: Frontend> App<F> {
     pub(super) fn peeks_at(&self, watched: Watched) -> bool {
         match self.peek.as_ref().map(|peek| &peek.view) {
             Some(PeekView::Conversation(conversation)) => conversation.following == Some(watched),
-            Some(PeekView::Output(_)) | None => false,
+            Some(PeekView::Output(_) | PeekView::Hosted(_)) | None => false,
         }
     }
 
@@ -168,12 +320,15 @@ impl<F: Frontend> App<F> {
         let Some(peek) = self.peek.as_mut() else {
             return;
         };
+        let PeekTarget::Task(task) = &peek.target else {
+            return;
+        };
         let PeekView::Conversation(conversation) = &mut peek.view else {
             return;
         };
         if conversation.reading.wanted() {
             let (task, place, from) = (
-                peek.task.clone(),
+                task.clone(),
                 conversation.place.clone(),
                 conversation.offset,
             );
@@ -189,7 +344,10 @@ impl<F: Frontend> App<F> {
         let Some(cwd) = self.location.cwd().map(Path::to_path_buf) else {
             return;
         };
-        if self.peek.as_ref().is_none_or(|peek| &peek.task != task) {
+        if !matches!(
+            self.peek.as_ref().map(|peek| &peek.target),
+            Some(PeekTarget::Task(current)) if current == task
+        ) {
             return;
         }
         let Some(conversation) = self.conversation() else {
@@ -252,11 +410,18 @@ impl Followed {
     }
 }
 
-/// The task peeked into.
+/// What the peek panel is following: a native background task/subagent or a hosted child session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PeekTarget {
+    Task(TaskId),
+    Hosted(HostedId),
+}
+
+/// The task or child session peeked into.
 #[derive(Debug)]
 pub struct Peek {
-    pub task: TaskId,
-    /// What it was started for.
+    pub target: PeekTarget,
+    /// What it was started for, or the child session's title/name.
     pub title: String,
     pub kind: TaskKind,
     pub view: PeekView,
@@ -266,6 +431,17 @@ pub struct Peek {
 pub enum PeekView {
     Conversation(Conversation),
     Output(CommandOutput),
+    Hosted(HostedPeek),
+}
+
+/// A child session started via `start_session`, followed read-only from the daemon's live steps.
+#[derive(Debug)]
+pub struct HostedPeek {
+    pub session: SessionId,
+    pub cwd: PathBuf,
+    pub backend: Backend,
+    pub steps: Vec<Step>,
+    steps_seen: u32,
 }
 
 /// A subagent's conversation, and how far its transcript was read.

@@ -62,6 +62,7 @@ pub async fn run(line: Line) {
             ToDaemon::ShutDown
             | ToDaemon::EndHosted { .. }
             | ToDaemon::AnswerHosted { .. }
+            | ToDaemon::PeekHosted { .. }
             | ToDaemon::ChangeSettings(_)
             | ToDaemon::Watch { .. }
             | ToDaemon::Unwatch(_)

@@ -435,6 +435,9 @@ mod tests {
             backend: Backend::Claude,
             sign_in: SignInWith::Account,
             attached,
+            parent: None,
+            doing: String::new(),
+            steps: 0,
             state,
         };
         // A new one, with no transcript yet, that Claude Code's record lists too: once.
@@ -518,6 +521,9 @@ mod tests {
             backend: Backend::Claude,
             sign_in: SignInWith::ApiKey,
             attached: false,
+            parent: None,
+            doing: String::new(),
+            steps: 0,
             state: crate::ipc::HostedState::Idle,
         }];
         let rows = rows(&Listing {
