@@ -28,7 +28,11 @@ async fn served() -> Served {
     let fingerprint = Fingerprint::of(&certificate);
     let tls = ipc::tls::server(certificate, made.signing_key.serialize_der()).expect("TLS serves");
     let (lines, taken) = mpsc::channel(8);
-    let app = net::router(Access::new(Token::new("secret".to_owned()), lines));
+    let app = net::router(Access::new(
+        Token::new("secret".to_owned()),
+        fingerprint,
+        lines,
+    ));
     let port = {
         let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
         probe.local_addr().expect("its address").port()
@@ -72,10 +76,12 @@ fn binary(message: &impl serde::Serialize) -> Message {
     Message::Binary(ipc::frame(message).expect("a frame").into())
 }
 
-fn auth(token: &str) -> Message {
-    binary(&Auth {
-        token: Token::new(token.to_owned()),
-    })
+fn auth(token: &str, protocol: u32, fingerprint: Option<Fingerprint>) -> Message {
+    binary(&Auth::bind(
+        &Token::new(token.to_owned()),
+        protocol,
+        fingerprint,
+    ))
 }
 
 async fn next(client: &mut Client) -> Option<Message> {
@@ -92,7 +98,10 @@ async fn next(client: &mut Client) -> Option<Message> {
 async fn a_line_with_the_token_is_a_window_of_the_daemon() {
     let mut served = served().await;
     let mut client = connect(&served, PROTOCOL).await.expect("the line opens");
-    client.send(auth("secret")).await.expect("sent");
+    client
+        .send(auth("secret", PROTOCOL, Some(served.fingerprint)))
+        .await
+        .expect("sent");
     client
         .send(binary(&ToDaemon::Hello { protocol: PROTOCOL }))
         .await
@@ -121,12 +130,59 @@ async fn a_line_with_the_token_is_a_window_of_the_daemon() {
 async fn a_wrong_token_is_refused_and_no_line_is_made() {
     let mut served = served().await;
     let mut client = connect(&served, PROTOCOL).await.expect("the line opens");
-    client.send(auth("secreT")).await.expect("sent");
+    client
+        .send(auth("secreT", PROTOCOL, Some(served.fingerprint)))
+        .await
+        .expect("sent");
     match next(&mut client).await {
         Some(Message::Close(Some(frame))) => assert_eq!(u16::from(frame.code), 4401),
         other => panic!("closed as refused, not {other:?}"),
     }
     assert!(served.lines.try_recv().is_err(), "no line for it");
+}
+
+#[tokio::test]
+async fn an_auth_frame_with_drifted_protocol_or_fingerprint_is_refused() {
+    let mut served = served().await;
+
+    // HTTP query asks for PROTOCOL, but Auth frame claims PROTOCOL - 1.
+    let mut drifted_protocol = connect(&served, PROTOCOL).await.expect("the line opens");
+    drifted_protocol
+        .send(auth("secret", PROTOCOL - 1, Some(served.fingerprint)))
+        .await
+        .expect("sent");
+    match next(&mut drifted_protocol).await {
+        Some(Message::Close(Some(frame))) => assert_eq!(u16::from(frame.code), 4401),
+        other => panic!("closed as refused on protocol drift, not {other:?}"),
+    }
+
+    // Valid token, valid protocol, wrong server certificate fingerprint.
+    let mut wrong_fp = connect(&served, PROTOCOL).await.expect("the line opens");
+    wrong_fp
+        .send(auth(
+            "secret",
+            PROTOCOL,
+            Some(Fingerprint::of(b"different certificate")),
+        ))
+        .await
+        .expect("sent");
+    match next(&mut wrong_fp).await {
+        Some(Message::Close(Some(frame))) => assert_eq!(u16::from(frame.code), 4401),
+        other => panic!("closed as refused on fingerprint mismatch, not {other:?}"),
+    }
+
+    // Valid token, valid protocol, omitted fingerprint against a TLS server.
+    let mut missing_fp = connect(&served, PROTOCOL).await.expect("the line opens");
+    missing_fp
+        .send(auth("secret", PROTOCOL, None))
+        .await
+        .expect("sent");
+    match next(&mut missing_fp).await {
+        Some(Message::Close(Some(frame))) => assert_eq!(u16::from(frame.code), 4401),
+        other => panic!("closed as refused on missing fingerprint, not {other:?}"),
+    }
+
+    assert!(served.lines.try_recv().is_err(), "no line for any");
 }
 
 #[tokio::test]

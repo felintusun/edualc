@@ -14,6 +14,7 @@ use tokio::time::Instant;
 
 use super::listener::Hearing;
 use crate::daemon::Line;
+use crate::ipc::pairing::Fingerprint;
 use crate::ipc::{self, Auth, Deframer, FromDaemon, MAX_FRAME, PROTOCOL, ToDaemon, Token};
 
 /// How long a line has to show its token.
@@ -29,27 +30,37 @@ const SILENT: Duration = Duration::from_secs(45);
 /// The close code of a line that shows a wrong token (an application's, in 4000–4999).
 const REFUSED: CloseCode = 4401;
 
+/// What a paired TLS line must prove knowledge of and channel-bind to.
+#[derive(Debug, Clone)]
+struct Secret {
+    token: Token,
+    fingerprint: Fingerprint,
+}
+
 /// What a line is checked against, and where it goes once it passes.
 #[derive(Debug, Clone)]
 pub struct Access {
-    /// What a line must show; none for the demo, which runs nothing and holds no secret.
-    token: Option<Token>,
+    /// What a line must prove; none for the demo, which runs nothing and holds no secret.
+    secret: Option<Secret>,
     lines: mpsc::Sender<Line>,
 }
 
 impl Access {
     #[must_use]
-    pub fn new(token: Token, lines: mpsc::Sender<Line>) -> Self {
+    pub fn new(token: Token, fingerprint: Fingerprint, lines: mpsc::Sender<Line>) -> Self {
         Self {
-            token: Some(token),
+            secret: Some(Secret { token, fingerprint }),
             lines,
         }
     }
 
-    /// For the demo: any token, in the first frame as ever, is let in.
+    /// For the demo: any proof carrying the negotiated protocol is let in.
     #[must_use]
     pub fn demo(lines: mpsc::Sender<Line>) -> Self {
-        Self { token: None, lines }
+        Self {
+            secret: None,
+            lines,
+        }
     }
 }
 
@@ -74,26 +85,26 @@ async fn line(
     heard: Option<axum::Extension<axum::extract::ConnectInfo<Hearing>>>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    if protocol != Some(PROTOCOL) {
+    let Some(protocol) = protocol.filter(|&p| p == PROTOCOL) else {
         return (
             StatusCode::CONFLICT,
             format!("edualcd speaks protocol {PROTOCOL}"),
         )
             .into_response();
-    }
+    };
     upgrade
         .max_message_size(MAX_FRAME)
         .max_frame_size(MAX_FRAME)
         .on_upgrade(move |socket| {
             // Served over TLS, the connection says when it last read; the demo's, in plain, not.
             let heard = heard.map(|axum::Extension(axum::extract::ConnectInfo(heard))| heard);
-            carry(socket, heard, access)
+            carry(socket, heard, protocol, access)
         })
 }
 
 /// Lets a line in or closes it, then carries it.
-async fn carry(mut socket: WebSocket, heard: Option<Hearing>, access: Access) {
-    match let_in(&mut socket, access.token.as_ref()).await {
+async fn carry(mut socket: WebSocket, heard: Option<Hearing>, protocol: u32, access: Access) {
+    match let_in(&mut socket, protocol, access.secret.as_ref()).await {
         Ok(()) => {}
         Err(Unadmitted::Refused) => {
             tracing::info!("a line refused: it didn't show the token");
@@ -130,9 +141,13 @@ enum Unadmitted {
     Silent,
 }
 
-/// Checks that the line's first frame shows `token`, or any if there is none to show, in time
-/// and within its size.
-async fn let_in(socket: &mut WebSocket, token: Option<&Token>) -> Result<(), Unadmitted> {
+/// Checks that the line's first frame proves `secret` bound to `protocol` (or carries `protocol`
+/// on a demo server), in time and within its size.
+async fn let_in(
+    socket: &mut WebSocket,
+    protocol: u32,
+    secret: Option<&Secret>,
+) -> Result<(), Unadmitted> {
     let first = tokio::time::timeout(AUTH_WITHIN, socket.recv())
         .await
         .map_err(|_late| Unadmitted::Silent)?;
@@ -144,8 +159,10 @@ async fn let_in(socket: &mut WebSocket, token: Option<&Token>) -> Result<(), Una
         Some(Err(_)) | None => return Err(Unadmitted::Silent),
     };
     let admitted = frame.len() <= MOST_AUTH
-        && ipc::deframe::<Auth>(&frame)
-            .is_ok_and(|auth| token.is_none_or(|token| token.admits(&auth.token)));
+        && ipc::deframe::<Auth>(&frame).is_ok_and(|auth| match secret {
+            Some(secret) => auth.verifies(&secret.token, protocol, Some(secret.fingerprint)),
+            None => auth.protocol == protocol,
+        });
     if admitted {
         Ok(())
     } else {

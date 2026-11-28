@@ -16,6 +16,12 @@ impl Fingerprint {
     pub fn of(certificate: &[u8]) -> Self {
         Self(sha2::Sha256::digest(certificate).into())
     }
+
+    /// Returns the raw SHA-256 bytes of the certificate.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
 }
 
 impl fmt::Display for Fingerprint {

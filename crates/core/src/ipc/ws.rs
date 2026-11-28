@@ -143,15 +143,15 @@ async fn reach(server: &Server, addresses: &[SocketAddr]) -> Result<Line, Error>
         }
         Err(error) => return Err(error.into()),
     };
-    // The token is in no address, which proxies and servers log: the line's first frame shows
-    // it.
-    send(
-        &mut socket,
-        &Auth {
-            token: server.token(),
-        },
-    )
-    .await?;
+    // The token never appears in the address or raw on the wire: the line's first frame carries an
+    // HMAC-SHA256 proof bound to the negotiated protocol and pinned certificate fingerprint.
+    let auth = match server {
+        Server::Paired(pairing) => {
+            Auth::bind(&pairing.token, super::PROTOCOL, Some(pairing.fingerprint))
+        }
+        Server::Demo(_) => Auth::demo(super::PROTOCOL),
+    };
+    send(&mut socket, &auth).await?;
     Ok(socket)
 }
 
@@ -285,8 +285,8 @@ mod tests {
             .expect("handshake");
             let auth: Auth = recv(&mut socket, &mut Deframer::default())
                 .await
-                .expect("the token");
-            (asked, auth.token.is_empty())
+                .expect("the auth frame");
+            (asked, auth == Auth::demo(PROTOCOL))
         });
         let server = Server::Demo(Demo {
             host: "127.0.0.1".to_owned(),
@@ -341,9 +341,7 @@ mod tests {
         let mut socket = client(window_end).await;
         send(
             &mut socket,
-            &Auth {
-                token: Token::new("wrong".to_owned()),
-            },
+            &Auth::bind(&Token::new("wrong".to_owned()), PROTOCOL, None),
         )
         .await
         .expect("sent");

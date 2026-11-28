@@ -5,6 +5,7 @@ pub use web::open;
 
 #[cfg(feature = "web")]
 mod web {
+    use edualc_core::ipc::pairing::Fingerprint;
     use edualc_core::ipc::{self, Auth, Deframer, FromDaemon, ToDaemon, Token};
     use futures_util::stream::{SplitSink, SplitStream};
     use futures_util::{SinkExt, StreamExt};
@@ -20,8 +21,12 @@ mod web {
         deframer: Deframer<FromDaemon>,
     }
 
-    /// Opens the line on the page's own server, and shows it the page's token.
-    pub async fn open(token: &str) -> Result<(Sender, Receiver), String> {
+    /// Opens the line on the page's own server, and proves its token bound to protocol and
+    /// certificate fingerprint.
+    pub async fn open(
+        token: &str,
+        fingerprint: Option<Fingerprint>,
+    ) -> Result<(Sender, Receiver), String> {
         let location = web_sys::window().ok_or("no window")?.location();
         let host = location
             .host()
@@ -34,9 +39,11 @@ mod web {
         let socket = WebSocket::open(&url).map_err(|error| error.to_string())?;
         let (sink, stream) = socket.split();
         let mut sender = Sender(sink);
-        let auth = ipc::frame(&Auth {
-            token: Token::new(token.to_owned()),
-        })
+        let auth = ipc::frame(&Auth::bind(
+            &Token::new(token.to_owned()),
+            ipc::PROTOCOL,
+            fingerprint,
+        ))
         .map_err(|error| error.to_string())?;
         sender
             .0

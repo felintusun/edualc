@@ -122,7 +122,7 @@ async fn serve(
     let lingers = options.network.is_some();
     let mut network = options.network.map(|config| {
         let (lines, taken) = mpsc::channel(QUEUE);
-        let access = crate::net::Access::new(config.token, lines);
+        let access = crate::net::Access::new(config.token, config.fingerprint, lines);
         let line = crate::net::router(access);
         let app = match config.page {
             Some(page) => page.merge(line),

@@ -118,24 +118,31 @@ pub fn Fonts() -> Element {
     }
 }
 
-/// Reads the page's address: its token, and the folder it is to open (`#token=…&dir=…`).
+/// Reads the page's address: its token, server certificate fingerprint, and the folder it is to
+/// open (`#token=…&fingerprint=…&dir=…`).
 #[cfg(feature = "web")]
-fn address() -> (String, Option<String>) {
+fn address() -> (
+    String,
+    Option<edualc_core::ipc::pairing::Fingerprint>,
+    Option<String>,
+) {
     use edualc_core::ipc::pairing::decoded;
     let hash = web_sys::window()
         .and_then(|window| window.location().hash().ok())
         .unwrap_or_default();
     let mut token = String::new();
+    let mut fingerprint = None;
     let mut dir = None;
     for pair in hash.trim_start_matches('#').split('&') {
         match pair.split_once('=') {
             // As the browser keeps it: what a URL may not hold (a space, say) `%`-escaped.
             Some(("token", value)) => token = decoded(value),
+            Some(("fingerprint", value)) => fingerprint = decoded(value).parse().ok(),
             Some(("dir", value)) => dir = Some(decoded(value)),
             Some(_) | None => {}
         }
     }
-    (token, dir)
+    (token, fingerprint, dir)
 }
 
 #[cfg(any(feature = "web", feature = "mobile"))]
@@ -186,9 +193,9 @@ async fn run(view: View) {
         let mut page = view.page;
         page.write().lost = Some(why);
     };
-    let (token, dir) = address();
+    let (token, fingerprint, dir) = address();
     tracing::debug!("opening the line to the daemon");
-    let (mut sender, mut receiver) = match crate::line::open(&token).await {
+    let (mut sender, mut receiver) = match crate::line::open(&token, fingerprint).await {
         Ok(line) => line,
         Err(error) => return lost(format!("No line to edualc's daemon: {error}")),
     };

@@ -8,11 +8,12 @@ pub mod state;
 pub use line::{Access, router};
 pub use listener::{serve, serve_plain};
 
-/// What the daemon's network side is told: where to listen, with what TLS, and the token a line
-/// must show.
+/// What the daemon's network side is told: where to listen, with what TLS, its certificate
+/// fingerprint, and the token a line must prove knowledge of.
 pub struct Config {
     pub listen: std::net::SocketAddr,
     pub tls: rustls::ServerConfig,
+    pub fingerprint: crate::ipc::pairing::Fingerprint,
     pub token: crate::ipc::Token,
     /// What else is served over the same connections: a page and its files.
     pub page: Option<axum::Router>,

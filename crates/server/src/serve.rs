@@ -143,6 +143,7 @@ fn network(
         network: Some(net::Config {
             listen,
             tls,
+            fingerprint: pairing.fingerprint,
             token,
             page: Some(dioxus::server::router(crate::web::App)),
         }),
