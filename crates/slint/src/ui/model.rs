@@ -217,6 +217,16 @@ impl ToSlint for present::ChangeReview {
     }
 }
 
+impl ToSlint for present::ChangeLayout {
+    type Slint = slint_ui::ChangeLayout;
+    fn to_slint(&self, _: &Drawing) -> Self::Slint {
+        match self {
+            Self::Folders => slint_ui::ChangeLayout::Folders,
+            Self::Recent => slint_ui::ChangeLayout::Recent,
+        }
+    }
+}
+
 impl ToSlint for present::DiffRowKind {
     type Slint = slint_ui::DiffRowKind;
     fn to_slint(&self, _: &Drawing) -> Self::Slint {
@@ -557,6 +567,8 @@ impl ToSlint for present::ChangedFile {
             review: self.review.to_slint(images),
             comments: self.comments.to_slint(images),
             selected: self.selected.to_slint(images),
+            header: self.header.to_slint(images),
+            index: self.index.to_slint(images),
         }
     }
 }
@@ -1309,6 +1321,9 @@ pub(super) fn apply_changes(
     }
     if old.is_none_or(|old| old.scope != new.scope) {
         global.set_scope(new.scope.to_slint(images));
+    }
+    if old.is_none_or(|old| old.layout != new.layout) {
+        global.set_layout(new.layout.to_slint(images));
     }
     if old.is_none_or(|old| old.summary != new.summary) {
         global.set_summary(new.summary.to_slint(images));

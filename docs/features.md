@@ -105,6 +105,9 @@ turn says its number, how long it took and the tokens it sent and got, then what
 
 - **Last turn, Since you looked, Whole session:** which changes it shows. "Since you looked"
   starts when you last closed the view.
+- **Folders, Recent:** group files by folder, or list them by when they were last touched, newest
+  first, so you can follow what an agent is editing. The view refreshes after each turn and keeps
+  the file, diff and comment you were looking at unless that file changed again.
 - **Who changed each file:** "Claude's edit" when Claude's Edit, Write or NotebookEdit tool named
   it in that turn; "by a command" when it changed in a turn without them, as a formatter or a
   script would change it; "between turns" when it changed outside any turn.

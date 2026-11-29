@@ -124,6 +124,10 @@ impl<F: Frontend> Presenter<F> {
             changes::Scope::SinceLooked => model::ChangeScope::SinceLooked,
             changes::Scope::Session => model::ChangeScope::Session,
         };
+        global.layout = match view.layout {
+            changes::Layout::Folders => model::ChangeLayout::Folders,
+            changes::Layout::Recent => model::ChangeLayout::Recent,
+        };
         let picked = view.picked.as_ref();
         let read = match &view.listed {
             Listed::Read(read) => Some(read),
@@ -141,27 +145,32 @@ impl<F: Frontend> Presenter<F> {
                 file.path.display().to_string()
             }
         };
-        global.files = files
-            .iter()
-            .map(|file| model::ChangedFile {
-                path: shown_path(file),
-                kind: match file.kind {
-                    changes::Kind::Added => model::ChangeKind::Added,
-                    changes::Kind::Changed => model::ChangeKind::Changed,
-                    changes::Kind::Deleted => model::ChangeKind::Deleted,
-                },
-                who: match file.who {
-                    changes::Who::Agent => model::ChangeWho::Agent,
-                    changes::Who::Command => model::ChangeWho::Command,
-                    changes::Who::Both => model::ChangeWho::Both,
-                    changes::Who::BetweenTurns => model::ChangeWho::BetweenTurns,
-                },
-                added: i32::try_from(file.added).unwrap_or(i32::MAX),
-                removed: i32::try_from(file.removed).unwrap_or(i32::MAX),
-                review: change_review(file.review),
-                comments: index_for_slint(comments_on(comments, file)),
-                selected: picked
-                    .is_some_and(|picked| picked.root == file.root && picked.path == file.path),
+        global.files = changes::ordered(files, view.layout, changes::multiple_roots(files))
+            .into_iter()
+            .map(|(index, header)| {
+                let file = files.get(index).expect("an index from ordered");
+                model::ChangedFile {
+                    path: shown_path(file),
+                    kind: match file.kind {
+                        changes::Kind::Added => model::ChangeKind::Added,
+                        changes::Kind::Changed => model::ChangeKind::Changed,
+                        changes::Kind::Deleted => model::ChangeKind::Deleted,
+                    },
+                    who: match file.who {
+                        changes::Who::Agent => model::ChangeWho::Agent,
+                        changes::Who::Command => model::ChangeWho::Command,
+                        changes::Who::Both => model::ChangeWho::Both,
+                        changes::Who::BetweenTurns => model::ChangeWho::BetweenTurns,
+                    },
+                    added: i32::try_from(file.added).unwrap_or(i32::MAX),
+                    removed: i32::try_from(file.removed).unwrap_or(i32::MAX),
+                    review: change_review(file.review),
+                    comments: index_for_slint(comments_on(comments, file)),
+                    selected: picked
+                        .is_some_and(|picked| picked.root == file.root && picked.path == file.path),
+                    header,
+                    index: i32::try_from(index).unwrap_or(i32::MAX),
+                }
             })
             .collect();
         (global.summary, global.note) = match &view.listed {

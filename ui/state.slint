@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and takes
 // the callbacks; the components read them where they're shown.
 
-import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeReview, ChangeScope, CommandItem, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
 
 // The CLI process and the conversation it holds.
 export global Session {
@@ -309,6 +309,8 @@ export global Peek {
 export global Changes {
     in property <bool> open;
     in property <ChangeScope> scope;
+    // Whether files are grouped by folder or listed newest first.
+    in property <ChangeLayout> layout;
     // "3 files · +12 −4", or that nothing changed.
     in property <string> summary;
     // What the snapshots left out, why there are none, or that they are being read.
@@ -332,6 +334,7 @@ export global Changes {
     callback show;
     callback close;
     callback choose-scope(ChangeScope);
+    callback choose-layout(ChangeLayout);
     callback select(int);
     // Marks the file shown reviewed, or takes the mark off.
     callback toggle-reviewed;

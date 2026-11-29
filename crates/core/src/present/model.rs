@@ -163,6 +163,13 @@ pub enum ChangeReview {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ChangeLayout {
+    #[default]
+    Folders,
+    Recent,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum DiffRowKind {
     #[default]
     Same,
@@ -395,6 +402,8 @@ pub struct ChangedFile {
     pub review: ChangeReview,
     pub comments: i32,
     pub selected: bool,
+    pub header: String,
+    pub index: i32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -717,6 +726,7 @@ pub struct Peek {
 pub struct Changes {
     pub open: bool,
     pub scope: ChangeScope,
+    pub layout: ChangeLayout,
     pub summary: String,
     pub note: String,
     pub files: Vec<ChangedFile>,

@@ -175,6 +175,9 @@ export enum ChangeWho { agent, command, both, between-turns }
 
 export enum ChangeReview { not-reviewed, reviewed, changed-since }
 
+// How the Changes view orders files: by folder, or by when they were last touched.
+export enum ChangeLayout { folders, recent }
+
 // A file a session changed, as the Changes view lists it.
 export struct ChangedFile {
     // Its path in the session's folder, or the worktree's name and the path in it.
@@ -187,6 +190,10 @@ export struct ChangedFile {
     // Your comments on its lines, not sent yet.
     comments: int,
     selected: bool,
+    // The folder heading above the first file of a group, empty within a group or in Recent.
+    header: string,
+    // The file's place in the change set, so selection survives a different display order.
+    index: int,
 }
 
 // A line of a changed file's diff, or the gap between two hunks, with its numbers in the old

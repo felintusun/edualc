@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use crate::changes::{ChangeSet, Diff, DiffLine, FileChange, LineKind, Review, Scope};
+use crate::changes::{
+    ChangeSet, ContentId, Diff, DiffLine, FileChange, Layout, LineKind, Review, Scope,
+};
 use crate::ids::SessionId;
 use crate::ipc::{Act, Read};
 
@@ -14,6 +16,8 @@ use crate::present::Frontend;
 pub struct ChangesView {
     pub session: SessionId,
     pub scope: Scope,
+    /// How the files are ordered while the view is open.
+    pub layout: Layout,
     pub listed: Listed<ChangeSet>,
     /// The file whose diff is shown.
     pub picked: Option<Picked>,
@@ -37,6 +41,9 @@ pub enum Listed<T> {
 pub struct Picked {
     pub root: PathBuf,
     pub path: PathBuf,
+    /// Scope and contents the diff was read for, so a refresh that changed neither keeps it.
+    pub scope: Scope,
+    pub now: Option<ContentId>,
     pub diff: Listed<Diff>,
 }
 
@@ -106,6 +113,7 @@ impl<F: Frontend> App<F> {
         self.changes = Some(ChangesView {
             session,
             scope: Scope::Turn,
+            layout: Layout::Recent,
             listed: Listed::Reading,
             picked: None,
             editing: None,
@@ -133,6 +141,13 @@ impl<F: Frontend> App<F> {
             view.scope = scope;
             view.listed = Listed::Reading;
             self.read_changes();
+        }
+    }
+
+    pub(super) fn choose_changes_layout(&mut self, layout: Layout) {
+        if let Some(view) = self.changes.as_mut() {
+            view.layout = layout;
+            self.redraw.changes = true;
         }
     }
 
@@ -175,8 +190,24 @@ impl<F: Frontend> App<F> {
             (Ok(_) | Err(_), _) => None,
         };
         let first = match &result {
-            Ok(changes) if !changes.files.is_empty() => Some(0),
-            Ok(_) | Err(_) => None,
+            Ok(changes) => crate::changes::ordered(
+                &changes.files,
+                view.layout,
+                crate::changes::multiple_roots(&changes.files),
+            )
+            .first()
+            .map(|(index, _)| *index),
+            Err(_) => None,
+        };
+        let unchanged = match (&result, keep, &view.picked) {
+            (Ok(changes), Some(index), Some(picked)) => {
+                picked.scope == view.scope
+                    && changes
+                        .files
+                        .get(index)
+                        .is_some_and(|file| file.now == picked.now)
+            }
+            _ => false,
         };
         view.listed = match result {
             Ok(changes) => Listed::Read(changes),
@@ -184,7 +215,8 @@ impl<F: Frontend> App<F> {
         };
         self.redraw.changes = true;
         match keep.or(first) {
-            Some(index) => self.select_changed_file(index),
+            Some(index) if !unchanged => self.select_changed_file(index),
+            Some(_) => {}
             None => {
                 if let Some(view) = self.changes.as_mut() {
                     view.picked = None;
@@ -204,10 +236,12 @@ impl<F: Frontend> App<F> {
         let Some(file) = changes.files.get(index) else {
             return;
         };
-        let (root, path) = (file.root.clone(), file.path.clone());
+        let (root, path, now) = (file.root.clone(), file.path.clone(), file.now);
         view.picked = Some(Picked {
             root: root.clone(),
             path: path.clone(),
+            scope: view.scope,
+            now,
             diff: Listed::Reading,
         });
         view.editing = None;

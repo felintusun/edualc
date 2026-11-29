@@ -413,6 +413,7 @@ pub enum Action {
     ShowChanges,
     CloseChanges,
     ChangesScope(crate::changes::Scope),
+    ChangesLayout(crate::changes::Layout),
     SelectChangedFile(usize),
     ToggleReviewed,
     EditLineComment(usize),
@@ -1677,6 +1678,7 @@ impl<F: Frontend> App<F> {
             Action::ShowChanges => self.show_changes(),
             Action::CloseChanges => self.close_changes(),
             Action::ChangesScope(scope) => self.choose_changes_scope(scope),
+            Action::ChangesLayout(layout) => self.choose_changes_layout(layout),
             Action::SelectChangedFile(index) => self.select_changed_file(index),
             Action::ToggleReviewed => self.toggle_reviewed(),
             Action::EditLineComment(row) => self.edit_line_comment(row),
@@ -4023,6 +4025,7 @@ mod tests {
                     removed: 0,
                     review: Review::NotReviewed,
                     now: None,
+                    touched: Some(100),
                 }],
                 left_out: crate::changes::LeftOut::default(),
             }),
@@ -4062,6 +4065,99 @@ mod tests {
         assert!(test.drain_daemon().iter().any(|msg| matches!(
             msg,
             ToDaemon::Act { act: Act::ChangesLooked { session: looked }, .. } if *looked == session
+        )));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_refresh_keeps_the_diff_and_comment_being_written() {
+        use crate::changes::{
+            ChangeSet, ContentId, Diff, FileChange, Kind, LeftOut, Review, Scope, Who,
+        };
+        let mut test = TestApp::start(None, Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        let session = SessionId::new_random();
+        test.app.status.session_id = Some(session.clone());
+        drop(test.drain_daemon());
+        test.send(Event::Action(Action::ShowChanges));
+        drop(test.drain_daemon());
+        let root = PathBuf::from("/app");
+        let read = |scope| Event::ChangesRead {
+            session: session.clone(),
+            scope,
+            result: Ok(ChangeSet {
+                files: vec![FileChange {
+                    root: root.clone(),
+                    path: PathBuf::from("z.rs"),
+                    kind: Kind::Changed,
+                    who: Who::Agent,
+                    added: 1,
+                    removed: 0,
+                    review: Review::NotReviewed,
+                    now: Some(ContentId([2; 32])),
+                    touched: Some(2),
+                }],
+                left_out: LeftOut::default(),
+            }),
+        };
+        test.send(read(Scope::Turn));
+        assert!(test.drain_daemon().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::Read {
+                read: Read::Diff { .. },
+                ..
+            }
+        )));
+        test.send(Event::DiffRead {
+            session: session.clone(),
+            root: root.clone(),
+            path: PathBuf::from("z.rs"),
+            result: Ok(Diff {
+                hunks: vec![crate::changes::Hunk {
+                    lines: vec![crate::changes::DiffLine {
+                        kind: crate::changes::LineKind::Same,
+                        old: Some(1),
+                        new: Some(1),
+                        text: "x".to_owned(),
+                    }],
+                }],
+                cut: false,
+            }),
+        });
+        test.send(Event::Action(Action::EditLineComment(0)));
+        assert!(
+            test.app
+                .changes
+                .as_ref()
+                .is_some_and(|view| view.editing == Some(0))
+        );
+        test.send(read(Scope::Turn));
+        assert!(!test.drain_daemon().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::Read {
+                read: Read::Diff { .. },
+                ..
+            }
+        )));
+        assert!(
+            test.app
+                .changes
+                .as_ref()
+                .is_some_and(|view| view.editing == Some(0))
+        );
+        // Switching scope changes the diff baseline even when `file.now` is unchanged.
+        test.send(Event::Action(Action::ChangesScope(Scope::Session)));
+        drop(test.drain_daemon());
+        test.send(read(Scope::Session));
+        assert!(test.drain_daemon().iter().any(|msg| matches!(
+            msg,
+            ToDaemon::Read {
+                read: Read::Diff {
+                    scope: Scope::Session,
+                    ..
+                },
+                ..
+            }
         )));
     }
 
@@ -4228,6 +4324,7 @@ mod tests {
                     removed: 0,
                     review: Review::NotReviewed,
                     now: None,
+                    touched: Some(100),
                 }],
                 left_out: crate::changes::LeftOut::default(),
             }),

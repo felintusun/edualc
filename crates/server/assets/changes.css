@@ -36,6 +36,11 @@
     width: min(40%, 22em); flex: none; overflow-y: auto; border-right: 1px solid var(--divider);
     display: flex; flex-direction: column;
 }
+.changes-entry { display: contents; }
+.changes-folder {
+    margin: 0; padding: var(--space-s) var(--space-m) var(--space-xs);
+    font-size: 0.85rem; font-weight: 600; color: var(--text-secondary);
+}
 .changes-file {
     position: relative; display: flex; align-items: flex-start; gap: var(--space-s); text-align: left;
     padding: var(--space-s) var(--space-s) var(--space-s) var(--space-m);

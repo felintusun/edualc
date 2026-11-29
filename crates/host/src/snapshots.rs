@@ -208,6 +208,8 @@ impl Store {
                     removed,
                     review,
                     now,
+                    touched: after
+                        .and_then(|seen| (seen.modified_ns != 0).then_some(seen.modified_ns)),
                 });
             }
         }

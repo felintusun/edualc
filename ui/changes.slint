@@ -4,7 +4,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, DiffRow, DiffRowKind } from "types.slint";
+import { ChangedFile, ChangeKind, ChangeLayout, ChangeReview, ChangeScope, ChangeWho, DiffRow, DiffRowKind } from "types.slint";
 import { Changes, Session } from "state.slint";
 import { Caption, Icon, IconButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { CommentEditor } from "plan.slint";
@@ -32,14 +32,36 @@ component ScopeButton inherits Pressable {
     }
 }
 
+component LayoutButton inherits Pressable {
+    in property <ChangeLayout> layout;
+    in property <string> text;
+    selected: Changes.layout == root.layout;
+    height: Theme.chip;
+    border-radius: Theme.radius-m;
+    accessible-role: tab;
+    accessible-label: root.text;
+    clicked => { Changes.choose-layout(root.layout); }
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        Text {
+            text: root.text;
+            font-size: 1rem * Theme.small;
+            color: root.selected ? Theme.text : Theme.text-secondary;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
 component FileRow inherits Pressable {
     in property <ChangedFile> file;
-    in property <int> index;
     selected: root.file.selected;
     accessible-label: root.file.path;
     accessible-description: root.who-words + ", +\{root.file.added} −\{root.file.removed}"
         + (root.file.review == ChangeReview.reviewed ? ", reviewed" : root.file.review == ChangeReview.changed-since ? ", changed since you reviewed it" : "");
-    clicked => { Changes.select(root.index); }
+    clicked => { Changes.select(root.file.index); }
     property <string> who-words: root.file.who == ChangeWho.agent ? Session.agent-name + "'s edit"
         : root.file.who == ChangeWho.command ? "by a command"
         : root.file.who == ChangeWho.both ? Session.agent-name + " and a command"
@@ -198,9 +220,21 @@ component DiffRowView inherits VerticalLayout {
 }
 
 component FileList inherits ListView {
-    for file[index] in Changes.files: FileRow {
-        file: file;
-        index: index;
+    for file in Changes.files: VerticalLayout {
+        if file.header != "": HorizontalLayout {
+            padding-left: Theme.space-m;
+            padding-top: Theme.space-s;
+            padding-bottom: Theme.space-xs;
+            Text {
+                text: file.header;
+                color: Theme.text-secondary;
+                font-size: 1rem * Theme.small;
+                font-weight: 600;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+        FileRow { file: file; }
     }
 }
 
@@ -313,6 +347,22 @@ export component ChangesPanel inherits Rectangle {
                         text: "Whole session";
                         y: (parent.height - self.height) / 2;
                     }
+                    Rectangle {
+                        width: 1px;
+                        height: Theme.chip - 8px;
+                        background: Theme.divider;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    LayoutButton {
+                        layout: ChangeLayout.folders;
+                        text: "Folders";
+                        y: (parent.height - self.height) / 2;
+                    }
+                    LayoutButton {
+                        layout: ChangeLayout.recent;
+                        text: "Recent";
+                        y: (parent.height - self.height) / 2;
+                    }
                 }
                 IconButton {
                     icon: @image-url("@lucide/x.svg");
@@ -337,6 +387,14 @@ export component ChangesPanel inherits Rectangle {
                 ScopeButton {
                     scope: ChangeScope.session;
                     text: "Whole session";
+                }
+                LayoutButton {
+                    layout: ChangeLayout.folders;
+                    text: "Folders";
+                }
+                LayoutButton {
+                    layout: ChangeLayout.recent;
+                    text: "Recent";
                 }
             }
         }

@@ -2,9 +2,10 @@
 
 use dioxus::prelude::*;
 use edualc_core::app::Action;
-use edualc_core::changes::Scope;
+use edualc_core::changes::{Layout, Scope};
 use edualc_core::present::model::{
-    ChangeKind, ChangeReview, ChangeScope, ChangeWho, ChangedFile, DiffRow, DiffRowKind,
+    ChangeKind, ChangeLayout, ChangeReview, ChangeScope, ChangeWho, ChangedFile, DiffRow,
+    DiffRowKind,
 };
 
 use super::prompt::CommentEditor;
@@ -61,6 +62,10 @@ pub fn ChangesPanel() -> Element {
                     ScopeButton { scope: ChangeScope::SinceLooked, chosen: scope, "Since you looked" }
                     ScopeButton { scope: ChangeScope::Session, chosen: scope, "Whole session" }
                 }
+                div { class: "changes-scopes", role: "group", "aria-label": "How to order files",
+                    LayoutButton { layout: ChangeLayout::Folders, chosen: changes.layout, "Folders" }
+                    LayoutButton { layout: ChangeLayout::Recent, chosen: changes.layout, "Recent" }
+                }
                 IconButton {
                     icon: Lucide::X,
                     label: "Back to the conversation (Esc)",
@@ -74,8 +79,13 @@ pub fn ChangesPanel() -> Element {
             if !changes.files.is_empty() {
                 div { class: "changes-body",
                     div { class: "changes-files", role: "listbox", "aria-label": "Changed files",
-                        for (index , file) in changes.files.iter().enumerate() {
-                            FileRow { key: "{file.path}", file: file.clone(), index }
+                        for file in changes.files.iter() {
+                            div { key: "{file.path}", class: "changes-entry",
+                                if !file.header.is_empty() {
+                                    h3 { class: "changes-folder", "{file.header}" }
+                                }
+                                FileRow { file: file.clone(), index: usize::try_from(file.index).unwrap_or_default() }
+                            }
                         }
                     }
                     DiffPane {}
@@ -109,6 +119,25 @@ fn ScopeButton(scope: ChangeScope, chosen: ChangeScope, children: Element) -> El
             r#type: "button",
             "aria-pressed": "{scope == chosen}",
             onclick: move |_| view.act(Action::ChangesScope(asked)),
+            {children}
+        }
+    }
+}
+
+/// One of the two orders: grouped by folder, or newest first.
+#[component]
+fn LayoutButton(layout: ChangeLayout, chosen: ChangeLayout, children: Element) -> Element {
+    let view = use_context::<View>();
+    let asked = match layout {
+        ChangeLayout::Folders => Layout::Folders,
+        ChangeLayout::Recent => Layout::Recent,
+    };
+    rsx! {
+        button {
+            class: "changes-scope",
+            r#type: "button",
+            "aria-pressed": "{layout == chosen}",
+            onclick: move |_| view.act(Action::ChangesLayout(asked)),
             {children}
         }
     }

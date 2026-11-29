@@ -9,9 +9,9 @@ use slint::{ComponentHandle, Model as _};
 use crate::app::{Action, Event, PermissionMode, SessionTarget};
 use crate::cjk::CjkLanguage;
 use crate::generated::{
-    AppWindow, ApprovalDecision, ChangeScope, Changes, Clipboard, Composer, Focus, HanLanguage,
-    LineBreak, Nav, Peek, PeerMessages, Preferences, Program, ProjectSort, Prompt, SendKey,
-    Session, Sessions, Side, SignInWith, Transcript, Usage,
+    AppWindow, ApprovalDecision, ChangeLayout, ChangeScope, Changes, Clipboard, Composer, Focus,
+    HanLanguage, LineBreak, Nav, Peek, PeerMessages, Preferences, Program, ProjectSort, Prompt,
+    SendKey, Session, Sessions, Side, SignInWith, Transcript, Usage,
 };
 use crate::ids::{RequestId, SessionId};
 use crate::ipc::HostedId;
@@ -231,6 +231,15 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
                 ChangeScope::Turn => crate::changes::Scope::Turn,
                 ChangeScope::SinceLooked => crate::changes::Scope::SinceLooked,
                 ChangeScope::Session => crate::changes::Scope::Session,
+            }));
+        }
+    });
+    changes.on_choose_layout({
+        let actions = actions.clone();
+        move |layout| {
+            actions.send(Action::ChangesLayout(match layout {
+                ChangeLayout::Folders => crate::changes::Layout::Folders,
+                ChangeLayout::Recent => crate::changes::Layout::Recent,
             }));
         }
     });

@@ -1,7 +1,7 @@
 //! What a session changed in its folder, as the daemon's snapshots before and after each turn
 //! tell it (see `edualc-host`'s `changes`): which files, who changed them, and how.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +15,16 @@ pub enum Scope {
     SinceLooked,
     /// The whole session's.
     Session,
+}
+
+/// How the Changes view orders files: by folder, or by when they were last touched.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Layout {
+    /// Group files alphabetically by the folder they are in.
+    Folders,
+    /// List files newest first, so an agent's edits can be watched as they happen.
+    #[default]
+    Recent,
 }
 
 /// A file's contents, by their SHA-256: how the daemon keeps them, and what "reviewed" names.
@@ -73,6 +83,9 @@ pub struct FileChange {
     pub review: Review,
     /// What it holds now, which marking it reviewed names; none once deleted.
     pub now: Option<ContentId>,
+    /// When the file was last changed, in nanoseconds since the epoch; none for a deleted file
+    /// or where the system didn't say.
+    pub touched: Option<u64>,
 }
 
 /// What the snapshots leave out, so the view can say so.
@@ -107,6 +120,82 @@ impl ChangeSet {
                 removed.saturating_add(file.removed),
             )
         })
+    }
+}
+
+/// Returns whether the changes span more than one folder, as worktrees do.
+pub fn multiple_roots(files: &[FileChange]) -> bool {
+    let mut roots = files.iter().map(|file| file.root.as_path());
+    roots
+        .next()
+        .is_some_and(|first| roots.any(|root| root != first))
+}
+
+/// Returns the file at an index this module made.
+fn at(files: &[FileChange], index: usize) -> &FileChange {
+    files.get(index).expect("an index into the changes")
+}
+
+/// Returns the indices of `files` in display order, with a folder heading on the first file of
+/// each group. `multi_root` names the worktree in a heading as well as the folder.
+pub fn ordered(files: &[FileChange], layout: Layout, multi_root: bool) -> Vec<(usize, String)> {
+    let mut indices: Vec<usize> = (0..files.len()).collect();
+    let mut rows = Vec::new();
+    match layout {
+        Layout::Recent => {
+            indices.sort_by(|&left, &right| {
+                let left = at(files, left);
+                let right = at(files, right);
+                right
+                    .touched
+                    .cmp(&left.touched)
+                    .then_with(|| left.root.cmp(&right.root))
+                    .then_with(|| left.path.cmp(&right.path))
+            });
+            rows.extend(indices.into_iter().map(|index| (index, String::new())));
+        }
+        Layout::Folders => {
+            indices.sort_by(|&left, &right| {
+                let left = at(files, left);
+                let right = at(files, right);
+                heading(left, multi_root)
+                    .cmp(&heading(right, multi_root))
+                    .then_with(|| left.path.cmp(&right.path))
+                    .then_with(|| left.root.cmp(&right.root))
+            });
+            let mut previous: Option<String> = None;
+            for index in indices {
+                let name = heading(at(files, index), multi_root);
+                let first = previous.as_deref() != Some(name.as_str());
+                rows.push((index, if first { name.clone() } else { String::new() }));
+                if first {
+                    previous = Some(name);
+                }
+            }
+        }
+    }
+    rows
+}
+
+/// The folder a file is in, named for its worktree where more than one is shown.
+fn heading(file: &FileChange, multi_root: bool) -> String {
+    let folder = file.path.parent().unwrap_or(Path::new(""));
+    let within = if folder.as_os_str().is_empty() {
+        ".".to_owned()
+    } else {
+        folder.display().to_string()
+    };
+    if !multi_root {
+        return within;
+    }
+    let root = file.root.file_name().map_or_else(
+        || file.root.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    if folder.as_os_str().is_empty() {
+        root
+    } else {
+        format!("{root}/{within}")
     }
 }
 
@@ -303,6 +392,65 @@ mod tests {
         let encoded = postcard::to_stdvec(&diff).expect("encoded");
         assert!(encoded.len() < crate::ipc::MAX_MESSAGE);
         assert!(!Diff::fitted(hunks("a\n", "b\n")).cut);
+    }
+
+    fn change(root: &str, path: &str, touched: Option<u64>) -> FileChange {
+        FileChange {
+            root: PathBuf::from(root),
+            path: PathBuf::from(path),
+            kind: Kind::Changed,
+            who: Who::Agent,
+            added: 1,
+            removed: 0,
+            review: Review::NotReviewed,
+            now: None,
+            touched,
+        }
+    }
+
+    #[test]
+    fn recent_lists_the_latest_touch_first_and_deletions_last() {
+        let files = [
+            change("/app", "old.rs", Some(10)),
+            change("/app", "new.rs", Some(30)),
+            change("/app", "gone.rs", None),
+            change("/app", "middle.rs", Some(20)),
+        ];
+        assert_eq!(
+            ordered(&files, Layout::Recent, false),
+            [
+                (1, String::new()),
+                (3, String::new()),
+                (0, String::new()),
+                (2, String::new())
+            ]
+        );
+    }
+
+    #[test]
+    fn folders_group_by_folder_and_name_the_worktree_when_there_are_several() {
+        let files = [
+            change("/app", "src/main.rs", Some(10)),
+            change("/app", "README.md", Some(20)),
+            change("/work", "src/main.rs", Some(30)),
+        ];
+        assert_eq!(
+            ordered(&files, Layout::Folders, false),
+            [
+                (1, ".".to_owned()),
+                (0, "src".to_owned()),
+                (2, String::new()),
+            ]
+        );
+        assert!(multiple_roots(&files));
+        assert_eq!(
+            ordered(&files, Layout::Folders, true),
+            [
+                (1, "app".to_owned()),
+                (0, "app/src".to_owned()),
+                (2, "work/src".to_owned()),
+            ]
+        );
     }
 
     #[test]
