@@ -30,7 +30,7 @@ const SILENT: Duration = Duration::from_secs(45);
 /// The close code of a line that shows a wrong token (an application's, in 4000–4999).
 const REFUSED: CloseCode = 4401;
 
-/// What a paired TLS line must prove knowledge of and channel-bind to.
+/// What a paired TLS line's proof must be made with: the token, and this server's certificate.
 #[derive(Debug, Clone)]
 struct Secret {
     token: Token,

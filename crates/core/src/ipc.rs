@@ -706,8 +706,10 @@ pub enum InvalidApproval {
     MissingDigest,
 }
 
-/// Cryptographic attestation binding a [`PendingApproval`] rendered to the user to the exact
-/// session, request, and execution payload the daemon will answer. Compared in constant time.
+/// The SHA-256 of a [`PendingApproval`] as shown, its session and the call the daemon will
+/// answer. An answer carries it back, so that it answers the call that was shown and not one
+/// that has since taken the same request's place. Anyone can compute it: it proves nothing about
+/// who answers.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct ApprovalDigest([u8; 32]);
 
