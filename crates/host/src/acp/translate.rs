@@ -812,17 +812,21 @@ impl Translator {
         }
     }
 
+    /// Cancels your queued prompts. Other sessions' messages you let in stay queued: their
+    /// senders were told they arrived.
     fn cancel_queued_prompts(&mut self) -> Vec<Effect> {
-        std::mem::take(&mut self.queue)
-            .into_iter()
-            .filter_map(|queued| match queued {
-                Queued::User { id, .. } => Some(Effect::ToWindow(Event::CommandLifecycle {
-                    prompt: id,
+        let mut effects = Vec::new();
+        self.queue.retain(|queued| match queued {
+            Queued::User { id, .. } => {
+                effects.push(Effect::ToWindow(Event::CommandLifecycle {
+                    prompt: *id,
                     state: wire::CommandState::Cancelled,
-                })),
-                Queued::Peer(_) => None,
-            })
-            .collect()
+                }));
+                false
+            }
+            Queued::Peer(_) => true,
+        });
+        effects
     }
 
     /// Shows a `!` command as not run, in the rows shown for one: the agent has no shell
@@ -3444,6 +3448,47 @@ mod tests {
             refreshed,
             "5 completed tools should trigger mid-turn quota refresh"
         );
+    }
+
+    #[test]
+    fn an_interrupt_cancels_your_queued_prompts_and_keeps_messages_let_in() {
+        let mut translator = opened();
+        let started = translator.window_said(&prompt("First task"));
+        let first_rpc = prompt_id(&started);
+        let queued = crate::ids::PromptId::new_random();
+        drop(translator.window_said(&said(&Command::Prompt {
+            id: queued,
+            shell: Vec::new(),
+            images: Vec::new(),
+            text: "Later task".to_owned(),
+        })));
+        drop(translator.peer(
+            "<cross-session-message from-name=\"worker\">\nTests pass\n</cross-session-message>"
+                .to_owned(),
+            Some("worker"),
+            PeerMessages::LetAllIn,
+        ));
+
+        let interrupted = translator.window_said(&asks("stop-1", ControlRequest::Interrupt));
+        assert!(interrupted.iter().any(|effect| matches!(
+            effect,
+            Effect::ToWindow(Event::CommandLifecycle {
+                prompt,
+                state: wire::CommandState::Cancelled,
+            }) if *prompt == queued
+        )));
+
+        let next = translator.agent_said(&format!(
+            r#"{{"jsonrpc":"2.0","id":{first_rpc},"result":{{"stopReason":"cancelled"}}}}"#
+        ));
+        let prompted = agent_lines(&next)
+            .into_iter()
+            .find(|line| line.get("method") == Some(&json!("session/prompt")))
+            .and_then(|line| line.pointer("/params/prompt/0/text").cloned())
+            .expect("the message let in is prompted");
+        let prompted = prompted.as_str().expect("prompt text");
+        assert!(prompted.contains("Tests pass"));
+        assert!(!prompted.contains("Later task"));
     }
 
     #[test]
