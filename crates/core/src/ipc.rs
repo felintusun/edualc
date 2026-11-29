@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use web_time::SystemTime;
 
 mod frame;
+#[cfg(test)]
+pub(crate) mod generate;
 pub use frame::{Deframer, Error, MAX_FRAME, deframe, frame};
 #[cfg(not(target_arch = "wasm32"))]
 mod socket;
@@ -147,6 +149,7 @@ pub const PROTOCOL: u32 = 54;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -159,6 +162,7 @@ impl Generation {
 }
 
 /// The daemon's id for a session it runs, which a window attaches to.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -186,6 +190,7 @@ impl std::str::FromStr for HostedId {
 }
 
 /// A window's id for an [`Act`] it asked for, which the daemon's answer carries.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -198,6 +203,7 @@ impl ActId {
 }
 
 /// What the window asks of the daemon. Every field is checked where it is taken.
+#[cfg_attr(test, derive(PartialEq, Eq, bolero::TypeGenerator))]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ToDaemon {
@@ -286,8 +292,9 @@ pub enum ToDaemon {
 }
 
 /// A watch, named by the window that asked for it.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Watched(uuid::Uuid);
+pub struct Watched(#[cfg_attr(test, generator(crate::ipc::generate::uuid()))] uuid::Uuid);
 
 impl Watched {
     pub fn new() -> Self {
@@ -302,6 +309,7 @@ impl Default for Watched {
 }
 
 /// What a window watches.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Target {
     /// The records of the sessions running (`~/.claude/sessions`).
@@ -311,15 +319,21 @@ pub enum Target {
 }
 
 /// Where a transcript is, as a window knows it.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Place {
     /// Found already.
-    Path(PathBuf),
+    Path(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     /// A session's, wherever it is, as a worktree the session entered may have moved it.
-    Session { cwd: PathBuf, id: SessionId },
+    Session {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+        cwd: PathBuf,
+        id: SessionId,
+    },
     /// A subagent's, beside its session's.
     Subagent {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         cwd: PathBuf,
         id: SessionId,
         task: TaskId,
@@ -327,6 +341,7 @@ pub enum Place {
 }
 
 /// What a window reads through the daemon.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Read {
@@ -339,6 +354,7 @@ pub enum Read {
     /// A folder's sessions, newest first: `Answer::Sessions`. Those `known` are summed up
     /// again only if their transcript changed.
     Sessions {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         cwd: PathBuf,
         limit: usize,
         known: Vec<SessionInfo>,
@@ -346,14 +362,21 @@ pub enum Read {
     /// A transcript's whole lines from `from` on: `Lines`, then `Answer::Transcript`.
     Transcript { place: Place, from: u64 },
     /// The worktree a session's transcript says it entered: `Answer::Worktree`.
-    WorktreeOf { cwd: PathBuf, id: SessionId },
+    WorktreeOf {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+        cwd: PathBuf,
+        id: SessionId,
+    },
     /// `cwd` as a git worktree, if it is a linked one: `Answer::Worktree`.
-    LinkedWorktree { cwd: PathBuf },
+    LinkedWorktree {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+        cwd: PathBuf,
+    },
     /// The folder a typed path names, resolved, with a leading `~` as the home folder:
     /// `Answer::Folder`.
     TypedFolder(String),
     /// The folder at a path, such as the picker's or a worktree's, resolved: `Answer::Folder`.
-    Folder(PathBuf),
+    Folder(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     /// What a session changed in its folder, in `scope`: `Answer::Changes`.
     Changes {
         session: SessionId,
@@ -363,12 +386,15 @@ pub enum Read {
     Diff {
         session: SessionId,
         scope: crate::changes::Scope,
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         root: PathBuf,
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         path: PathBuf,
     },
     /// A program's usage and plan limits: `Answer::ProviderUsage`.
     ProviderUsage {
         backend: crate::provider::Backend,
+        #[cfg_attr(test, generator(crate::ipc::generate::optional_path()))]
         cwd: Option<PathBuf>,
     },
     /// A program's own default model and mode and the choices it offers: `Answer::ProgramDefaults`.
@@ -379,21 +405,26 @@ pub enum Read {
 }
 
 /// Why a session's changes weren't read: the daemon's words.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[error("{0}")]
 pub struct Unkept(pub String);
 
 /// A project with its recent sessions, for the start page.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectOverview {
+    #[cfg_attr(test, generator(crate::ipc::generate::path()))]
     pub path: PathBuf,
+    #[cfg_attr(test, generator(crate::ipc::generate::optional_system_time()))]
     pub modified: Option<SystemTime>,
     pub sessions: Vec<SessionInfo>,
 }
 
 /// A program's usage, as the usage panel asked for it. `report` holds at most one report; a
 /// `Vec` keeps `Answer` and `FromDaemon` small without a `Box`.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ProviderUsage {
@@ -421,6 +452,7 @@ impl ProviderUsage {
 }
 
 /// What the daemon read for a window.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Answer {
@@ -431,11 +463,14 @@ pub enum Answer {
     /// Ends a transcript's lines: where it was found, and the offset after its last whole
     /// line or why it couldn't be read.
     Transcript {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         path: PathBuf,
         read: Result<u64, Unread>,
     },
     Worktree(Option<Worktree>),
-    Folder(Result<PathBuf, String>),
+    Folder(
+        #[cfg_attr(test, generator(crate::ipc::generate::path_result()))] Result<PathBuf, String>,
+    ),
     Changes(Result<crate::changes::ChangeSet, Unkept>),
     Diff(Result<crate::changes::Diff, Unkept>),
     ProviderUsage(ProviderUsage),
@@ -444,6 +479,7 @@ pub enum Answer {
 }
 
 /// A choice offered for a program's default model or mode.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DefaultOption {
@@ -457,6 +493,7 @@ pub struct DefaultOption {
 
 /// A program's own default model and mode, read from its settings file, with the choices the
 /// program offers at runtime.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgramDefaults {
@@ -470,6 +507,7 @@ pub struct ProgramDefaults {
 }
 
 /// Which default of a program you changed in Settings.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ProgramDefaultChange {
@@ -480,6 +518,7 @@ pub enum ProgramDefaultChange {
 }
 
 /// What the daemon tells the window.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum FromDaemon {
@@ -492,6 +531,7 @@ pub enum FromDaemon {
         /// The programs on PATH.
         backends: Vec<crate::provider::Backend>,
         /// The daemon's user's home folder; `None` where `$HOME` isn't set.
+        #[cfg_attr(test, generator(crate::ipc::generate::optional_path()))]
         home: Option<PathBuf>,
     },
     /// The process runs, started for the window or already running as it attaches.
@@ -552,6 +592,7 @@ pub enum FromDaemon {
     /// The new project's folder, or why it wasn't made; answers `Act::CreateProject`.
     Created {
         request: ActId,
+        #[cfg_attr(test, generator(crate::ipc::generate::created_result()))]
         result: Result<PathBuf, CreateProjectError>,
     },
     /// What the turn that just ended changed in the folder of the session shown under `key`.
@@ -573,6 +614,7 @@ pub enum FromDaemon {
 }
 
 /// One step of a hosted session's work, for read-only peeking from its parent window.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HostedStepKind {
     Asked,
@@ -581,6 +623,7 @@ pub enum HostedStepKind {
 }
 
 /// What a hosted session was asked, said, or called, shown read-only in the peek panel.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostedStep {
@@ -590,6 +633,7 @@ pub struct HostedStep {
 }
 
 /// A session started in the daemon with no window attached yet.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnedSession {
@@ -603,6 +647,7 @@ pub struct SpawnedSession {
 pub type Pasted = Result<Picture, PasteFailure>;
 
 /// Whether a folder may run Claude Code with its own configuration, as the daemon tells.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum FolderTrust {
@@ -615,6 +660,7 @@ pub enum FolderTrust {
 /// Something a folder's own configuration (`.claude/settings.json`, `settings.local.json`,
 /// `.mcp.json`) would have Claude Code run or set there, read before you trust the folder. The
 /// text is cut short and has no control characters (see [`crate::trust`]).
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Runs {
@@ -652,6 +698,7 @@ pub enum Runs {
 }
 
 /// What a hook does when its event comes.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum HookAction {
@@ -680,6 +727,7 @@ pub enum PasteFailure {
 }
 
 /// How a window answers a waiting tool approval directly from the "Needs you" popover.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ApprovalDecision {
     AllowOnce,
@@ -688,6 +736,7 @@ pub enum ApprovalDecision {
 }
 
 /// One button offered by a pending tool approval in the "need you" popover.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalChoice {
@@ -710,12 +759,18 @@ pub enum InvalidApproval {
 /// answer. An answer carries it back, so that it answers the call that was shown and not one
 /// that has since taken the same request's place. Anyone can compute it: it proves nothing about
 /// who answers.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct ApprovalDigest([u8; 32]);
 
 impl ApprovalDigest {
     /// Unbound sentinel rejected by [`PendingApproval::new`].
     pub(crate) const ZERO: Self = Self([0u8; 32]);
+
+    #[cfg(test)]
+    pub(crate) const fn from_bytes_for_test(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
     /// Computes the SHA-256 attestation digest binding `hosted`, every displayed field of `draft`,
     /// and the exact daemon `execution` payload under a domain separator.
     #[must_use]
@@ -831,6 +886,7 @@ impl std::str::FromStr for ApprovalDigest {
 }
 
 /// What a pending approval previews in the "need you" popover: code/command text, prose, or a diff.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum ApprovalPreview {
@@ -842,23 +898,27 @@ pub enum ApprovalPreview {
 }
 
 /// Inputs for constructing a validated [`PendingApproval`].
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PendingApprovalDraft {
     pub request_id: crate::ids::RequestId,
     /// Attestation digest binding this approval to its session, displayed fields, and execution
     /// payload.
+    #[cfg_attr(test, generator(crate::ipc::generate::non_zero_digest()))]
     pub digest: ApprovalDigest,
     pub title: String,
     pub detail: String,
     pub preview: ApprovalPreview,
     /// The choices offered by the session's program (Allow, optional Always allow, Reject).
+    #[cfg_attr(test, generator(crate::ipc::generate::approval_choices()))]
     pub choices: Vec<ApprovalChoice>,
 }
 
 /// Full details of a pending tool approval carried in [`HostedState::Waiting`] so any window
 /// can review and answer it without switching away from its current session. Guaranteed to
 /// carry at least one choice with a non-empty label.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "PendingApprovalDraft")]
 pub struct PendingApproval(PendingApprovalDraft);
@@ -947,6 +1007,7 @@ impl PendingApproval {
 }
 
 /// What a session the daemon runs is doing now.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum HostedState {
@@ -955,12 +1016,14 @@ pub enum HostedState {
     Busy,
     Waiting {
         question: String,
+        #[cfg_attr(test, generator(crate::ipc::generate::system_time()))]
         since: SystemTime,
         approval: Option<PendingApproval>,
     },
 }
 
 /// A session the daemon runs.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hosted {
@@ -969,6 +1032,7 @@ pub struct Hosted {
     /// continues, and updated when the program moves it to another. Its transcript may not be
     /// written yet.
     pub session: SessionId,
+    #[cfg_attr(test, generator(crate::ipc::generate::path()))]
     pub cwd: PathBuf,
     pub backend: crate::provider::Backend,
     /// What it was started signed in with.
@@ -985,6 +1049,7 @@ pub struct Hosted {
 }
 
 /// Why a transcript wasn't read.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(deny_unknown_fields)]
 pub enum Unread {
@@ -1007,9 +1072,12 @@ impl From<std::io::Error> for Unread {
 }
 
 /// The name of a new project's folder: one folder, not a path, trimmed of spaces.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, derive_more::Display)]
 #[serde(try_from = "String")]
-pub struct ProjectName(String);
+pub struct ProjectName(
+    #[cfg_attr(test, generator(crate::ipc::generate::project_name_text()))] String,
+);
 
 /// Why a name can't be a new project's folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -1046,15 +1114,20 @@ impl ProjectName {
 }
 
 /// Why the daemon didn't make a new project's folder, in the system's words.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(deny_unknown_fields)]
 pub enum CreateProjectError {
     #[error("{0} isn't an existing folder.")]
-    NoParent(PathBuf),
+    NoParent(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     #[error("There is already a folder named {0}.")]
-    AlreadyExists(PathBuf),
+    AlreadyExists(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     #[error("Couldn't make {folder}: {reason}")]
-    Create { folder: PathBuf, reason: String },
+    Create {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+        folder: PathBuf,
+        reason: String,
+    },
     #[error("The daemon failed making the folder.")]
     Crashed,
     #[error("The browser demo makes no folders.")]
@@ -1062,10 +1135,11 @@ pub enum CreateProjectError {
 }
 
 /// Why a session's process didn't start, or its input was refused.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum StartFailure {
     #[error("{0} isn't a folder to work in")]
-    NoFolder(PathBuf),
+    NoFolder(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     #[error("{0:?} isn't a model's name")]
     NoModel(String),
     #[error(
@@ -1087,6 +1161,7 @@ pub enum StartFailure {
 }
 
 /// Why the daemon didn't do what it was asked.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(deny_unknown_fields)]
 pub enum ActFailure {
@@ -1107,6 +1182,7 @@ pub enum ActFailure {
     DeleteSession(String),
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Stream {
     Out,
@@ -1115,8 +1191,11 @@ pub enum Stream {
 
 /// An Anthropic API key, on its way to the keyring or to the process that signs in with it.
 /// It is cleared from memory when dropped, and `Debug` leaves it out.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
-pub struct ApiKey(zeroize::Zeroizing<String>);
+pub struct ApiKey(
+    #[cfg_attr(test, generator(crate::ipc::generate::api_key_text()))] zeroize::Zeroizing<String>,
+);
 
 impl ApiKey {
     /// Reads a pasted key, trimmed of spaces and line breaks; `None` if nothing is left or
@@ -1143,22 +1222,26 @@ impl std::fmt::Debug for ApiKey {
 }
 
 /// What the window asks the daemon to do on its machine.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Act {
     /// Asks whether the terminal's trust dialog was accepted for the folder or one it is in
     /// (see [`crate::trust`]); answered by [`FromDaemon::Trusted`].
     CheckTrust {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         folder: PathBuf,
     },
     /// Asks whether Claude Code applies the folder's own permission rules, which it does if
     /// `~/.claude.json` records the folder as trusted; answered by [`FromDaemon::ClaudeTrust`].
     CheckClaudeTrust {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         folder: PathBuf,
     },
     /// Records the folder as trusted for Claude Code too, in `~/.claude.json`, as its trust
     /// dialog would; answered by `Done`.
     TrustForClaudeCode {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         folder: PathBuf,
     },
     /// Keeps the key in the desktop's keyring, in place of one kept before.
@@ -1168,6 +1251,7 @@ pub enum Act {
     CheckApiKey,
     /// Creates a new project folder inside `parent`; answered by `FromDaemon::Created`.
     CreateProject {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         parent: PathBuf,
         name: ProjectName,
     },
@@ -1185,12 +1269,14 @@ pub enum Act {
     /// deleted. Not answered.
     MarkReviewed {
         session: SessionId,
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         path: PathBuf,
         now: Option<crate::changes::ContentId>,
     },
     /// Takes the reviewed mark off a file a session changed. Not answered.
     UnmarkReviewed {
         session: SessionId,
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         path: PathBuf,
     },
     /// Deletes a saved session through its program's own clean deletion path (agy CLI or
@@ -1240,6 +1326,27 @@ mod tests {
         assert!(pieces.iter().all(|piece| piece.len() <= MAX_CHUNK));
         assert_eq!(pieces.concat(), text);
         assert_eq!(chunks("").collect::<Vec<_>>(), [""]);
+    }
+
+    #[test]
+    fn every_message_to_the_daemon_round_trips() {
+        bolero::check!()
+            .with_type::<ToDaemon>()
+            .for_each(|sent: &ToDaemon| {
+                let received: ToDaemon = deframe(&frame(sent).expect("framed")).expect("deframed");
+                assert_eq!(&received, sent);
+            });
+    }
+
+    #[test]
+    fn every_message_from_the_daemon_round_trips() {
+        bolero::check!()
+            .with_type::<FromDaemon>()
+            .for_each(|sent: &FromDaemon| {
+                let received: FromDaemon =
+                    deframe(&frame(sent).expect("framed")).expect("deframed");
+                assert_eq!(&received, sent);
+            });
     }
 
     #[test]

@@ -12,6 +12,7 @@ use crate::ids::{MessageId, PromptId, RequestId, SessionId, ToolUseId};
 
 /// A task Claude Code runs (a subagent, a shell command, a monitor), the same on every event
 /// about it and in its background list.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug,
     Clone,
@@ -1038,6 +1039,7 @@ pub struct Account {
 }
 
 /// The answer to `get_usage` (the CLI's `/usage`), as far as the window shows it.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
 pub struct UsageReport {
     /// None where the program doesn't count the session's cost and time: edualc's ACP adapter
@@ -1061,15 +1063,18 @@ pub struct UsageReport {
     pub behaviors: Behaviors,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
 pub struct RateLimitReport {
     #[serde(default)]
     pub limits: Vec<PlanLimit>,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
 pub struct SessionUsage {
     #[serde(default)]
+    #[cfg_attr(test, generator(crate::ipc::generate::float64()))]
     pub total_cost_usd: f64,
     #[serde(default)]
     pub total_api_duration_ms: u64,
@@ -1084,6 +1089,7 @@ pub struct SessionUsage {
 }
 
 /// A model's share of the session, as `modelUsage` names it (camelCase) or snake_case.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ModelTokens {
     #[serde(default, alias = "inputTokens")]
@@ -1095,15 +1101,19 @@ pub struct ModelTokens {
     #[serde(default, alias = "cacheCreationInputTokens")]
     pub cache_creation_input_tokens: u64,
     #[serde(default, alias = "costUSD")]
+    #[cfg_attr(test, generator(crate::ipc::generate::float64()))]
     pub cost_usd: f64,
 }
 
 /// A limit of the plan: the session's five hours, the week's, the week's for one model.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct PlanLimit {
     pub kind: LimitKind,
     #[serde(default)]
+    #[cfg_attr(test, generator(crate::ipc::generate::float32()))]
     pub percent: f32,
+    #[cfg_attr(test, generator(crate::ipc::generate::optional_timestamp()))]
     pub resets_at: Option<jiff::Timestamp>,
     pub scope: Option<LimitScope>,
     /// What the limit is called, where its kind doesn't say: edualc's ACP adapter names agy's
@@ -1112,6 +1122,7 @@ pub struct PlanLimit {
     pub label: Option<String>,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LimitKind {
@@ -1124,23 +1135,27 @@ pub enum LimitKind {
     Other,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct LimitScope {
     pub model: Option<ScopeModel>,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ScopeModel {
     pub display_name: Option<String>,
 }
 
 /// How the account was used over the last day and week, with what the CLI recommends.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Behaviors {
     pub day: Option<Period>,
     pub week: Option<Period>,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Period {
     #[serde(default)]
@@ -1155,6 +1170,7 @@ pub struct Period {
     pub skills: Vec<Share>,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Recommendation {
     pub title: String,
@@ -1162,13 +1178,16 @@ pub struct Recommendation {
     pub detail: String,
     /// Of the period's requests, in percent, that it is about.
     #[serde(default)]
+    #[cfg_attr(test, generator(crate::ipc::generate::float32()))]
     pub pct: f32,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Share {
     pub name: String,
     #[serde(default)]
+    #[cfg_attr(test, generator(crate::ipc::generate::float32()))]
     pub pct: f32,
 }
 

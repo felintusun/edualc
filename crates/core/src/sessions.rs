@@ -26,6 +26,7 @@ pub use titles::{assistant_sentence, first_sentence, worktree_of};
 use crate::external::wire;
 use crate::ids::SessionId;
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionInfo {
@@ -33,6 +34,7 @@ pub struct SessionInfo {
     pub id: SessionId,
     pub title: String,
     /// When it last changed; `None` where the program doesn't say.
+    #[cfg_attr(test, generator(crate::ipc::generate::optional_system_time()))]
     pub modified: Option<SystemTime>,
     /// The worktree it last worked in, if that still exists.
     pub worktree: Option<Worktree>,
@@ -42,9 +44,11 @@ pub struct SessionInfo {
 }
 
 /// A git worktree a session works in (`claude --worktree`, the EnterWorktree tool).
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Worktree {
+    #[cfg_attr(test, generator(crate::ipc::generate::path()))]
     pub path: PathBuf,
     pub name: String,
     pub branch: String,
@@ -95,16 +99,20 @@ pub fn folder_name(path: &Path) -> String {
     )
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectInfo {
+    #[cfg_attr(test, generator(crate::ipc::generate::path()))]
     pub path: PathBuf,
     /// When a session in it last changed; `None` where no program says.
+    #[cfg_attr(test, generator(crate::ipc::generate::optional_system_time()))]
     pub modified: Option<SystemTime>,
 }
 
 /// A session a Claude Code process runs now, in a terminal, an editor or the background, as
 /// the process reports itself.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LiveSession {
@@ -112,6 +120,7 @@ pub struct LiveSession {
     /// When its process started, to tell it from a later one with the same pid.
     pub started: String,
     pub id: SessionId,
+    #[cfg_attr(test, generator(crate::ipc::generate::path()))]
     pub cwd: PathBuf,
     /// The name other sessions message it by.
     pub name: String,
@@ -126,6 +135,7 @@ pub struct LiveSession {
     pub backend: crate::provider::Backend,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LiveKind {
@@ -137,6 +147,7 @@ pub enum LiveKind {
     Other,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LiveStatus {

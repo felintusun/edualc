@@ -8,19 +8,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::cjk::CjkLanguage;
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     /// The text size relative to the desktop's, in percent.
     pub zoom_percent: u16,
     /// Trusted here (see [`crate::trust`]), with what is under them.
+    #[cfg_attr(test, generator(crate::ipc::generate::paths()))]
     pub trusted_folders: Vec<PathBuf>,
     /// The composer's height as dragged, in logical pixels; `None` fits it to its text.
     pub composer_height_px: Option<u16>,
     /// Where new projects are made; `None` for `~/code` if it exists, else `~`.
+    #[cfg_attr(test, generator(crate::ipc::generate::optional_path()))]
     pub new_projects_in: Option<PathBuf>,
     /// Folders trusted here that you chose not to trust for Claude Code, so it isn't asked
     /// again.
+    #[cfg_attr(test, generator(crate::ipc::generate::paths()))]
     pub not_for_claude_code: Vec<PathBuf>,
     /// The window's colours (dark or light as `appearance` asks).
     pub look: Look,
@@ -37,6 +41,7 @@ pub struct Settings {
     /// Whether desktop notifications fire when another session starts waiting for you.
     pub notifications: bool,
     /// Project folders pinned, hidden or removed on the start page.
+    #[cfg_attr(test, generator(crate::ipc::generate::project_marks()))]
     pub project_marks: BTreeMap<PathBuf, ProjectMark>,
     /// How project cards on the start page are sorted.
     pub project_sort: ProjectSort,
@@ -50,6 +55,7 @@ pub struct Settings {
 }
 
 /// How projects on the start page are ordered.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectSort {
@@ -59,6 +65,7 @@ pub enum ProjectSort {
 }
 
 /// What you made of a project folder on the start page; a folder has one of these at most.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectMark {
@@ -71,14 +78,17 @@ pub enum ProjectMark {
 }
 
 /// A project folder explicitly opened or created, with when it was last opened.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecentProject {
+    #[cfg_attr(test, generator(crate::ipc::generate::path()))]
     pub path: PathBuf,
     pub opened_secs: u64,
 }
 
 /// How messages from other sessions come into a session edualc runs.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PeerMessages {
@@ -91,6 +101,7 @@ pub enum PeerMessages {
 
 /// The key that sends the draft: Enter, with Shift+Enter or Ctrl+Enter for a new line; or
 /// Ctrl+Enter, with Enter for a new line, so that a stray Enter never sends.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SendKey {
@@ -100,6 +111,7 @@ pub enum SendKey {
 }
 
 /// The colour themes to choose from, each with matched dark and light palettes.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Look {
@@ -116,6 +128,7 @@ pub enum Look {
 }
 
 /// Whether the window follows the desktop's dark/light preference or stays dark or light.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Appearance {
@@ -216,6 +229,7 @@ impl Settings {
 
 /// One thing you changed. A window sends the change, not its whole copy of the settings, so
 /// that what another window changed meanwhile is kept.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Change {
@@ -226,22 +240,25 @@ pub enum Change {
     HanText(CjkLanguage),
     ComposerHeight(Option<u16>),
     /// The folder New project makes projects in; `None` for the default.
-    NewProjectsIn(Option<PathBuf>),
+    NewProjectsIn(
+        #[cfg_attr(test, generator(crate::ipc::generate::optional_path()))] Option<PathBuf>,
+    ),
     /// A folder trusted here, with what is under it.
-    Trust(PathBuf),
+    Trust(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     /// A folder trusted here that you don't want trusted for Claude Code, nor asked about.
-    NotForClaudeCode(PathBuf),
+    NotForClaudeCode(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     PeerMessages(PeerMessages),
     Notifications(bool),
-    TogglePinProject(PathBuf),
-    ToggleHideProject(PathBuf),
+    TogglePinProject(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
+    ToggleHideProject(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     /// Takes a folder off the start page, its files and transcripts kept, until it is opened
     /// again.
-    RemoveProject(PathBuf),
+    RemoveProject(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     ProjectSort(ProjectSort),
     ShowHiddenProjects(bool),
     ShowAllProjects(bool),
     TouchProject {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         path: PathBuf,
         opened_secs: u64,
     },

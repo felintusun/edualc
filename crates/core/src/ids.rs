@@ -7,11 +7,12 @@ use serde::{Deserialize, Serialize};
 /// UUID. Ids come from file names and records other processes write, and end up on `claude`'s
 /// command line and in paths, so anything else (a file named `--settings=….jsonl`, a `../`) is
 /// refused where it enters.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, derive_more::Display,
 )]
 #[serde(try_from = "String")]
-pub struct SessionId(String);
+pub struct SessionId(#[cfg_attr(test, generator(crate::ipc::generate::session_id_text()))] String);
 
 #[derive(Debug, thiserror::Error)]
 #[error("{0:?} isn't a session id")]
@@ -98,11 +99,12 @@ pub struct ToolUseId(String);
 pub struct MessageId(String);
 
 /// A control request, either way: its answer names it. Always non-empty.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, derive_more::Display,
 )]
 #[serde(try_from = "String")]
-pub struct RequestId(String);
+pub struct RequestId(#[cfg_attr(test, generator(crate::ipc::generate::non_empty_text()))] String);
 
 #[derive(Debug, thiserror::Error)]
 #[error("a request id cannot be empty")]
@@ -160,9 +162,10 @@ impl RequestId {
 
 /// A prompt the window sent; Claude Code names it in the `command_lifecycle` lines that tell
 /// how far it got.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, derive_more::Display)]
 #[serde(transparent)]
-pub struct PromptId(uuid::Uuid);
+pub struct PromptId(#[cfg_attr(test, generator(crate::ipc::generate::uuid()))] uuid::Uuid);
 
 impl PromptId {
     /// Makes an id no other prompt has.

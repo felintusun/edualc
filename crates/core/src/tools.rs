@@ -15,6 +15,7 @@ use crate::external::tool_input::{
 };
 use crate::external::wire::{ContentBlock, ToolName, UserContent};
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DiffKind {
     Context,

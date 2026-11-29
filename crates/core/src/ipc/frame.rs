@@ -122,3 +122,58 @@ pub fn frame(message: &impl Serialize) -> Result<Vec<u8>, Error> {
     }
     Ok(frame)
 }
+
+#[cfg(test)]
+mod tests {
+    use bolero::generator::produce;
+
+    use super::*;
+    use crate::ipc::{FromDaemon, ToDaemon};
+
+    /// The messages in `bytes` fed in pieces cut at `cuts`, in the order taken.
+    fn take_all<Message: DeserializeOwned>(bytes: &[u8], cuts: &[usize]) -> Vec<Message> {
+        let mut offsets: Vec<usize> = cuts.iter().map(|cut| cut % (bytes.len() + 1)).collect();
+        offsets.sort_unstable();
+        offsets.dedup();
+        let mut deframer = Deframer::default();
+        let mut taken = Vec::new();
+        let mut start = 0;
+        for end in offsets.into_iter().chain([bytes.len()]) {
+            if let Some(piece) = bytes.get(start..end).filter(|piece| !piece.is_empty()) {
+                deframer.push(piece).expect("fed");
+                taken.extend(std::iter::from_fn(|| deframer.take()));
+            }
+            start = end;
+        }
+        taken
+    }
+
+    /// Writes `messages` one after another, as a line does.
+    fn framed<Message: Serialize>(messages: &[Message]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for message in messages {
+            bytes.extend(frame(message).expect("framed"));
+        }
+        bytes
+    }
+
+    #[test]
+    fn messages_to_the_daemon_survive_any_split() {
+        bolero::check!()
+            .with_generator((produce::<Vec<ToDaemon>>(), produce::<Vec<usize>>()))
+            .for_each(|(messages, cuts)| {
+                let taken = take_all::<ToDaemon>(&framed(messages), cuts);
+                assert_eq!(taken.as_slice(), messages.as_slice());
+            });
+    }
+
+    #[test]
+    fn messages_from_the_daemon_survive_any_split() {
+        bolero::check!()
+            .with_generator((produce::<Vec<FromDaemon>>(), produce::<Vec<usize>>()))
+            .for_each(|(messages, cuts)| {
+                let taken = take_all::<FromDaemon>(&framed(messages), cuts);
+                assert_eq!(taken.as_slice(), messages.as_slice());
+            });
+    }
+}

@@ -41,6 +41,7 @@ pub struct Capabilities {
 
 /// The program a session runs: Claude Code, Google's Antigravity CLI, or opencode. edualcd's
 /// ACP adapter runs the last two.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug,
     Clone,
@@ -207,6 +208,7 @@ impl Program {
 }
 
 /// What a session signs in with.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SignInWith {
     /// Your own sign-in, as in your terminal.
@@ -217,6 +219,7 @@ pub enum SignInWith {
 }
 
 /// Whether the folder's own configuration (`.claude/settings*.json`, `.mcp.json`) is read.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FolderConfiguration {
     /// As for a trusted folder: its hooks, environment, helpers and MCP servers apply.
@@ -228,6 +231,7 @@ pub enum FolderConfiguration {
 }
 
 /// Who started a session: the user in a window, or another session through `start_session`.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Origin {
@@ -239,10 +243,12 @@ pub enum Origin {
 }
 
 /// What a session's process is started with; the daemon starts it.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Launch {
     pub backend: Backend,
+    #[cfg_attr(test, generator(crate::ipc::generate::path()))]
     pub cwd: PathBuf,
     pub conversation: Conversation,
     /// A model or alias, as the program takes it; `None` for the program's default.
@@ -279,6 +285,7 @@ impl Resume {
 }
 
 /// The conversation a process runs, and the id it runs it under.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Conversation {

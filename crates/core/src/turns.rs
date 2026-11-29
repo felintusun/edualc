@@ -6,6 +6,7 @@ use crate::external::wire::CommandState;
 use crate::ids::PromptId;
 
 /// The prompts sent and not yet finished, oldest first.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Turns {
@@ -14,6 +15,7 @@ pub struct Turns {
 }
 
 /// Whether a turn took the prompt in yet.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 enum Taken {
     Waiting,
@@ -21,6 +23,7 @@ enum Taken {
 }
 
 /// What tells that a prompt is finished.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 enum Ends {
     /// A turn's `result`, which finishes the oldest prompt: an ACP agent answers each prompt

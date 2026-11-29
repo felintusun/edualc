@@ -148,12 +148,13 @@ fn transcript_in_any(projects: &Path, id: &SessionId) -> Option<PathBuf> {
 }
 
 /// What the transcripts say of a session to continue.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Saved {
     /// No transcript of it is kept.
     Nowhere,
     /// The folder it was started in, where it goes on as the sidebar would open it.
-    StartedIn(PathBuf),
+    StartedIn(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     /// Its transcript names no folder in its first lines.
     Unplaced,
 }

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// Which changes are shown.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Scope {
     /// The last turn's.
@@ -28,6 +29,7 @@ pub enum Layout {
 }
 
 /// A file's contents, by their SHA-256: how the daemon keeps them, and what "reviewed" names.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ContentId(pub [u8; 32]);
 
@@ -39,6 +41,7 @@ impl std::fmt::Display for ContentId {
     }
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
     Added,
@@ -47,6 +50,7 @@ pub enum Kind {
 }
 
 /// Who changed a file, as far as the turns tell.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Who {
     /// The agent's editing tools (Claude Code's Edit, Write or NotebookEdit, or an edit as agy
@@ -61,6 +65,7 @@ pub enum Who {
 }
 
 /// Whether you marked a file reviewed, as it is now.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Review {
     NotReviewed,
@@ -69,12 +74,15 @@ pub enum Review {
     ChangedSinceReviewed,
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileChange {
     /// The folder the snapshots were taken in: the session's, or a worktree it works in.
+    #[cfg_attr(test, generator(crate::ipc::generate::path()))]
     pub root: PathBuf,
     /// Relative to `root`.
+    #[cfg_attr(test, generator(crate::ipc::generate::path()))]
     pub path: PathBuf,
     pub kind: Kind,
     pub who: Who,
@@ -89,6 +97,7 @@ pub struct FileChange {
 }
 
 /// What the snapshots leave out, so the view can say so.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LeftOut {
@@ -104,6 +113,7 @@ pub const LARGEST_FILE: u64 = 1024 * 1024;
 /// The most files a snapshot looks at.
 pub const MOST_FILES: usize = 20_000;
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChangeSet {
@@ -200,6 +210,7 @@ fn heading(file: &FileChange, multi_root: bool) -> String {
 }
 
 /// A turn's changes in short, for its footer and the top bar.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Summary {
@@ -219,6 +230,7 @@ impl From<&ChangeSet> for Summary {
     }
 }
 
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LineKind {
     Same,
@@ -227,6 +239,7 @@ pub enum LineKind {
 }
 
 /// A line of a diff, with its numbers in the old file and the new, from 1.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DiffLine {
@@ -237,6 +250,7 @@ pub struct DiffLine {
 }
 
 /// Changed lines with three lines of context around them.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hunk {
@@ -250,6 +264,7 @@ pub const MOST_DIFF_LINES: usize = 4000;
 pub const LONGEST_DIFF_LINE: usize = 200;
 
 /// A file's hunks as a window gets them: cut short if they are many or long.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Diff {
