@@ -562,17 +562,26 @@ pub fn pending_approval_for_acp(
         crate::call::first_of(options, kinds)
             .map_or_else(|| otherwise.to_owned(), |option| option.name.clone())
     };
-    let mut choices = vec![crate::ipc::ApprovalChoice {
-        decision: crate::ipc::ApprovalDecision::AllowOnce,
-        label: named(&[AcpOptionKind::AllowOnce], "Allow"),
-    }];
-    let always = named(&[AcpOptionKind::AllowAlways], "");
-    if !always.is_empty() {
-        choices.push(crate::ipc::ApprovalChoice {
-            decision: crate::ipc::ApprovalDecision::AllowAlways,
-            label: always,
-        });
-    }
+    // Each choice is offered only where the agent offers its kind: an "Allow" standing in for
+    // an agent's only allow-always option would grant a lasting rule with one click.
+    let mut choices: Vec<crate::ipc::ApprovalChoice> = [
+        (
+            crate::ipc::ApprovalDecision::AllowOnce,
+            AcpOptionKind::AllowOnce,
+        ),
+        (
+            crate::ipc::ApprovalDecision::AllowAlways,
+            AcpOptionKind::AllowAlways,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(decision, kind)| {
+        crate::call::first_of(options, &[kind]).map(|option| crate::ipc::ApprovalChoice {
+            decision,
+            label: option.name.clone(),
+        })
+    })
+    .collect();
     choices.push(crate::ipc::ApprovalChoice {
         decision: crate::ipc::ApprovalDecision::Reject,
         label: named(

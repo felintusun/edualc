@@ -393,6 +393,18 @@ impl Pending {
             );
             return None;
         }
+        if !approval
+            .choices()
+            .iter()
+            .any(|choice| choice.decision == decision)
+        {
+            tracing::warn!(
+                request_id = request_id.as_str(),
+                ?decision,
+                "ignoring an approval answer with a choice that wasn't offered"
+            );
+            return None;
+        }
         let answer = asked.answer.as_ref()?;
         match answer {
             PendingAnswer::Control {
@@ -444,31 +456,19 @@ impl Pending {
                 request_id,
                 options,
             } => {
+                // The same kinds, in the same order, as the choice's label was named for.
                 let (kinds, allowed): (&[AcpOptionKind], bool) = match decision {
-                    ApprovalDecision::AllowOnce => (
-                        &[AcpOptionKind::AllowOnce, AcpOptionKind::AllowAlways],
-                        true,
-                    ),
-                    ApprovalDecision::AllowAlways => (
-                        &[AcpOptionKind::AllowAlways, AcpOptionKind::AllowOnce],
-                        true,
-                    ),
+                    ApprovalDecision::AllowOnce => (&[AcpOptionKind::AllowOnce], true),
+                    ApprovalDecision::AllowAlways => (&[AcpOptionKind::AllowAlways], true),
                     ApprovalDecision::Reject => (
                         &[AcpOptionKind::RejectOnce, AcpOptionKind::RejectAlways],
                         false,
                     ),
                 };
-                let command = match call::first_of(options, kinds) {
-                    Some(option) => agent::Command::Choose {
-                        request_id: request_id.clone(),
-                        option: option.id.clone(),
-                    },
-                    None => agent::Command::ControlResponse {
-                        response: Reply::Error {
-                            request_id: request_id.clone(),
-                            error: "the agent offered no such choice".to_owned(),
-                        },
-                    },
+                let option = call::first_of(options, kinds)?;
+                let command = agent::Command::Choose {
+                    request_id: request_id.clone(),
+                    option: option.id.clone(),
                 };
                 Some((command, allowed))
             }
@@ -901,6 +901,79 @@ mod tests {
         assert!(matches!(
             command,
             agent::Command::Choose { ref option, .. } if option.as_str() == "reject"
+        ));
+    }
+
+    #[test]
+    fn an_agent_offering_only_always_allow_gets_no_allow_once_answer() {
+        let mut pending = Pending::default();
+        let request_id = RequestId::try_from("req-always".to_owned()).expect("request id");
+        let event = agent::Event::PermissionAsked {
+            request_id: request_id.clone(),
+            tool_use_id: ToolUseId::from("acp-2".to_owned()),
+            call: AcpCall {
+                title: "cargo test".to_owned(),
+                kind: Some(crate::call::AcpKind::Execute),
+                input: Some(json!({ "command": "cargo test" })),
+                locations: Vec::new(),
+                diffs: Vec::new(),
+                status: crate::call::AcpStatus::Pending,
+                output: None,
+            },
+            options: vec![
+                AcpOption {
+                    id: "always".to_owned().into(),
+                    name: "Always allow".to_owned(),
+                    kind: AcpOptionKind::AllowAlways,
+                },
+                AcpOption {
+                    id: "reject".to_owned().into(),
+                    name: "Reject".to_owned(),
+                    kind: AcpOptionKind::RejectOnce,
+                },
+            ],
+        };
+        pending.saw(
+            HostedId::default(),
+            &event,
+            "{}",
+            Path::new("/work"),
+            Backend::Opencode,
+        );
+        let HostedState::Waiting {
+            approval: Some(approval),
+            ..
+        } = pending.state()
+        else {
+            panic!("expected waiting state with ACP approval");
+        };
+        assert_eq!(
+            approval
+                .choices()
+                .iter()
+                .map(|c| (c.decision, c.label.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                (ApprovalDecision::AllowAlways, "Always allow"),
+                (ApprovalDecision::Reject, "Reject"),
+            ]
+        );
+        assert!(
+            pending
+                .build_answer(&request_id, approval.digest(), ApprovalDecision::AllowOnce)
+                .is_none()
+        );
+        let (command, allowed) = pending
+            .build_answer(
+                &request_id,
+                approval.digest(),
+                ApprovalDecision::AllowAlways,
+            )
+            .expect("always answer");
+        assert!(allowed);
+        assert!(matches!(
+            command,
+            agent::Command::Choose { ref option, .. } if option.as_str() == "always"
         ));
     }
 
