@@ -29,6 +29,9 @@ const HELLO: Duration = Duration::from_secs(2);
 const GRACE: Duration = Duration::from_secs(3);
 /// How long a session no window shows may stay quiet before it is ended.
 const QUIET: Duration = Duration::from_secs(60 * 60);
+/// How often a session's wake is checked against the wall clock: the loop's own clock stands
+/// still while the machine sleeps, so a wake due meanwhile comes at most this long after.
+const WAKE_CHECK: Duration = Duration::from_secs(60);
 /// Messages queued for a window, requests from it, commands for a session.
 const QUEUE: usize = 1024;
 /// Permission requests kept for a window to come: more unanswered than this is a runaway.
@@ -488,6 +491,31 @@ mod tests {
         assert_eq!(hub.shown_as(first_window, first_key), Some(hosted));
         assert_eq!(
             hub.handle(
+                first_window,
+                Ask::Wake {
+                    key: first_key,
+                    wake: None
+                }
+            ),
+            vec![Step::Tell {
+                id: hosted,
+                command: Order::Wake(None)
+            }],
+            "a wake goes to the session the window shows"
+        );
+        assert_eq!(
+            hub.handle(
+                second_window,
+                Ask::Wake {
+                    key: second_key,
+                    wake: None
+                }
+            ),
+            Vec::new(),
+            "not to one it doesn't"
+        );
+        assert_eq!(
+            hub.handle(
                 second_window,
                 Ask::Attach {
                     key: second_key,
@@ -908,6 +936,138 @@ mod tests {
             Some(now + GRACE),
             "the first close counts"
         );
+    }
+
+    fn wake(at: std::time::SystemTime) -> ipc::Wake {
+        ipc::Wake {
+            at,
+            line: prompt(PromptId::new_random()),
+            why: ipc::WakeReason::UsageLimit,
+        }
+    }
+
+    fn prompt(id: PromptId) -> String {
+        agent::Command::Prompt {
+            id,
+            shell: Vec::new(),
+            images: Vec::new(),
+            text: "Go on".to_owned(),
+        }
+        .encode()
+        .expect("encodes")
+    }
+
+    #[test]
+    fn a_session_waits_for_its_wake_by_the_wall_clock() {
+        let mut session = Session::new(HostedId::default().next());
+        let now = Instant::now();
+        let wall = std::time::SystemTime::now();
+        session.alone_since = Some(now);
+        session.active = now;
+        let at = wall + Duration::from_secs(5 * 60 * 60);
+        let set = wake(at);
+        session.wake = Some(set.clone());
+        assert_eq!(session.quiet_end_at(), None, "kept running for its wake");
+        assert_eq!(session.next_deadline(now, wall), Some(now + WAKE_CHECK));
+        let soon = at - Duration::from_secs(10);
+        assert_eq!(
+            session.next_deadline(now, soon),
+            Some(now + Duration::from_secs(10))
+        );
+        assert_eq!(session.take_due_wake(soon), None, "not yet");
+        // The machine slept past it: due at once.
+        let woken = at + Duration::from_secs(3 * 60 * 60);
+        assert_eq!(session.next_deadline(now, woken), Some(now));
+        assert_eq!(session.take_due_wake(woken), Some(set.clone()));
+        assert_eq!(session.wake, None, "a wake comes once");
+        assert_eq!(session.quiet_end_at(), Some(now + QUIET));
+        session.wake = Some(set);
+        session.input_closed(now);
+        assert_eq!(session.next_deadline(now, woken), Some(now + GRACE));
+        assert_eq!(
+            session.take_due_wake(woken),
+            None,
+            "an ending session isn't woken"
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_wake_prompts_a_session_no_window_shows() {
+        let (orders, commands) = mpsc::channel(8);
+        let (outbox, mut answers) = mpsc::channel(32);
+        let key = Generation::default().next();
+        orders
+            .send(Command::Wake(Some(wake(std::time::SystemTime::now()))))
+            .await
+            .expect("queued");
+        let later = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            orders
+                .send(Command::Attach { key, outbox })
+                .await
+                .expect("queued");
+        });
+        let session = Session::new(HostedId::default().next())
+            .event_loop(place(), running("cat", &[]), commands, None, reporting())
+            .await;
+        later.await.expect("the attaching task");
+        assert_eq!(session.lines_in, 1, "the wake's prompt was written");
+        assert_eq!(session.wake, None);
+        let told = std::iter::from_fn(|| answers.try_recv().ok()).collect::<Vec<_>>();
+        assert!(
+            matches!(told.first(), Some(FromDaemon::Started { key: started, turns, .. })
+                if *started == key && turns.count() == 1),
+            "{told:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_window_hears_of_its_sessions_wake() {
+        let (orders, commands) = mpsc::channel(8);
+        let (outbox, mut answers) = mpsc::channel(32);
+        let key = Generation::default().next();
+        let later = std::time::SystemTime::now() + Duration::from_secs(60 * 60);
+        let due = wake(std::time::SystemTime::now());
+        let Ok(agent::Command::Prompt { id: woken, .. }) = serde_json::from_str(&due.line) else {
+            panic!("a wake's line is a prompt");
+        };
+        orders
+            .send(Command::Wake(Some(wake(later))))
+            .await
+            .expect("queued");
+        orders
+            .send(Command::Attach { key, outbox })
+            .await
+            .expect("queued");
+        orders.send(Command::Wake(Some(due))).await.expect("queued");
+        let rest = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            orders
+                .send(Command::Wake(Some(wake(later))))
+                .await
+                .expect("queued");
+            orders
+                .send(Command::Line(prompt(PromptId::new_random())))
+                .await
+                .expect("queued");
+        });
+        let session = Session::new(HostedId::default().next())
+            .event_loop(place(), running("cat", &[]), commands, None, reporting())
+            .await;
+        rest.await.expect("the ordering task");
+        assert_eq!(session.lines_in, 2);
+        assert_eq!(session.wake, None, "the prompt took the wake's place");
+        let told = std::iter::from_fn(|| answers.try_recv().ok()).collect::<Vec<_>>();
+        assert!(told.iter().any(|answer| matches!(
+            answer,
+            FromDaemon::Waking { key: shown, at, why: ipc::WakeReason::UsageLimit }
+                if *shown == key && *at == later
+        )));
+        assert!(told.iter().any(|answer| matches!(
+            answer,
+            FromDaemon::Woke { key: shown, why: ipc::WakeReason::UsageLimit, prompt }
+                if *shown == key && *prompt == woken
+        )));
     }
 
     fn running(program: &str, args: &[&str]) -> spawn::Spawned {

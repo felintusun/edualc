@@ -163,6 +163,8 @@ impl Inbox {
             FromDaemon::TurnChanged { key, summary } => {
                 Some(agent(key, Output::TurnChanged(summary)))
             }
+            FromDaemon::Waking { key, at, why } => Some(agent(key, Output::Waking { at, why })),
+            FromDaemon::Woke { key, why, prompt } => Some(agent(key, Output::Woke { why, prompt })),
             FromDaemon::ShuttingDown => Some(Event::DaemonShuttingDown),
             FromDaemon::ApiKeyStored { stored, .. } => Some(Event::ApiKeyStored(stored)),
             FromDaemon::Created { request, result } => {

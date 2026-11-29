@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -11,13 +12,15 @@ use crate::agent;
 use crate::driver::{Decoded, Driver};
 use crate::external::wire::System;
 use crate::ids::SessionId;
-use crate::ipc::{FromDaemon, Generation, HostedId, HostedState, StartFailure, Stream};
+use crate::ipc::{
+    self, FromDaemon, Generation, HostedId, HostedState, StartFailure, Stream, WakeReason,
+};
 use crate::provider::Launch;
 use crate::{snapshots, spawn};
 
 use super::pending::Pending;
 use super::pipes::{Input, Unqueued, pump, send_line};
-use super::{GRACE, QUEUE, QUIET, keep, tell};
+use super::{GRACE, QUEUE, QUIET, WAKE_CHECK, keep, tell};
 
 /// A session's turn, as its lines tell it, for the changes' keeper (sans-io).
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -155,6 +158,8 @@ pub(super) async fn host(
 #[derive(Debug)]
 pub(super) enum Command {
     Line(String),
+    /// Its wake, set or cleared (see [`ipc::Wake`]).
+    Wake(Option<ipc::Wake>),
     /// Shown in a window from now on, under its key.
     Attach {
         key: Generation,
@@ -186,6 +191,8 @@ pub(super) struct Session {
     pub(super) alone_since: Option<Instant>,
     /// When it last said or was told something.
     pub(super) active: Instant,
+    /// A prompt it is to be given at a time, shown in a window then or not.
+    pub(super) wake: Option<ipc::Wake>,
 }
 
 impl Session {
@@ -203,6 +210,7 @@ impl Session {
             lines_in: 0,
             alone_since: None,
             active: Instant::now(),
+            wake: None,
         }
     }
 
@@ -221,10 +229,42 @@ impl Session {
         }
     }
 
-    /// When, alone and quiet, it is to be ended.
+    /// When, alone and quiet, it is to be ended: never while it waits for its wake, which
+    /// needs it running.
     pub(super) fn quiet_end_at(&self) -> Option<Instant> {
         let alone = self.alone_since?;
-        (self.phase == Phase::Running).then(|| alone.max(self.active) + QUIET)
+        (self.phase == Phase::Running && self.wake.is_none())
+            .then(|| alone.max(self.active) + QUIET)
+    }
+
+    /// When its wake is next looked at, `now` being `wall` by the wall clock: when it is due,
+    /// or a [`WAKE_CHECK`] from now if that is sooner.
+    pub(super) fn wake_check_at(&self, now: Instant, wall: SystemTime) -> Option<Instant> {
+        let wake = self
+            .wake
+            .as_ref()
+            .filter(|_| self.phase == Phase::Running)?;
+        let left = wake.at.duration_since(wall).unwrap_or_default();
+        Some(now + left.min(WAKE_CHECK))
+    }
+
+    /// Takes its wake if it is due at `wall` and the process runs to be given it.
+    pub(super) fn take_due_wake(&mut self, wall: SystemTime) -> Option<ipc::Wake> {
+        let due =
+            self.phase == Phase::Running && self.wake.as_ref().is_some_and(|wake| wake.at <= wall);
+        if due { self.wake.take() } else { None }
+    }
+
+    /// Returns the first thing it is to do after `now`: be killed, ended, or woken.
+    pub(super) fn next_deadline(&self, now: Instant, wall: SystemTime) -> Option<Instant> {
+        [
+            self.kill_at(),
+            self.quiet_end_at(),
+            self.wake_check_at(now, wall),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// Queues a line for the process's input without waiting, so that a process that isn't
@@ -300,8 +340,7 @@ impl Session {
         let mut output_open = true;
         let code = loop {
             let deadline = self
-                .kill_at()
-                .or_else(|| self.quiet_end_at())
+                .next_deadline(Instant::now(), SystemTime::now())
                 .map(tokio::time::sleep_until);
             let deadline = async {
                 match deadline {
@@ -309,32 +348,13 @@ impl Session {
                     None => std::future::pending().await,
                 }
             };
-            tokio::select! {
+            // A command for the process, from a window or its wake.
+            let input: Option<(String, Option<WakeReason>)> = tokio::select! {
                 command = commands.recv(), if commands_open && self.phase == Phase::Running => match command {
-                    Some(Command::Line(line)) => {
-                        self.lines_in += 1;
-                        self.active = Instant::now();
-                        match serde_json::from_str::<agent::Command>(&line) {
-                            Ok(command) => {
-                                self.pending.sent(&command);
-                                self.publish_state(&mut last_state, states.as_ref());
-                                if let Some(job) = doing.follow(self.pending.in_turn(), &place, &changed) {
-                                    keep(&keeper, job).await;
-                                }
-                                match self.driver.encode_command(command) {
-                                    Ok(Some(encoded)) => self.write(&mut stdin, encoded),
-                                    Ok(None) => {
-                                        tracing::warn!(id = ?self.id, "a command the program has no input for");
-                                    }
-                                    Err(error) => {
-                                        tracing::warn!(%error, id = ?self.id, "couldn't encode command for driver");
-                                    }
-                                }
-                            }
-                            Err(error) => {
-                                tracing::warn!(%error, id = ?self.id, "dropping unreadable command from window");
-                            }
-                        }
+                    Some(Command::Line(line)) => Some((line, None)),
+                    Some(Command::Wake(wake)) => {
+                        self.wake = wake;
+                        None
                     }
                     Some(Command::Attach { key, outbox }) => {
                         self.alone_since = None;
@@ -344,16 +364,22 @@ impl Session {
                         for line in self.pending.lines() {
                             send_line(&outbox, key, Stream::Out, line).await;
                         }
+                        if let Some(wake) = &self.wake {
+                            tell(&outbox, FromDaemon::Waking { key, at: wake.at, why: wake.why }).await;
+                        }
                         shown = Some((key, outbox));
+                        None
                     }
                     Some(Command::Detach) => {
                         shown = None;
                         self.alone_since = Some(Instant::now());
+                        None
                     }
                     None => {
                         commands_open = false;
                         stdin = None;
                         self.input_closed(Instant::now());
+                        None
                     }
                 },
                 line = output.recv(), if output_open => match line {
@@ -393,19 +419,25 @@ impl Session {
                                 }
                             }
                         }
+                        None
                     }
                     Some((Stream::Err, line)) => {
                         self.active = Instant::now();
                         if let Some((key, outbox)) = &shown {
                             send_line(outbox, *key, Stream::Err, &line).await;
                         }
+                        None
                     }
-                    None => output_open = false,
+                    None => {
+                        output_open = false;
+                        None
+                    }
                 },
                 Some(summary) = turns_changed.recv() => {
                     if let Some((key, outbox)) = &shown {
                         tell(outbox, FromDaemon::TurnChanged { key: *key, summary }).await;
                     }
+                    None
                 },
                 ended = child.wait() => {
                     // Its error output went only to a window showing it; how it ended is kept here.
@@ -416,17 +448,73 @@ impl Session {
                     break ended.ok().and_then(|status| status.code());
                 }
                 () = deadline => {
-                    if self.phase == Phase::Running {
-                        // Alone and quiet for long: ended as a closed input ends it.
-                        stdin = None;
-                        self.input_closed(Instant::now());
-                    } else {
+                    let now = Instant::now();
+                    if let Some(wake) = self.take_due_wake(SystemTime::now()) {
+                        Some((wake.line, Some(wake.why)))
+                    } else if self.kill_at().is_some_and(|at| at <= now) {
                         self.phase = Phase::Killed;
                         if let Err(error) = child.start_kill() {
                             tracing::warn!(%error, id = ?self.id, "couldn't kill claude");
                         }
+                        None
+                    } else if self.quiet_end_at().is_some_and(|at| at <= now) {
+                        // Alone and quiet for long: ended as a closed input ends it.
+                        stdin = None;
+                        self.input_closed(now);
+                        None
+                    } else {
+                        // The wake's time was looked at again and hasn't come yet.
+                        None
                     }
                 }
+            };
+            let Some((line, woke)) = input else {
+                continue;
+            };
+            self.lines_in += 1;
+            self.active = Instant::now();
+            let command = match serde_json::from_str::<agent::Command>(&line) {
+                Ok(command) => command,
+                Err(error) => {
+                    tracing::warn!(%error, id = ?self.id, "dropping unreadable command from window");
+                    continue;
+                }
+            };
+            let prompt = match &command {
+                agent::Command::Prompt { id, .. } => Some(*id),
+                agent::Command::Shell { .. }
+                | agent::Command::ControlRequest { .. }
+                | agent::Command::ControlResponse { .. }
+                | agent::Command::Choose { .. } => None,
+            };
+            // You go on yourself: what was to wake the session is done.
+            if woke.is_none() && prompt.is_some() {
+                self.wake = None;
+            }
+            self.pending.sent(&command);
+            self.publish_state(&mut last_state, states.as_ref());
+            if let Some(job) = doing.follow(self.pending.in_turn(), &place, &changed) {
+                keep(&keeper, job).await;
+            }
+            match self.driver.encode_command(command) {
+                Ok(Some(encoded)) => self.write(&mut stdin, encoded),
+                Ok(None) => {
+                    tracing::warn!(id = ?self.id, "a command the program has no input for");
+                }
+                Err(error) => {
+                    tracing::warn!(%error, id = ?self.id, "couldn't encode command for driver");
+                }
+            }
+            if let (Some(why), Some(prompt), Some((key, outbox))) = (woke, prompt, &shown) {
+                tell(
+                    outbox,
+                    FromDaemon::Woke {
+                        key: *key,
+                        why,
+                        prompt,
+                    },
+                )
+                .await;
             }
         };
         // What it wrote goes out before its end is told.
