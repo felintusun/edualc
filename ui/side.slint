@@ -26,7 +26,27 @@ export component SidePanel inherits Rectangle {
         running: false;
         triggered => {
             self.running = false;
-            exchanges.content-y = min(0px, exchanges.visible-height - exchanges.content-height);
+            if exchanges.follow {
+                exchanges.content-y = min(0px, exchanges.visible-height - exchanges.content-height);
+            }
+        }
+    }
+    settle-timer := Timer {
+        interval: 250ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            exchanges.follow = exchanges.at-end();
+        }
+    }
+    end-timer := Timer {
+        interval: 120ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if exchanges.follow {
+                exchanges.content-y = min(0px, exchanges.visible-height - exchanges.content-height);
+            }
         }
     }
     // Opened to ask: a panel just made has missed the bump that asked for the focus. Opened
@@ -97,8 +117,26 @@ export component SidePanel inherits Rectangle {
         }
         exchanges := ListView {
             vertical-stretch: 1;
+            property <bool> follow: true;
+            function at-end() -> bool {
+                self.content-y <= self.visible-height - self.content-height + 8px
+            }
+            scrolled => {
+                self.follow = self.at-end();
+                settle-timer.running = true;
+            }
             // As the transcript does: the move waits for the pass that measured the rows.
-            changed content-height => { follow-timer.running = true; }
+            changed content-height => {
+                if self.follow {
+                    follow-timer.running = true;
+                    end-timer.running = true;
+                }
+            }
+            changed visible-height => {
+                if self.follow {
+                    follow-timer.running = true;
+                }
+            }
             for exchange[index] in Side.exchanges: VerticalLayout {
                 padding: Theme.space-m;
                 padding-bottom: Theme.space-xs;
@@ -177,6 +215,7 @@ export component SidePanel inherits Rectangle {
                 placeholder: !Side.can-ask ? "Continue this session here to ask on the side"
                     : Side.exchanges.length == 0 ? "Ask on the side" : "Ask a follow-up";
                 accepted(text) => {
+                    exchanges.follow = true;
                     Side.ask(text);
                     self.text = "";
                 }

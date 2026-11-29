@@ -27,79 +27,162 @@ component Conversation inherits VerticalLayout {
             : Cjk.korean,
         main: false,
     };
+    property <string> showing: Peek.title;
+    changed showing => { steps.go-to-end(); }
     follow-timer := Timer {
         interval: 1ms;
         running: false;
         triggered => {
             self.running = false;
-            steps.content-y = min(0px, steps.visible-height - steps.content-height);
+            if steps.follow {
+                steps.content-y = min(0px, steps.visible-height - steps.content-height);
+            }
+        }
+    }
+    settle-timer := Timer {
+        interval: 250ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            steps.follow = steps.at-end();
+        }
+    }
+    end-timer := Timer {
+        interval: 120ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if steps.follow {
+                steps.content-y = min(0px, steps.visible-height - steps.content-height);
+            }
         }
     }
     if Peek.steps.length == 0: Empty {
         text: "Nothing yet.";
     }
-    steps := ListView {
+    Rectangle {
         vertical-stretch: 1;
-        // As the transcript does: the move waits for the pass that measured the rows.
-        changed content-height => { follow-timer.running = true; }
-        for step in Peek.steps: VerticalLayout {
-            padding-left: Theme.space-m;
-            padding-right: Theme.space-m;
-            padding-top: Theme.space-xs;
-            padding-bottom: Theme.space-xs;
-            if step.kind == StepKind.asked: Rectangle {
-                border-radius: Theme.radius-l;
-                background: Theme.bubble;
-                HorizontalLayout {
-                    padding: Theme.space-s;
-                    padding-left: Theme.space-m;
-                    padding-right: Theme.space-m;
-                    Text {
+        steps := ListView {
+            width: parent.width;
+            height: parent.height;
+            // Follow new output only while the end is in view, so reading earlier steps isn't
+            // yanked back to the foot as virtualised rows are measured.
+            property <bool> follow: true;
+            function at-end() -> bool {
+                self.content-y <= self.visible-height - self.content-height + 8px
+            }
+            function go-to-end() {
+                self.follow = true;
+                self.content-y = min(0px, self.visible-height - self.content-height);
+                end-timer.running = true;
+            }
+            scrolled => {
+                self.follow = self.at-end();
+                settle-timer.running = true;
+            }
+            // As the transcript does: the move waits for the pass that measured the rows.
+            changed content-height => {
+                if self.follow {
+                    follow-timer.running = true;
+                    end-timer.running = true;
+                }
+            }
+            changed visible-height => {
+                if self.follow {
+                    follow-timer.running = true;
+                }
+            }
+            for step in Peek.steps: VerticalLayout {
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-l;
+                padding-top: Theme.space-xs;
+                padding-bottom: Theme.space-xs;
+                if step.kind == StepKind.asked: Rectangle {
+                    border-radius: Theme.radius-l;
+                    background: Theme.bubble;
+                    HorizontalLayout {
+                        padding: Theme.space-s;
+                        padding-left: Theme.space-m;
+                        padding-right: Theme.space-m;
+                        Text {
+                            text: step.text;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                            min-width: 0px;
+                            language: Theme.language-tag(root.han-cjk);
+                            line-height-factor: Theme.line-factor(root.han-cjk);
+                        }
+                    }
+                }
+                if step.kind == StepKind.said: Text {
+                    text: step.text;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    min-width: 0px;
+                    language: Theme.language-tag(root.han-cjk);
+                    line-height-factor: Theme.line-factor(root.han-cjk);
+                }
+                if step.kind == StepKind.called: HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Small {
+                        text: step.title;
+                        color: Theme.text-secondary;
+                        font-weight: 600;
+                    }
+                    Small {
                         text: step.text;
-                        color: Theme.text;
-                        wrap: word-wrap;
+                        color: Theme.text-secondary;
+                        font-family: Theme.mono;
+                        overflow: elide;
                         min-width: 0px;
-                        language: Theme.language-tag(root.han-cjk);
-                        line-height-factor: Theme.line-factor(root.han-cjk);
+                        horizontal-stretch: 1;
                     }
                 }
             }
-            if step.kind == StepKind.said: Text {
-                text: step.text;
-                color: Theme.text;
-                wrap: word-wrap;
-                min-width: 0px;
-                language: Theme.language-tag(root.han-cjk);
-                line-height-factor: Theme.line-factor(root.han-cjk);
-            }
-            if step.kind == StepKind.called: HorizontalLayout {
-                spacing: Theme.space-s;
-                Small {
-                    text: step.title;
-                    color: Theme.text-secondary;
-                    font-weight: 600;
-                }
-                Small {
-                    text: step.text;
-                    color: Theme.text-secondary;
-                    font-family: Theme.mono;
-                    overflow: elide;
-                    min-width: 0px;
-                    horizontal-stretch: 1;
-                }
-            }
+        }
+        if !steps.follow: IconButton {
+            x: parent.width - self.width - Theme.space-l;
+            y: parent.height - self.height - Theme.space-m;
+            icon: @image-url("@lucide/arrow-down.svg");
+            label: "Go to the end";
+            background: Theme.surface-raised;
+            border-width: 1px;
+            border-color: Theme.divider;
+            clicked => { steps.go-to-end(); }
         }
     }
 }
 
 // What the command printed, a line a row, as a terminal shows it but wrapped.
 component Output inherits VerticalLayout {
+    property <string> showing: Peek.title;
+    changed showing => { lines.go-to-end(); }
     follow-timer := Timer {
         interval: 1ms;
         running: false;
         triggered => {
             self.running = false;
-            lines.content-y = min(0px, lines.visible-height - lines.content-height);
+            if lines.follow {
+                lines.content-y = min(0px, lines.visible-height - lines.content-height);
+            }
+        }
+    }
+    settle-timer := Timer {
+        interval: 250ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            lines.follow = lines.at-end();
+        }
+    }
+    end-timer := Timer {
+        interval: 120ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if lines.follow {
+                lines.content-y = min(0px, lines.visible-height - lines.content-height);
+            }
         }
     }
     if Peek.note != "": VerticalLayout {
@@ -114,20 +197,57 @@ component Output inherits VerticalLayout {
     if Peek.output.length == 0 && Peek.note == "": Empty {
         text: Peek.running ? "No output yet." : "No output.";
     }
-    lines := ListView {
+    Rectangle {
         vertical-stretch: 1;
-        changed content-height => { follow-timer.running = true; }
-        for line in Peek.output: HorizontalLayout {
-            padding-left: Theme.space-m;
-            padding-right: Theme.space-m;
-            Small {
-                text: line;
-                color: Theme.text;
-                font-family: Theme.mono;
-                wrap: char-wrap;
-                min-width: 0px;
-                horizontal-stretch: 1;
+        lines := ListView {
+            width: parent.width;
+            height: parent.height;
+            property <bool> follow: true;
+            function at-end() -> bool {
+                self.content-y <= self.visible-height - self.content-height + 8px
             }
+            function go-to-end() {
+                self.follow = true;
+                self.content-y = min(0px, self.visible-height - self.content-height);
+                end-timer.running = true;
+            }
+            scrolled => {
+                self.follow = self.at-end();
+                settle-timer.running = true;
+            }
+            changed content-height => {
+                if self.follow {
+                    follow-timer.running = true;
+                    end-timer.running = true;
+                }
+            }
+            changed visible-height => {
+                if self.follow {
+                    follow-timer.running = true;
+                }
+            }
+            for line in Peek.output: HorizontalLayout {
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-l;
+                Small {
+                    text: line;
+                    color: Theme.text;
+                    font-family: Theme.mono;
+                    wrap: char-wrap;
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+        if !lines.follow: IconButton {
+            x: parent.width - self.width - Theme.space-l;
+            y: parent.height - self.height - Theme.space-m;
+            icon: @image-url("@lucide/arrow-down.svg");
+            label: "Go to the end";
+            background: Theme.surface-raised;
+            border-width: 1px;
+            border-color: Theme.divider;
+            clicked => { lines.go-to-end(); }
         }
     }
 }
