@@ -9,9 +9,9 @@ use slint::{ComponentHandle, Model as _};
 use crate::app::{Action, Event, PermissionMode, SessionTarget};
 use crate::cjk::CjkLanguage;
 use crate::generated::{
-    AppWindow, ApprovalDecision, ChangeLayout, ChangeScope, Changes, Clipboard, Composer, Focus,
-    HanLanguage, LineBreak, Nav, Peek, PeerMessages, Preferences, Program, ProjectSort, Prompt,
-    SendKey, Session, Sessions, Side, SignInWith, Transcript, Usage,
+    AppWindow, Appearance, ApprovalDecision, ChangeLayout, ChangeScope, Changes, Clipboard,
+    Composer, Focus, HanLanguage, LineBreak, Look, Nav, Peek, PeerMessages, Preferences, Program,
+    ProjectSort, Prompt, SendKey, Session, Sessions, Side, SignInWith, Theme, Transcript, Usage,
 };
 use crate::ids::{RequestId, SessionId};
 use crate::ipc::HostedId;
@@ -151,7 +151,33 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     usage.on_refresh(actions.on(|| Action::RefreshUsage));
     usage.on_select_tab(actions.on_index(Action::SelectUsageTab));
     session.on_open_worktree(actions.on(|| Action::OpenWorktree));
-    session.on_switch_look(actions.on(|| Action::SwitchLook));
+    let theme = window.global::<Theme>();
+    theme.on_choose_look({
+        let actions = actions.clone();
+        move |look| {
+            actions.send(Action::ChooseLook(match look {
+                Look::Gruvbox => settings::Look::Gruvbox,
+                Look::Plain => settings::Look::Plain,
+                Look::Catppuccin => settings::Look::Catppuccin,
+                Look::TokyoNight => settings::Look::TokyoNight,
+                Look::RosePine => settings::Look::RosePine,
+                Look::Everforest => settings::Look::Everforest,
+                Look::Nord => settings::Look::Nord,
+                Look::Modus => settings::Look::Modus,
+                Look::ModusColorblind => settings::Look::ModusColorblind,
+            }));
+        }
+    });
+    theme.on_choose_appearance({
+        let actions = actions.clone();
+        move |appearance| {
+            actions.send(Action::ChooseAppearance(match appearance {
+                Appearance::Auto => settings::Appearance::Auto,
+                Appearance::Dark => settings::Appearance::Dark,
+                Appearance::Light => settings::Appearance::Light,
+            }));
+        }
+    });
     session.on_syntax_colours_changed(actions.on(|| Action::RecolourCode));
     window.global::<Preferences>().on_choose_send_key({
         let actions = actions.clone();

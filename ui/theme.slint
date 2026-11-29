@@ -1,8 +1,9 @@
-// The window's look in one place: Gruvbox (github.com/morhetz/gruvbox), or plain greys with a
-// blue accent; each dark or light as the desktop asks. Where a Gruvbox colour falls short of
-// WCAG AA (4.5:1 for text, 3:1 for the edge of a control) on the surface it is used on, it is
-// moved towards the text colour just far enough; those are marked "lifted". The plain look
-// keeps those floors on every surface. Elements use these, never literal values.
+// The window's look in one place: Gruvbox (github.com/morhetz/gruvbox), plain greys, five
+// community palettes (Catppuccin, Tokyo Night, Rosé Pine, Everforest, Nord), and two WCAG AAA
+// palettes (Modus and Modus Colorblind), each with matched dark and light variants. Where a
+// palette colour falls short of its contrast floor (4.5:1 AA, or 7:1 AAA for Modus; 3:1 / 4.5:1
+// for control edges) on the surface it is used on, it is moved towards the text colour just far
+// enough; those are marked "lifted". Elements use these, never literal values.
 
 import { Palette } from "std-widgets.slint";
 import { Cjk, CjkChars } from "types.slint";
@@ -12,8 +13,21 @@ export global Motion {
     out property <duration> fast: 120ms;
 }
 
-// The looks to choose from (the sidebar's palette button).
-export enum Look { gruvbox, plain }
+// The colour themes to choose from (the top bar's palette popover).
+export enum Look {
+    gruvbox,
+    plain,
+    catppuccin,
+    tokyo-night,
+    rose-pine,
+    everforest,
+    nord,
+    modus,
+    modus-colorblind,
+}
+
+// Whether dark/light follows the desktop or stays fixed.
+export enum Appearance { auto, dark, light }
 
 // Code's colours, by what a word is in its language. On the code background each reaches 4.5:1;
 // those moved towards the text colour for it are marked "lifted". Rust colours code with them
@@ -66,9 +80,15 @@ struct Colours {
 }
 
 export global Theme {
-    // Dark unless the desktop asks for light.
-    out property <bool> dark: Palette.color-scheme != ColorScheme.light;
+    in-out property <bool> picker-open;
+    in property <Appearance> appearance: Appearance.auto;
+    // Dark unless light is chosen, or auto with a light desktop.
+    out property <bool> dark: self.appearance == Appearance.dark ? true
+        : self.appearance == Appearance.light ? false
+        : Palette.color-scheme != ColorScheme.light;
     in property <Look> look: Look.gruvbox;
+    callback choose-look(Look);
+    callback choose-appearance(Appearance);
 
     // Gruvbox's names for its colours, dark / light.
     property <Colours> gruvbox-dark: {
@@ -230,9 +250,587 @@ export global Theme {
             deleted: #b3261e,
         },
     };
-    property <Colours> colours: self.look == Look.plain
-        ? (self.dark ? self.plain-dark : self.plain-light)
-        : (self.dark ? self.gruvbox-dark : self.gruvbox-light);
+    // Catppuccin Mocha (dark) & Latte (light) — github.com/catppuccin/catppuccin.
+    property <Colours> catppuccin-dark: {
+        surface: #1e1e2e,
+        surface-raised: #181825,
+        card: #242437,
+        shadow: #0009,
+        dim: #0008,
+        bubble: #313244,
+        code: #181825,
+        field: #242437,
+        divider: #313244,
+        control-border: #6c7086,
+        text: #cdd6f4,
+        text-secondary: #bac2de,
+        text-tertiary: #a6adc8,
+        text-faint: #969cb5, // lifted
+        accent: #cba6f7,
+        on-accent: #11111b,
+        link: #89b4fa,
+        selection: #45475a,
+        selection-text: #cdd6f4,
+        agent: #fab387,
+        success: #a6e3a1,
+        warning: #f9e2af,
+        warning-text: #f9e2af,
+        danger: #f38ba8,
+        danger-text: #f38ba8,
+        info: #89dceb,
+        added: #a6e3a1,
+        syntax: {
+            comment: #7f849c,
+            keyword: #cba6f7,
+            string: #a6e3a1,
+            constant: #fab387,
+            type-name: #f9e2af,
+            function: #89b4fa,
+            inserted: #a6e3a1,
+            deleted: #f38ba8,
+        },
+    };
+    property <Colours> catppuccin-light: {
+        surface: #eff1f5,
+        surface-raised: #e6e9ef,
+        card: #f4f6fa,
+        shadow: #0005,
+        dim: #0004,
+        bubble: #dce0e8,
+        code: #e6e9ef,
+        field: #f4f6fa,
+        divider: #ccd0da,
+        control-border: #7c7f93, // lifted
+        text: #4c4f69,
+        text-secondary: #5c5f77,
+        text-tertiary: #5b5e76, // lifted
+        text-faint: #5f6279, // lifted
+        accent: #8839ef,
+        on-accent: #ffffff,
+        link: #185ce8, // lifted
+        selection: #bcc0cc,
+        selection-text: #2c2f45,
+        agent: #b54705, // lifted
+        success: #2e7b1f, // lifted
+        warning: #b57415, // lifted
+        warning-text: #8b5700, // lifted
+        danger: #c80f37, // lifted
+        danger-text: #c80f37,
+        info: #047189, // lifted
+        added: #2e7b1f,
+        syntax: {
+            comment: #62657c, // lifted
+            keyword: #8231e8, // lifted
+            string: #2b731d, // lifted
+            constant: #b04404, // lifted
+            type-name: #875400, // lifted
+            function: #1d5fe0, // lifted
+            inserted: #2b731d,
+            deleted: #c00e35,
+        },
+    };
+    // Tokyo Night (Night dark / Day light) — github.com/folke/tokyonight.nvim.
+    property <Colours> tokyo-night-dark: {
+        surface: #1a1b26,
+        surface-raised: #16161e,
+        card: #212333,
+        shadow: #0009,
+        dim: #0008,
+        bubble: #292e42,
+        code: #16161e,
+        field: #212333,
+        divider: #292e42,
+        control-border: #6a74a0, // lifted
+        text: #c0caf5,
+        text-secondary: #a9b1d6,
+        text-tertiary: #96a0cc, // lifted
+        text-faint: #8c97c7, // lifted
+        accent: #7aa2f7,
+        on-accent: #15161e,
+        link: #7dcfff,
+        selection: #33467c,
+        selection-text: #e0e8ff,
+        agent: #ff9e64,
+        success: #9ece6a,
+        warning: #e0af68,
+        warning-text: #e0af68,
+        danger: #f7768e,
+        danger-text: #f7768e,
+        info: #2ac3de,
+        added: #9ece6a,
+        syntax: {
+            comment: #7a85b3, // lifted
+            keyword: #bb9af7,
+            string: #9ece6a,
+            constant: #ff9e64,
+            type-name: #2ac3de,
+            function: #7aa2f7,
+            inserted: #9ece6a,
+            deleted: #f7768e,
+        },
+    };
+    property <Colours> tokyo-night-light: {
+        surface: #e1e2e7,
+        surface-raised: #d5d6db,
+        card: #ebecf0,
+        shadow: #0005,
+        dim: #0004,
+        bubble: #cfd1db,
+        code: #d5d6db,
+        field: #ebecf0,
+        divider: #c2c5d3,
+        control-border: #6e738c, // lifted
+        text: #343b58,
+        text-secondary: #464e6a,
+        text-tertiary: #4d5570, // lifted
+        text-faint: #515974, // lifted
+        accent: #2e59b8, // lifted
+        on-accent: #ffffff,
+        link: #185d99, // lifted
+        selection: #b6bfe2,
+        selection-text: #1f2438,
+        agent: #a14900, // lifted
+        success: #3e691e, // lifted
+        warning: #8c6c3e,
+        warning-text: #7c5611, // lifted
+        danger: #b8243f, // lifted
+        danger-text: #b8243f,
+        info: #006980, // lifted
+        added: #3e691e,
+        syntax: {
+            comment: #535a72, // lifted
+            keyword: #703fb6, // lifted
+            string: #3b631b, // lifted
+            constant: #964400, // lifted
+            type-name: #006378, // lifted
+            function: #2753b0, // lifted
+            inserted: #3b631b,
+            deleted: #b3203b,
+        },
+    };
+    // Rosé Pine (Main dark / Dawn light) — rosepinetheme.com.
+    property <Colours> rose-pine-dark: {
+        surface: #191724,
+        surface-raised: #14121d,
+        card: #1f1d2e,
+        shadow: #0009,
+        dim: #0008,
+        bubble: #26233a,
+        code: #14121d,
+        field: #1f1d2e,
+        divider: #26233a,
+        control-border: #6e6a86,
+        text: #e0def4,
+        text-secondary: #c5c2dc,
+        text-tertiary: #a6a2c0,
+        text-faint: #9692b2, // lifted
+        accent: #ebbcba,
+        on-accent: #191724,
+        link: #9ccfd8,
+        selection: #403d52,
+        selection-text: #e0def4,
+        agent: #ebbcba,
+        success: #9ccfd8,
+        warning: #f6c177,
+        warning-text: #f6c177,
+        danger: #eb6f92,
+        danger-text: #eb6f92,
+        info: #c4a7e7,
+        added: #9ccfd8,
+        syntax: {
+            comment: #84809e, // lifted
+            keyword: #58a6c4, // lifted
+            string: #f6c177,
+            constant: #c4a7e7,
+            type-name: #9ccfd8,
+            function: #ebbcba,
+            inserted: #9ccfd8,
+            deleted: #eb6f92,
+        },
+    };
+    property <Colours> rose-pine-light: {
+        surface: #faf4ed,
+        surface-raised: #f2e9e1,
+        card: #fffaf3,
+        shadow: #0005,
+        dim: #0004,
+        bubble: #ebe1d8,
+        code: #f2e9e1,
+        field: #fffaf3,
+        divider: #dfdad9,
+        control-border: #8b8698, // lifted
+        text: #575279,
+        text-secondary: #5f5a80,
+        text-tertiary: #625d81, // lifted
+        text-faint: #645f83, // lifted
+        accent: #b04e54, // lifted
+        on-accent: #ffffff,
+        link: #286983,
+        selection: #dfdad9,
+        selection-text: #393552,
+        agent: #b04e54, // lifted
+        success: #286983,
+        warning: #a86614, // lifted
+        warning-text: #8c5308, // lifted
+        danger: #b43658,
+        danger-text: #b43658,
+        info: #745799, // lifted
+        added: #286983,
+        syntax: {
+            comment: #696485, // lifted
+            keyword: #286983,
+            string: #8a5209, // lifted
+            constant: #745799, // lifted
+            type-name: #3c7178, // lifted
+            function: #a84a50, // lifted
+            inserted: #286983,
+            deleted: #b43658,
+        },
+    };
+    // Everforest (Dark / Light Medium) — github.com/sainnhe/everforest.
+    property <Colours> everforest-dark: {
+        surface: #2d353b,
+        surface-raised: #232a2e,
+        card: #343f44,
+        shadow: #0009,
+        dim: #0008,
+        bubble: #3d484d,
+        code: #232a2e,
+        field: #343f44,
+        divider: #475258,
+        control-border: #859289,
+        text: #d3c6aa,
+        text-secondary: #c2b9a5, // lifted
+        text-tertiary: #b4b9ac, // lifted
+        text-faint: #adb8ad, // lifted
+        accent: #a7c080,
+        on-accent: #1e2326,
+        link: #7fbbb3,
+        selection: #543a48,
+        selection-text: #e6dbc2,
+        agent: #e69875,
+        success: #a7c080,
+        warning: #dbbc7f,
+        warning-text: #dbbc7f,
+        danger: #e67e80,
+        danger-text: #f09092, // lifted
+        info: #83c092,
+        added: #a7c080,
+        syntax: {
+            comment: #8c9a8e, // lifted
+            keyword: #e67e80,
+            string: #a7c080,
+            constant: #d699b6,
+            type-name: #dbbc7f,
+            function: #83c092,
+            inserted: #a7c080,
+            deleted: #eb8a8c,
+        },
+    };
+    property <Colours> everforest-light: {
+        surface: #fdf6e3,
+        surface-raised: #efebd4,
+        card: #f4f0d9,
+        shadow: #0005,
+        dim: #0004,
+        bubble: #e6e2cc,
+        code: #efebd4,
+        field: #f4f0d9,
+        divider: #d8d3ba,
+        control-border: #7f8a7f, // lifted
+        text: #4b565c,
+        text-secondary: #535e64,
+        text-tertiary: #596469, // lifted
+        text-faint: #5a6565, // lifted
+        accent: #527816, // lifted
+        on-accent: #fdf6e3,
+        link: #2c709e, // lifted
+        selection: #d6deb8,
+        selection-text: #2d353b,
+        agent: #b04e1e, // lifted
+        success: #527816, // lifted
+        warning: #a37000, // lifted
+        warning-text: #875c00, // lifted
+        danger: #c4383b, // lifted
+        danger-text: #c4383b,
+        info: #2b7a5d, // lifted
+        added: #527816,
+        syntax: {
+            comment: #606b64, // lifted
+            keyword: #bf3639, // lifted
+            string: #4d7014, // lifted
+            constant: #9e4c78, // lifted
+            type-name: #825800, // lifted
+            function: #277357, // lifted
+            inserted: #4d7014,
+            deleted: #bf3639,
+        },
+    };
+    // Nord (Polar Night dark / Snow Storm light) — nordtheme.com.
+    property <Colours> nord-dark: {
+        surface: #2e3440,
+        surface-raised: #272c36,
+        card: #353c4a,
+        shadow: #0009,
+        dim: #0008,
+        bubble: #3b4252,
+        code: #242933,
+        field: #353c4a,
+        divider: #434c5e,
+        control-border: #7d889c, // lifted
+        text: #eceff4,
+        text-secondary: #d8dee9,
+        text-tertiary: #bcc5d6,
+        text-faint: #a3b0c4, // lifted
+        accent: #88c0d0,
+        on-accent: #242933,
+        link: #88c0d0,
+        selection: #4c566a,
+        selection-text: #eceff4,
+        agent: #dc9680, // lifted
+        success: #a3be8c,
+        warning: #ebcb8b,
+        warning-text: #ebcb8b,
+        danger: #d87a83, // lifted
+        danger-text: #e79098, // lifted
+        info: #8badd0, // lifted
+        added: #a3be8c,
+        syntax: {
+            comment: #8c97ab, // lifted
+            keyword: #81a1c1,
+            string: #a3be8c,
+            constant: #c69bc0, // lifted
+            type-name: #8fbcbb,
+            function: #88c0d0,
+            inserted: #a3be8c,
+            deleted: #e28a92,
+        },
+    };
+    property <Colours> nord-light: {
+        surface: #eceff4,
+        surface-raised: #e5e9f0,
+        card: #f4f6fa,
+        shadow: #0005,
+        dim: #0004,
+        bubble: #d8dee9,
+        code: #e5e9f0,
+        field: #f4f6fa,
+        divider: #cbd2df,
+        control-border: #7a8599, // lifted
+        text: #2e3440,
+        text-secondary: #3b4252,
+        text-tertiary: #4c566a,
+        text-faint: #545f73, // lifted
+        accent: #3b6ea5, // lifted
+        on-accent: #ffffff,
+        link: #3b6ea5, // lifted
+        selection: #c2d1e5,
+        selection-text: #242933,
+        agent: #a94d32, // lifted
+        success: #486e30, // lifted
+        warning: #8f6514, // lifted
+        warning-text: #7c560d, // lifted
+        danger: #ab3c47, // lifted
+        danger-text: #ab3c47,
+        info: #2e6f7f, // lifted
+        added: #486e30,
+        syntax: {
+            comment: #5c677a, // lifted
+            keyword: #38689c, // lifted
+            string: #44692c, // lifted
+            constant: #854d7a, // lifted
+            type-name: #2b6b70, // lifted
+            function: #2b6b7d, // lifted
+            inserted: #44692c,
+            deleted: #ab3c47,
+        },
+    };
+    // Modus Vivendi (dark) & Operandi (light) — WCAG AAA >= 7:1 (Protesilaos Stavrou).
+    property <Colours> modus-dark: {
+        surface: #000000,
+        surface-raised: #111111,
+        card: #1a1a1a,
+        shadow: #000c,
+        dim: #000a,
+        bubble: #222222,
+        code: #111111,
+        field: #1a1a1a,
+        divider: #383838,
+        control-border: #909090,
+        text: #ffffff,
+        text-secondary: #e0e0e0,
+        text-tertiary: #c8c8c8,
+        text-faint: #b4b4b4,
+        accent: #79a8ff,
+        on-accent: #000000,
+        link: #79a8ff,
+        selection: #2a4c7d,
+        selection-text: #ffffff,
+        agent: #f78fe7,
+        success: #6ae4b9,
+        warning: #dfaf00,
+        warning-text: #efbf20,
+        danger: #ff7f86,
+        danger-text: #ff8f95,
+        info: #6ae4b9,
+        added: #6ae4b9,
+        syntax: {
+            comment: #a8a8a8,
+            keyword: #b6a0ff,
+            string: #79a8ff,
+            constant: #00d3d0,
+            type-name: #6ae4b9,
+            function: #feacd0,
+            inserted: #6ae4b9,
+            deleted: #ff8f95,
+        },
+    };
+    property <Colours> modus-light: {
+        surface: #ffffff,
+        surface-raised: #f0f0f0,
+        card: #f6f6f6,
+        shadow: #0005,
+        dim: #0004,
+        bubble: #eaeaea,
+        code: #f0f0f0,
+        field: #ffffff,
+        divider: #c8c8c8,
+        control-border: #686868,
+        text: #000000,
+        text-secondary: #262626,
+        text-tertiary: #3f3f3f,
+        text-faint: #4a4a4a,
+        accent: #0031a9,
+        on-accent: #ffffff,
+        link: #0031a9,
+        selection: #b5d0ff,
+        selection-text: #000000,
+        agent: #721045,
+        success: #005e00,
+        warning: #6f4f00,
+        warning-text: #694a00,
+        danger: #a00000,
+        danger-text: #a00000,
+        info: #00537a,
+        added: #005e00,
+        syntax: {
+            comment: #4d4d4d,
+            keyword: #531ab6,
+            string: #2a44a8,
+            constant: #0000b0,
+            type-name: #00537a,
+            function: #721045,
+            inserted: #005a00,
+            deleted: #9b0000,
+        },
+    };
+    // Modus Colorblind (Deuteranopia / Protanopia-safe, WCAG AAA >= 7:1): blue vs gold/amber.
+    property <Colours> modus-colorblind-dark: {
+        surface: #000000,
+        surface-raised: #111111,
+        card: #1a1a1a,
+        shadow: #000c,
+        dim: #000a,
+        bubble: #222222,
+        code: #111111,
+        field: #1a1a1a,
+        divider: #383838,
+        control-border: #909090,
+        text: #ffffff,
+        text-secondary: #e0e0e0,
+        text-tertiary: #c8c8c8,
+        text-faint: #b4b4b4,
+        accent: #62b6ff,
+        on-accent: #000000,
+        link: #62b6ff,
+        selection: #284c78,
+        selection-text: #ffffff,
+        agent: #f0c14b,
+        success: #62b6ff,
+        warning: #f0c14b,
+        warning-text: #f0c14b,
+        danger: #ffaa33,
+        danger-text: #ffb347,
+        info: #96d7ff,
+        added: #62b6ff,
+        syntax: {
+            comment: #a8a8a8,
+            keyword: #f0c14b,
+            string: #62b6ff,
+            constant: #96d7ff,
+            type-name: #ffb347,
+            function: #d6b8ff,
+            inserted: #62b6ff,
+            deleted: #ffb347,
+        },
+    };
+    property <Colours> modus-colorblind-light: {
+        surface: #ffffff,
+        surface-raised: #f0f0f0,
+        card: #f6f6f6,
+        shadow: #0005,
+        dim: #0004,
+        bubble: #eaeaea,
+        code: #f0f0f0,
+        field: #ffffff,
+        divider: #c8c8c8,
+        control-border: #686868,
+        text: #000000,
+        text-secondary: #262626,
+        text-tertiary: #3f3f3f,
+        text-faint: #4a4a4a,
+        accent: #003ea8,
+        on-accent: #ffffff,
+        link: #003ea8,
+        selection: #b8d4ff,
+        selection-text: #000000,
+        agent: #6e4700,
+        success: #003ea8,
+        warning: #6e4700,
+        warning-text: #6e4700,
+        danger: #823800,
+        danger-text: #823800,
+        info: #004f7a,
+        added: #003ea8,
+        syntax: {
+            comment: #4d4d4d,
+            keyword: #003ea8,
+            string: #004f7a,
+            constant: #5a2896,
+            type-name: #6e4700,
+            function: #823800,
+            inserted: #003a9e,
+            deleted: #7d3500,
+        },
+    };
+
+    pure function palette-for(look: Look) -> Colours {
+        return look == Look.plain ? (self.dark ? self.plain-dark : self.plain-light)
+            : look == Look.catppuccin ? (self.dark ? self.catppuccin-dark : self.catppuccin-light)
+            : look == Look.tokyo-night ? (self.dark ? self.tokyo-night-dark : self.tokyo-night-light)
+            : look == Look.rose-pine ? (self.dark ? self.rose-pine-dark : self.rose-pine-light)
+            : look == Look.everforest ? (self.dark ? self.everforest-dark : self.everforest-light)
+            : look == Look.nord ? (self.dark ? self.nord-dark : self.nord-light)
+            : look == Look.modus ? (self.dark ? self.modus-dark : self.modus-light)
+            : look == Look.modus-colorblind ? (self.dark ? self.modus-colorblind-dark : self.modus-colorblind-light)
+            : (self.dark ? self.gruvbox-dark : self.gruvbox-light);
+    }
+
+    // Swatch colours for the theme picker, reflecting the active dark/light mode.
+    public pure function swatch-surface(look: Look) -> color {
+        return self.palette-for(look).surface;
+    }
+    public pure function swatch-accent(look: Look) -> color {
+        return self.palette-for(look).accent;
+    }
+    public pure function swatch-text(look: Look) -> color {
+        return self.palette-for(look).text;
+    }
+    public pure function swatch-info(look: Look) -> color {
+        return self.palette-for(look).info;
+    }
+
+    property <Colours> colours: self.palette-for(self.look);
 
     // Surfaces, from back to front. The sidebar and side panel sit lower (darker in the dark
     // theme) than the conversation, which sets them apart without lines.

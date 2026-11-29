@@ -22,8 +22,10 @@ pub struct Settings {
     /// Folders trusted here that you chose not to trust for Claude Code, so it isn't asked
     /// again.
     pub not_for_claude_code: Vec<PathBuf>,
-    /// The window's colours (dark or light as the desktop asks).
+    /// The window's colours (dark or light as `appearance` asks).
     pub look: Look,
+    /// Whether the window follows the desktop's dark/light setting or stays dark or light.
+    pub appearance: Appearance,
     /// The key that sends what is written in the composer.
     pub send_with: SendKey,
     /// The language of text with Han characters alone (see [`crate::cjk`]); `None` for the
@@ -97,23 +99,30 @@ pub enum SendKey {
     CtrlEnter,
 }
 
-/// The looks to choose from: Gruvbox, or plain greys with a blue accent.
+/// The colour themes to choose from, each with matched dark and light palettes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Look {
     #[default]
     Gruvbox,
     Plain,
+    Catppuccin,
+    TokyoNight,
+    RosePine,
+    Everforest,
+    Nord,
+    Modus,
+    ModusColorblind,
 }
 
-impl Look {
-    /// Returns the look the palette button switches to.
-    pub fn other(self) -> Self {
-        match self {
-            Self::Gruvbox => Self::Plain,
-            Self::Plain => Self::Gruvbox,
-        }
-    }
+/// Whether the window follows the desktop's dark/light preference or stays dark or light.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    Auto,
+    Dark,
+    Light,
 }
 
 impl Default for Settings {
@@ -125,6 +134,7 @@ impl Default for Settings {
             new_projects_in: None,
             not_for_claude_code: Vec::new(),
             look: Look::default(),
+            appearance: Appearance::default(),
             send_with: SendKey::default(),
             han_text: None,
             peer_messages: PeerMessages::default(),
@@ -211,6 +221,7 @@ impl Settings {
 pub enum Change {
     ZoomPercent(u16),
     Look(Look),
+    Appearance(Appearance),
     SendWith(SendKey),
     HanText(CjkLanguage),
     ComposerHeight(Option<u16>),
@@ -246,6 +257,7 @@ impl Settings {
                 self.zoom_percent = percent.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end());
             }
             Change::Look(look) => self.look = look,
+            Change::Appearance(appearance) => self.appearance = appearance,
             Change::SendWith(key) => self.send_with = key,
             Change::HanText(language) => self.han_text = Some(language),
             Change::ComposerHeight(height) => self.composer_height_px = height,
@@ -291,6 +303,7 @@ impl Settings {
 struct Config {
     zoom_percent: u16,
     look: Look,
+    appearance: Appearance,
     send_with: SendKey,
     han_text: Option<CjkLanguage>,
     new_projects_in: Option<PathBuf>,
@@ -312,6 +325,7 @@ impl From<&Settings> for Config {
         Self {
             zoom_percent: settings.zoom_percent,
             look: settings.look,
+            appearance: settings.appearance,
             send_with: settings.send_with,
             han_text: settings.han_text,
             new_projects_in: settings.new_projects_in.clone(),
@@ -329,6 +343,7 @@ impl From<&Settings> for Config {
 enum ConfigKey {
     ZoomPercent,
     Look,
+    Appearance,
     SendWith,
     HanText,
     NewProjectsIn,
@@ -376,6 +391,7 @@ impl Settings {
             new_projects_in: config.new_projects_in,
             not_for_claude_code: state.not_for_claude_code,
             look: config.look,
+            appearance: config.appearance,
             send_with: config.send_with,
             han_text: config.han_text,
             peer_messages: config.peer_messages,
@@ -396,6 +412,7 @@ impl Change {
         match self {
             Self::ZoomPercent(_) => Some(ConfigKey::ZoomPercent),
             Self::Look(_) => Some(ConfigKey::Look),
+            Self::Appearance(_) => Some(ConfigKey::Appearance),
             Self::SendWith(_) => Some(ConfigKey::SendWith),
             Self::HanText(_) => Some(ConfigKey::HanText),
             Self::NewProjectsIn(_) => Some(ConfigKey::NewProjectsIn),
@@ -476,6 +493,7 @@ impl From<Legacy> for Settings {
             new_projects_in: legacy.new_projects_in,
             not_for_claude_code: legacy.not_for_claude_code,
             look: legacy.look,
+            appearance: Appearance::default(),
             send_with: legacy.send_with,
             han_text: legacy.han_text,
             peer_messages: legacy.peer_messages,
@@ -889,7 +907,8 @@ new_projects_in = \"/work\"
         let (dir, paths) = scratch("config-keys");
         let changes = [
             Change::ZoomPercent(130),
-            Change::Look(Look::Plain),
+            Change::Look(Look::ModusColorblind),
+            Change::Appearance(Appearance::Dark),
             Change::SendWith(SendKey::CtrlEnter),
             Change::HanText(CjkLanguage::Korean),
             Change::NewProjectsIn(Some(PathBuf::from("/work"))),

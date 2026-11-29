@@ -150,7 +150,9 @@ When you open a project, its **Project page** lists its sessions running now fir
 its earlier saved sessions, with a filter box and **New session here**. Inside a session, the
 **top bar** shows where you are (**Projects** / project / session), any sessions waiting for you
 across projects (**N need you**), your active worktree and git branch, the mode and model menus,
-side-question and usage controls, look toggle, and Settings.
+side-question and usage controls, the theme popover (**Auto / Dark / Light** plus Gruvbox, Plain,
+Catppuccin, Tokyo Night, Rosé Pine, Everforest, Nord, Modus AAA, and Modus Colorblind), and
+Settings.
 
 A running session's row shows its title, then its state (needs you, working or idle), the name to
 message it by, and its folder if that's a different one. The number of its running subagents

@@ -81,6 +81,41 @@
 .header-btw.warning { color: var(--warning-text); }
 .header-btw.danger { color: var(--danger-text); }
 
+/* Theme and appearance popover under the palette button. */
+.theme-backdrop { position: fixed; inset: 0; z-index: 55; }
+.theme-popover {
+    position: absolute; top: calc(100% + var(--space-xs)); right: var(--space-m); z-index: 60;
+    width: min(calc(100vw - 2 * var(--space-m)), 18rem);
+    padding: var(--space-m); box-sizing: border-box;
+    background: var(--surface); border: 1px solid var(--divider); border-radius: var(--radius-l);
+    box-shadow: 0 8px 24px var(--shadow);
+    display: flex; flex-direction: column; gap: var(--space-s);
+}
+.theme-modes { display: flex; gap: var(--space-xs); }
+.theme-mode {
+    flex: 1; height: var(--chip); border: none; border-radius: var(--radius-m);
+    background: transparent; color: var(--text-secondary); font-size: var(--small); cursor: pointer;
+}
+.theme-mode:hover { background: var(--hover); color: var(--text); }
+.theme-mode[aria-pressed="true"] { background: var(--selected); color: var(--text); font-weight: 600; }
+.theme-divider { height: 1px; background: var(--divider); }
+.theme-list { display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow-y: auto; }
+.theme-row {
+    display: flex; align-items: center; gap: var(--space-s);
+    min-height: var(--row); padding: 0 var(--space-s); border: none; border-radius: var(--radius-m);
+    background: transparent; color: var(--text-secondary); font-size: var(--small);
+    text-align: left; cursor: pointer;
+}
+.theme-row:hover { background: var(--hover); color: var(--text); }
+.theme-row[aria-pressed="true"] { background: var(--selected); color: var(--text); font-weight: 600; }
+.theme-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-row-tag { font-size: var(--caption); color: var(--text-tertiary); font-weight: 400; }
+.theme-swatch {
+    display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    width: 36px; height: 18px; border-radius: 9px; border: 1px solid var(--control-border); flex: none;
+}
+.theme-dot { width: 7px; height: 7px; border-radius: 50%; }
+
 /* What a narrow window keeps behind one button (a new session, the usage, the look, the
    settings): in the bar while there is room. Narrow, a menu under the button, over a backdrop
    that puts it away on a press beside it. */

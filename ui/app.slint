@@ -2,7 +2,7 @@
 // conversation (transcript, prompt/composer, and optional side questions or peek panel).
 
 import { ListView } from "std-widgets.slint";
-import { Look, Motion, SyntaxColours, Theme } from "theme.slint";
+import { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
 import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, SendKey, SideView, SignInWith, SwitcherItem, WaitingItem } from "types.slint";
 import { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 import { AreaFence, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
@@ -17,9 +17,10 @@ import { Choice, SettingsPanel } from "settings.slint";
 import { SidePanel } from "side.slint";
 import { OpenFolderDialog, StartPage } from "start.slint";
 import { ContextMeter, TasksChip, TopBar } from "topbar.slint";
+import { ThemePicker } from "theme_picker.slint";
 import { UsagePanel } from "usage.slint";
 
-export { Look, Motion, SyntaxColours, Theme } from "theme.slint";
+export { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
 export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CommandItem, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
 export { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 
@@ -2296,7 +2297,7 @@ export component AppWindow inherits Window {
     init => { self.update-breakpoints(); }
     changed width => { self.update-breakpoints(); }
     changed rem-unit => { self.update-breakpoints(); }
-    property <bool> modal-open: Preferences.open || Usage.open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog;
+    property <bool> modal-open: Preferences.open || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog;
     property <int> switcher-serial: Nav.switcher-serial;
     property <int> new-project-serial: Nav.new-project-serial;
     property <PlaceView> current-view: Nav.view;
@@ -2452,6 +2453,10 @@ export component AppWindow inherits Window {
                     Usage.close();
                     return accept;
                 }
+                if Theme.picker-open {
+                    Theme.picker-open = false;
+                    return accept;
+                }
                 if Changes.open && !Changes.editing-comment {
                     Changes.close();
                     return accept;
@@ -2471,8 +2476,9 @@ export component AppWindow inherits Window {
             // Modals isolate background navigation, switching, and turn interruption.
             if root.modal-open {
                 if event.modifiers.control && event.text == "," {
-                    if Usage.open {
+                    if Usage.open || Theme.picker-open {
                         Usage.close();
+                        Theme.picker-open = false;
                         Preferences.open = true;
                     }
                     return accept;
@@ -2495,12 +2501,14 @@ export component AppWindow inherits Window {
             }
             if event.modifiers.control && event.text == "," {
                 Usage.close();
+                Theme.picker-open = false;
                 Preferences.open = true;
                 return accept;
             }
             if event.modifiers.alt && (event.text == "n" || event.text == "N") {
                 if Nav.needs-you > 0 {
                     Usage.close();
+                    Theme.picker-open = false;
                     Nav.needs-you-open = true;
                 }
                 return accept;
@@ -3368,6 +3376,36 @@ export component AppWindow inherits Window {
                     scroll-event(event) => { return accept; }
                 }
                 usage-panel := UsagePanel {
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+        }
+        // The theme and appearance popover, anchored top-right below the TopBar's palette button.
+        if Theme.picker-open: Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            TouchArea {
+                clicked => { Theme.picker-open = false; }
+            }
+            Rectangle {
+                width: min(parent.width - 2 * Theme.space-m, max(260px, 18rem));
+                height: min(parent.height - 2 * Theme.space-m, theme-picker.preferred-height);
+                x: max(Theme.space-m, parent.width - self.width - Theme.space-m);
+                y: Theme.space-xs;
+                background: Theme.surface;
+                border-radius: Theme.radius-l;
+                border-width: 1px;
+                border-color: Theme.divider;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: Theme.shadow;
+                clip: true;
+                TouchArea {
+                    scroll-event(event) => { return accept; }
+                }
+                theme-picker := ThemePicker {
                     width: parent.width;
                     height: parent.height;
                 }

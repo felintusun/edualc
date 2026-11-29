@@ -436,8 +436,10 @@ pub enum Action {
     /// Opens the session's worktree in this window.
     OpenWorktree,
     Zoom(Zoom),
-    /// Switches between the Gruvbox and the plain look.
-    SwitchLook,
+    /// Sets the window's colour theme.
+    ChooseLook(settings::Look),
+    /// Sets whether dark/light follows the desktop or stays dark or light.
+    ChooseAppearance(settings::Appearance),
     /// Colours the code again, after the look or the desktop's dark or light changed.
     RecolourCode,
     /// Sets the key that sends the draft.
@@ -1216,6 +1218,7 @@ impl<F: Frontend> App<F> {
         view.set_new_projects_in(&projects_dir);
         view.set_new_project_parent(&projects_dir);
         view.set_look(settings.look);
+        view.set_appearance(settings.appearance);
         view.set_send_key(settings.send_with);
         view.set_peer_messages(settings.peer_messages);
         view.set_notifications(settings.notifications);
@@ -1761,10 +1764,15 @@ impl<F: Frontend> App<F> {
                 self.view.set_zoom_percent(self.settings.zoom_percent);
                 self.change_settings(settings::Change::ZoomPercent(self.settings.zoom_percent));
             }
-            Action::SwitchLook => {
-                let look = self.settings.look.other();
+            Action::ChooseLook(look) => {
+                self.settings.look = look;
                 self.view.set_look(look);
                 self.change_settings(settings::Change::Look(look));
+            }
+            Action::ChooseAppearance(appearance) => {
+                self.settings.appearance = appearance;
+                self.view.set_appearance(appearance);
+                self.change_settings(settings::Change::Appearance(appearance));
             }
             Action::RecolourCode => {
                 self.view.command(Command::RecolourCode);
@@ -4158,6 +4166,33 @@ mod tests {
                 },
                 ..
             }
+        )));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn choose_look_and_appearance_update_view_and_persist_settings() {
+        let mut test = TestApp::start(None, Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        drop(test.drain_daemon());
+
+        test.send(Event::Action(Action::ChooseLook(
+            settings::Look::Catppuccin,
+        )));
+        test.send(Event::Action(Action::ChooseAppearance(
+            settings::Appearance::Dark,
+        )));
+
+        assert_eq!(test.app.settings.look, settings::Look::Catppuccin);
+        assert_eq!(test.app.settings.appearance, settings::Appearance::Dark);
+        let sent = test.drain_daemon();
+        assert!(sent.iter().any(|msg| matches!(
+            msg,
+            ToDaemon::ChangeSettings(settings::Change::Look(settings::Look::Catppuccin))
+        )));
+        assert!(sent.iter().any(|msg| matches!(
+            msg,
+            ToDaemon::ChangeSettings(settings::Change::Appearance(settings::Appearance::Dark))
         )));
     }
 

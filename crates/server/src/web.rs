@@ -43,6 +43,18 @@ pub fn Frame(children: Element) -> Element {
     let theme = match page.look {
         edualc_core::present::Look::Gruvbox => "gruvbox",
         edualc_core::present::Look::Plain => "plain",
+        edualc_core::present::Look::Catppuccin => "catppuccin",
+        edualc_core::present::Look::TokyoNight => "tokyo-night",
+        edualc_core::present::Look::RosePine => "rose-pine",
+        edualc_core::present::Look::Everforest => "everforest",
+        edualc_core::present::Look::Nord => "nord",
+        edualc_core::present::Look::Modus => "modus",
+        edualc_core::present::Look::ModusColorblind => "modus-colorblind",
+    };
+    let appearance = match page.appearance {
+        edualc_core::present::Appearance::Auto => "mode-auto",
+        edualc_core::present::Appearance::Dark => "mode-dark",
+        edualc_core::present::Appearance::Light => "mode-light",
     };
     let style = format!("--base-size: {}px;", page.text_size);
     // Asked from the first thing you do in the window, which a browser takes the question from.
@@ -58,7 +70,7 @@ pub fn Frame(children: Element) -> Element {
         Fonts {}
         document::Title { "edualc" }
         div {
-            class: "window {theme}",
+            class: "window {theme} {appearance}",
             style,
             onclick: move |_| ask(),
             onkeydown: move |_| ask(),

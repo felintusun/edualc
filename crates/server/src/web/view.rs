@@ -9,9 +9,9 @@ use dioxus::prelude::*;
 use edualc_core::app::{Action, Event};
 use edualc_core::chat::ImageKey;
 use edualc_core::decode::Pixels;
+use edualc_core::present::{Appearance, Image, Look, model};
 #[cfg(any(feature = "web", feature = "mobile"))]
 use edualc_core::present::{Command, EntriesChange, Frontend, Seat};
-use edualc_core::present::{Image, Look, model};
 
 #[cfg(any(feature = "web", feature = "mobile"))]
 use crate::web::platform;
@@ -51,6 +51,7 @@ pub struct Page {
     /// The line is a demo's, unencrypted: the window says so for as long as it shows.
     pub unencrypted: bool,
     pub look: Look,
+    pub appearance: Appearance,
     /// The window closed (the app quit): the page says so.
     pub closed: bool,
     /// Why the page has no line to the daemon, if it hasn't.
@@ -335,6 +336,7 @@ impl Frontend for PageFrontend {
             Command::ComposerHeight(height) => page.write().composer_height = height,
             Command::TextSize(pixels) => page.write().text_size = pixels,
             Command::Look(look) => page.write().look = look,
+            Command::Appearance(appearance) => page.write().appearance = appearance,
             Command::Quit => page.write().closed = true,
             Command::SessionShown(session) => page.write().session = session,
             Command::NewProjectCreated => page.write().project_created += 1,

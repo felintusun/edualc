@@ -18,7 +18,7 @@ use super::model::{
     PeerMessages, PlaceView, SendKey, SessionRow, SessionRowKind, ShownImage, SideExchange,
     SideState, SignInState, StatRow,
 };
-use super::{Command, Frontend, Image, Look};
+use super::{Appearance, Command, Frontend, Image, Look};
 use crate::app::{
     Answer, ApiKeyKept, Doing, LimitUse, LimitWait, SideChat, SideView, SignIn, Status, Watch,
 };
@@ -329,6 +329,10 @@ impl<F: Frontend> Presenter<F> {
 
     pub fn set_look(&mut self, look: Look) {
         self.command(Command::Look(look));
+    }
+
+    pub fn set_appearance(&mut self, appearance: Appearance) {
+        self.command(Command::Appearance(appearance));
     }
 
     /// Shows the images going with the next message as chips in the composer. Their

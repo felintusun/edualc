@@ -1,7 +1,7 @@
 // The top bar: breadcrumbs, a jump to any waiting session, utilities, and the window's frame
 // controls on desktop. Also exports `TasksChip` and `ContextMeter` for the in-chat controls.
 
-import { Look, Theme } from "theme.slint";
+import { Theme } from "theme.slint";
 import { FocusArea, LiveState, PlaceView, TaskKind } from "types.slint";
 import { Focus, Nav, Peek, Preferences, Session, Usage } from "state.slint";
 import { AreaFence, Caption, Icon, IconButton, LiveDot, Meter, Pressable, Small, TextButton } from "widgets.slint";
@@ -373,6 +373,7 @@ export component TopBar inherits Rectangle {
                     ? "Usage: \{limit-text}"
                     : "Usage overview";
                 clicked => {
+                    Theme.picker-open = false;
                     if Usage.open {
                         Usage.close();
                     } else {
@@ -407,9 +408,14 @@ export component TopBar inherits Rectangle {
             }
             IconButton {
                 icon: @image-url("@lucide/palette.svg");
-                label: Theme.look == Look.gruvbox ? "Plain colours" : "Gruvbox colours";
+                label: "Theme";
+                tint: Theme.picker-open ? Theme.accent : Theme.text-secondary;
                 y: (parent.height - self.height) / 2;
-                clicked => { Session.switch-look(); }
+                clicked => {
+                    Usage.close();
+                    Nav.needs-you-open = false;
+                    Theme.picker-open = !Theme.picker-open;
+                }
             }
             IconButton {
                 icon: @image-url("@lucide/settings.svg");
@@ -417,6 +423,7 @@ export component TopBar inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 clicked => {
                     Usage.close();
+                    Theme.picker-open = false;
                     Preferences.open = true;
                 }
             }

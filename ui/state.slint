@@ -105,9 +105,7 @@ export global Session {
     callback open-url(string);
     // The text bigger (1), smaller (-1), or back to the desktop's size (0).
     callback zoom(int);
-    // The other look: Gruvbox or plain.
-    callback switch-look;
-    // Code's colours changed (the look, or the desktop's dark or light): code is coloured again.
+    // Code's colours changed (the look, or dark/light mode): code is coloured again.
     callback syntax-colours-changed;
 }
 

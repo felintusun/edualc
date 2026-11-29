@@ -2,8 +2,8 @@
 
 use dioxus::prelude::*;
 use edualc_core::app::Action;
-use edualc_core::present::Look;
 use edualc_core::present::model::{PlaceView, SideView};
+use edualc_core::present::{Appearance, Look};
 
 use crate::web::View;
 use crate::web::widgets::{Icon, IconButton, Lucide, level, percent};
@@ -28,9 +28,11 @@ pub fn Header() -> Element {
     let mut dialog = use_context::<super::pages::DialogOpen>().0;
     // What a narrow window keeps behind one button: shown as it is pressed.
     let mut more = use_signal(|| false);
+    let mut theme_open = use_signal(|| false);
     // Of all the page holds, only these: its other changes don't draw the bar again.
     let unencrypted = use_memo(move || view.page.read().unencrypted);
     let look = use_memo(move || view.page.read().look);
+    let appearance = use_memo(move || view.page.read().appearance);
     let nav = view.nav.read();
     let session = view.session.read();
     let side = view.side.read();
@@ -234,13 +236,137 @@ pub fn Header() -> Element {
                 }
                 IconButton {
                     icon: Lucide::Palette,
-                    label: if look() == Look::Gruvbox { "Plain colours" } else { "Gruvbox colours" },
-                    onclick: move |_| view.act(Action::SwitchLook),
+                    label: "Theme",
+                    pressed: theme_open(),
+                    onclick: move |event: Event<MouseData>| {
+                        event.stop_propagation();
+                        theme_open.set(!theme_open());
+                    },
                 }
                 IconButton {
                     icon: Lucide::Settings,
                     label: "Settings (Ctrl+,)",
-                    onclick: move |_| settings.open(view),
+                    onclick: move |_| {
+                        theme_open.set(false);
+                        settings.open(view);
+                    },
+                }
+            }
+            if theme_open() {
+                div {
+                    class: "theme-backdrop",
+                    onclick: move |_| theme_open.set(false),
+                }
+                ThemePopover {
+                    look: look(),
+                    appearance: appearance(),
+                    close: move |()| theme_open.set(false),
+                }
+            }
+        }
+    }
+}
+
+/// Colour theme and dark/light appearance picker (`ui/theme_picker.slint`).
+#[component]
+fn ThemePopover(look: Look, appearance: Appearance, close: EventHandler<()>) -> Element {
+    let view = use_context::<View>();
+    let themes: [(Look, &str, &str, &str, &str, &str); 9] = [
+        (
+            Look::Gruvbox,
+            "Gruvbox",
+            "",
+            "#282828",
+            "#ebdbb2",
+            "#fe8019",
+        ),
+        (Look::Plain, "Plain", "", "#202020", "#e8e8e8", "#6ea8fe"),
+        (
+            Look::Catppuccin,
+            "Catppuccin",
+            "",
+            "#1e1e2e",
+            "#cdd6f4",
+            "#cba6f7",
+        ),
+        (
+            Look::TokyoNight,
+            "Tokyo Night",
+            "",
+            "#1a1b26",
+            "#c0caf5",
+            "#7aa2f7",
+        ),
+        (
+            Look::RosePine,
+            "Rosé Pine",
+            "",
+            "#191724",
+            "#e0def4",
+            "#ebbcba",
+        ),
+        (
+            Look::Everforest,
+            "Everforest",
+            "",
+            "#2d353b",
+            "#d3c6aa",
+            "#a7c080",
+        ),
+        (Look::Nord, "Nord", "", "#2e3440", "#eceff4", "#88c0d0"),
+        (Look::Modus, "Modus", "AAA", "#000000", "#ffffff", "#79a8ff"),
+        (
+            Look::ModusColorblind,
+            "Modus Colorblind",
+            "AAA · CVD",
+            "#000000",
+            "#ffffff",
+            "#62b6ff",
+        ),
+    ];
+    let modes: [(Appearance, &str); 3] = [
+        (Appearance::Auto, "Auto"),
+        (Appearance::Dark, "Dark"),
+        (Appearance::Light, "Light"),
+    ];
+    rsx! {
+        div {
+            class: "theme-popover",
+            role: "dialog",
+            "aria-label": "Theme and appearance",
+            onkeydown: move |event: Event<KeyboardData>| {
+                if event.key() == Key::Escape {
+                    close.call(());
+                }
+            },
+            div { class: "theme-modes", role: "group", "aria-label": "Appearance",
+                for (mode, label) in modes {
+                    button {
+                        class: "theme-mode",
+                        r#type: "button",
+                        "aria-pressed": "{appearance == mode}",
+                        onclick: move |_| view.act(Action::ChooseAppearance(mode)),
+                        "{label}"
+                    }
+                }
+            }
+            div { class: "theme-divider" }
+            div { class: "theme-list", role: "group", "aria-label": "Colour theme",
+                for (candidate, name, tag, bg, fg, accent) in themes {
+                    button {
+                        class: "theme-row",
+                        r#type: "button",
+                        "aria-pressed": "{look == candidate}",
+                        onclick: move |_| view.act(Action::ChooseLook(candidate)),
+                        span { class: "theme-swatch", style: "background: {bg};",
+                            span { class: "theme-dot", style: "background: {fg};" }
+                            span { class: "theme-dot", style: "background: {accent};" }
+                        }
+                        span { class: "theme-row-name", "{name}" }
+                        if !tag.is_empty() {
+                            span { class: "theme-row-tag", "{tag}" }
+                        }
+                    }
                 }
             }
         }

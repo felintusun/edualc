@@ -1,0 +1,143 @@
+// The colour theme and dark/light appearance popover, anchored below the top bar's palette button.
+
+import { Appearance, Look, Theme } from "theme.slint";
+import { Caption, Icon, Pressable } from "widgets.slint";
+
+component ModeButton inherits Pressable {
+    in property <Appearance> mode;
+    in property <string> text;
+    selected: Theme.appearance == root.mode;
+    horizontal-stretch: 1;
+    height: Theme.chip;
+    border-radius: Theme.radius-m;
+    accessible-role: tab;
+    accessible-label: root.text;
+    clicked => { Theme.choose-appearance(root.mode); }
+    HorizontalLayout {
+        alignment: center;
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        Text {
+            text: root.text;
+            font-size: 1rem * Theme.small;
+            color: root.selected ? Theme.text : Theme.text-secondary;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+component ThemeRow inherits Pressable {
+    in property <Look> look;
+    in property <string> name;
+    in property <string> tag;
+    selected: Theme.look == root.look;
+    height: Theme.row;
+    border-radius: Theme.radius-m;
+    accessible-label: root.tag != "" ? root.name + " (" + root.tag + ")" : root.name;
+    clicked => { Theme.choose-look(root.look); }
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-s;
+        // Three-dot swatch showing the theme's surface, accent, and info colours in current mode.
+        Rectangle {
+            width: 36px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            border-width: 1px;
+            border-color: Theme.control-border;
+            background: Theme.swatch-surface(root.look);
+            HorizontalLayout {
+                alignment: center;
+                spacing: 3px;
+                Rectangle {
+                    width: 7px;
+                    height: 7px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: Theme.swatch-text(root.look);
+                }
+                Rectangle {
+                    width: 7px;
+                    height: 7px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: Theme.swatch-accent(root.look);
+                }
+                Rectangle {
+                    width: 7px;
+                    height: 7px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: Theme.swatch-info(root.look);
+                }
+            }
+        }
+        Text {
+            text: root.name;
+            color: root.selected ? Theme.text : Theme.text-secondary;
+            font-weight: root.selected ? 600 : 400;
+            font-size: 1rem * Theme.small;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+            accessible-role: none;
+        }
+        if root.tag != "": Caption {
+            text: root.tag;
+            color: Theme.text-tertiary;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        if root.selected: Icon {
+            source: @image-url("@lucide/check.svg");
+            tint: Theme.accent;
+            width: Theme.icon-small;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+}
+
+export component ThemePicker inherits VerticalLayout {
+    padding: Theme.space-m;
+    spacing: Theme.space-s;
+    HorizontalLayout {
+        spacing: Theme.space-xs;
+        ModeButton {
+            mode: Appearance.auto;
+            text: "Auto";
+        }
+        ModeButton {
+            mode: Appearance.dark;
+            text: "Dark";
+        }
+        ModeButton {
+            mode: Appearance.light;
+            text: "Light";
+        }
+    }
+    Rectangle {
+        height: 1px;
+        background: Theme.divider;
+    }
+    Flickable {
+        vertical-stretch: 1;
+        content-height: list.preferred-height;
+        preferred-height: list.preferred-height;
+        list := VerticalLayout {
+            spacing: 2px;
+            ThemeRow { look: Look.gruvbox; name: "Gruvbox"; }
+            ThemeRow { look: Look.plain; name: "Plain"; }
+            ThemeRow { look: Look.catppuccin; name: "Catppuccin"; }
+            ThemeRow { look: Look.tokyo-night; name: "Tokyo Night"; }
+            ThemeRow { look: Look.rose-pine; name: "Rosé Pine"; }
+            ThemeRow { look: Look.everforest; name: "Everforest"; }
+            ThemeRow { look: Look.nord; name: "Nord"; }
+            ThemeRow { look: Look.modus; name: "Modus"; tag: "AAA"; }
+            ThemeRow { look: Look.modus-colorblind; name: "Modus Colorblind"; tag: "AAA · CVD"; }
+        }
+    }
+}

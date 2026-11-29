@@ -44,8 +44,8 @@ pub enum Image {
     Pixels(Pixels),
 }
 
-/// The window's look, as the settings keep it.
-pub use crate::settings::Look;
+/// The window's look and dark/light appearance mode, as the settings keep them.
+pub use crate::settings::{Appearance, Look};
 
 /// A change to the transcript's rows. They change one by one as the conversation goes, so they
 /// aren't part of a global's state.
@@ -116,6 +116,7 @@ pub enum Command {
     /// Sets the base text size in logical pixels, which everything else is sized from.
     TextSize(f32),
     Look(Look),
+    Appearance(Appearance),
     /// Colours the code shown again, after the look or the desktop's dark or light changed.
     /// Only a window that colours code acts on it.
     RecolourCode,

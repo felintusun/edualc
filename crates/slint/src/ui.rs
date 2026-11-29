@@ -13,7 +13,7 @@ use crate::colourist::{self, Coloured, Colourist, Order, Orders, Place};
 use crate::decode::Pixels;
 use crate::generated::{self as slint_ui, AppWindow};
 use crate::present::model as present;
-use crate::present::{Command, EntriesChange, Frontend, Image, Look, Styled};
+use crate::present::{Appearance, Command, EntriesChange, Frontend, Image, Look, Styled};
 
 mod callbacks;
 mod model;
@@ -633,7 +633,23 @@ impl Frontend for SlintFrontend {
             Command::Look(look) => window.global::<slint_ui::Theme>().set_look(match look {
                 Look::Gruvbox => slint_ui::Look::Gruvbox,
                 Look::Plain => slint_ui::Look::Plain,
+                Look::Catppuccin => slint_ui::Look::Catppuccin,
+                Look::TokyoNight => slint_ui::Look::TokyoNight,
+                Look::RosePine => slint_ui::Look::RosePine,
+                Look::Everforest => slint_ui::Look::Everforest,
+                Look::Nord => slint_ui::Look::Nord,
+                Look::Modus => slint_ui::Look::Modus,
+                Look::ModusColorblind => slint_ui::Look::ModusColorblind,
             }),
+            Command::Appearance(appearance) => {
+                window
+                    .global::<slint_ui::Theme>()
+                    .set_appearance(match appearance {
+                        Appearance::Auto => slint_ui::Appearance::Auto,
+                        Appearance::Dark => slint_ui::Appearance::Dark,
+                        Appearance::Light => slint_ui::Appearance::Light,
+                    });
+            }
             Command::RecolourCode => self.recolour_code(),
             Command::DrawColouredCode => self.draw_coloured(),
             // A window of its own system's, ended and started again, would open it again.
