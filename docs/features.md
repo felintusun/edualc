@@ -301,8 +301,11 @@ limits are asked for again when one resets, so they don't wait for your next pro
 
 When a turn stops because you've hit a usage limit, edualc continues it once the limit resets,
 as Claude Code does in a terminal: it sends Claude Code's own "the limit has reset, continue"
-prompt. Until then the status bar says when. Esc or Stop cancels the wait, and a prompt you send
-yourself replaces it. The wait lives in the window: close it and the turn doesn't go on.
+prompt, 30 seconds after the reset. Until then the status bar says when. Esc or Stop cancels the
+wait, and a prompt you send yourself replaces it. The wait is the daemon's, so the turn goes on
+whether the session is open then or not: in another session, on the start page, or with the window
+closed. A session waiting this way isn't ended for being idle. If the computer sleeps through the
+reset, the turn goes on within a minute of it waking.
 
 ## Signing in
 

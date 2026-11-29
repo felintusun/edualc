@@ -2488,6 +2488,168 @@ mod tests {
         (driven, generation)
     }
 
+    fn commands_in(sent: &[ToDaemon]) -> Vec<agent::Command> {
+        let mut commands = Vec::new();
+        let mut line = String::new();
+        for message in sent {
+            if let ToDaemon::Command { text, last, .. } = message {
+                line.push_str(text);
+                if *last {
+                    commands.push(serde_json::from_str(&line).expect("a command"));
+                    line.clear();
+                }
+            }
+        }
+        commands
+    }
+
+    fn claude_says(driven: &mut Driven, generation: Generation, line: &str) {
+        driven.take(Event::Agent {
+            generation,
+            output: crate::claude::output_of_line(line.to_owned()),
+        });
+    }
+
+    fn limited(
+        driven: &mut Driven,
+        generation: Generation,
+        reset: jiff::Timestamp,
+    ) -> Vec<ToDaemon> {
+        driven.take(Event::Action(Action::Send("Count the lines".to_owned())));
+        driven.sent();
+        claude_says(
+            driven,
+            generation,
+            r#"{"type":"assistant","message":{"id":"m1","type":"message","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"You've hit your 5-hour limit"}],"stop_reason":"stop_sequence","usage":{"input_tokens":0,"output_tokens":0}},"parent_tool_use_id":null,"session_id":"s","uuid":"u1","error":"rate_limit"}"#,
+        );
+        claude_says(
+            driven,
+            generation,
+            r#"{"type":"result","subtype":"success","is_error":true,"duration_ms":1,"duration_api_ms":0,"num_turns":1,"result":"You've hit your 5-hour limit","session_id":"s","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"uuid":"u2"}"#,
+        );
+        let asked = commands_in(&driven.sent())
+            .into_iter()
+            .find_map(|command| {
+                if let agent::Command::ControlRequest {
+                    request_id,
+                    request: wire::ControlRequest::GetUsage,
+                } = command
+                {
+                    Some(request_id)
+                } else {
+                    None
+                }
+            })
+            .expect("asked when the limit resets");
+        let answer = serde_json::json!({"type": "control_response", "response": {
+        "subtype": "success", "request_id": asked, "response": {"rate_limits": {"limits": [
+            {"kind": "session", "percent": 100.0, "resets_at": reset.to_string(), "scope": null},
+        ]}}}});
+        claude_says(driven, generation, &answer.to_string());
+        driven.sent()
+    }
+
+    #[test]
+    fn a_limited_turn_goes_on_by_the_daemons_wake() {
+        let (mut driven, generation) = started();
+        let reset = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(60 * 60);
+        let sent = limited(&mut driven, generation, reset);
+        let wake = sent
+            .iter()
+            .find_map(|message| {
+                if let ToDaemon::Wake {
+                    key,
+                    wake: Some(wake),
+                } = message
+                    && *key == generation
+                {
+                    Some(wake.clone())
+                } else {
+                    None
+                }
+            })
+            .expect("the daemon is to wake the session");
+        let at = reset + jiff::SignedDuration::from_secs(30);
+        assert_eq!(limits::timestamp(wake.at), at, "a moment after the reset");
+        assert_eq!(wake.why, ipc::WakeReason::UsageLimit);
+        let Ok(agent::Command::Prompt {
+            id: prompt, text, ..
+        }) = serde_json::from_str(&wake.line)
+        else {
+            panic!("a wake's line is a prompt: {}", wake.line);
+        };
+        assert!(text.contains("usage limit has reset"), "{text}");
+        assert_eq!(driven.app.status.limit_wait, LimitWait::Until(at));
+        driven.app.open_start();
+        assert!(
+            !driven
+                .sent()
+                .iter()
+                .any(|message| matches!(message, ToDaemon::Wake { .. })),
+            "leaving doesn't take the wake back"
+        );
+        let hosted = Hosted {
+            id: ipc::HostedId::default().next(),
+            session: SessionId::try_from("8e1c72c8-83ea-4639-a986-1ad80b839271".to_owned())
+                .expect("a session id"),
+            cwd: driven.cwd.clone(),
+            backend: provider::Backend::Claude,
+            sign_in: provider::SignInWith::Account,
+            attached: false,
+            state: ipc::HostedState::Idle,
+        };
+        driven.app.attach(&hosted);
+        let generation = driven.app.generation;
+        for output in [
+            Output::Started {
+                pid: 7,
+                turns: crate::turns::Turns::default(),
+            },
+            Output::Waking {
+                at: wake.at,
+                why: wake.why,
+            },
+        ] {
+            driven.take(Event::Agent { generation, output });
+        }
+        assert_eq!(driven.app.status.limit_wait, LimitWait::Until(at));
+        assert!(driven.session().busy, "shown as waiting");
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Woke {
+                why: wake.why,
+                prompt,
+            },
+        });
+        assert_eq!(driven.app.status.limit_wait, LimitWait::Idle);
+        assert_eq!(
+            driven.app.status.turns.count(),
+            1,
+            "the wake's prompt started a turn"
+        );
+        assert!(
+            driven
+                .app
+                .chat
+                .entries
+                .iter()
+                .any(|entry| entry.copy_text().contains("Limit reset")),
+        );
+    }
+
+    #[test]
+    fn stopping_the_wait_takes_the_wake_back() {
+        let (mut driven, generation) = started();
+        let reset = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(60 * 60);
+        limited(&mut driven, generation, reset);
+        driven.take(Event::Action(Action::Interrupt));
+        assert!(driven.sent().iter().any(|message| matches!(
+            message,
+            ToDaemon::Wake { key, wake: None } if *key == generation
+        )));
+        assert_eq!(driven.app.status.limit_wait, LimitWait::Idle);
+    }
+
     #[test]
     fn a_turn_whose_result_cant_be_read_ends() {
         let (mut driven, generation) = started();
