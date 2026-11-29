@@ -45,6 +45,10 @@
 .session-row { flex: none; padding-right: var(--space-s); gap: var(--space-s); cursor: pointer; }
 .session-row.running { height: var(--row-tall); }
 .session-row.earlier { height: var(--row); padding-left: var(--space-m); width: 100%; box-sizing: border-box; }
+.session-row.earlier.has-delete { padding-left: 0; }
+.session-row.toggle { height: var(--row); padding-left: var(--space-m); width: 100%; box-sizing: border-box; color: var(--text-secondary); font-size: var(--small); }
+.session-delete { flex: none; color: var(--text-tertiary); }
+.session-delete:hover { color: var(--danger-text); }
 /* A running row's own button holds all but the count of agents that opens the list of them. */
 .session-open {
     flex: 1; align-self: stretch; display: flex; align-items: center; gap: var(--space-s); min-width: 0;

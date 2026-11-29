@@ -143,7 +143,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 53;
+pub const PROTOCOL: u32 = 54;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -1100,6 +1100,9 @@ pub enum ActFailure {
     /// A program's own settings file couldn't be read or written.
     #[error("{0}")]
     ProgramDefault(String),
+    /// A saved session couldn't be deleted through its program.
+    #[error("couldn't delete the session: {0}")]
+    DeleteSession(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1187,6 +1190,13 @@ pub enum Act {
     UnmarkReviewed {
         session: SessionId,
         path: PathBuf,
+    },
+    /// Deletes a saved session through its program's own clean deletion path (agy CLI or
+    /// opencode ACP `session/delete`) and removes edualc's change snapshots for it; answered by
+    /// `Done`.
+    DeleteSession {
+        backend: crate::provider::Backend,
+        session: SessionId,
     },
 }
 

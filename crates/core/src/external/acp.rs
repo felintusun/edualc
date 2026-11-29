@@ -791,6 +791,8 @@ pub enum ClientCall {
     ForkSession(ForkSessionParams),
     #[serde(rename = "session/list")]
     ListSessions(ListSessionsParams),
+    #[serde(rename = "session/delete")]
+    DeleteSession(DeleteSessionParams),
     #[serde(rename = "session/set_model")]
     SetModel(SetModelParams),
     #[serde(rename = "session/set_mode")]
@@ -870,6 +872,12 @@ pub struct ListSessionsParams {
     pub cwd: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteSessionParams {
+    pub session_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

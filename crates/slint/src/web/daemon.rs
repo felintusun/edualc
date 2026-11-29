@@ -165,6 +165,12 @@ fn acted(events: &Sender<Event>, request: ActId, act: Act) {
                 "the browser demo edits no program settings".to_owned(),
             )),
         },
+        Act::DeleteSession { .. } => Event::Acted {
+            request,
+            result: Err(ActFailure::DeleteSession(
+                "the browser demo deletes no sessions".to_owned(),
+            )),
+        },
         // Not answered.
         Act::ChangesLooked { .. } | Act::MarkReviewed { .. } | Act::UnmarkReviewed { .. } => {
             return;

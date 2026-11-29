@@ -131,17 +131,25 @@ export enum LiveState { idle, busy, waiting, other }
 export enum SignInState { unknown, signed-in, signed-out }
 
 // What a row of the sidebar's session list is: a heading over a part of it, a session running
-// now (this window's, another's, a terminal's), or one of this folder's earlier sessions.
-export enum SessionRowKind { heading, running, earlier }
+// now (this window's, another's, a terminal's), one of this folder's earlier sessions, or the
+// toggle that folds older earlier sessions.
+export enum SessionRowKind { heading, running, earlier, toggle }
 
 // The program a session runs: Claude Code (with the user's sign-in, or with the Anthropic API
 // key in the keyring), Google's Antigravity CLI, or opencode.
 export enum Program { claude, claude-api-key, agy, opencode }
 
+// One program offered in the Clean up sessions dialog, with how many earlier sessions it holds.
+export struct CleanupChoice {
+    program: Program,
+    title: string,
+    detail: string,
+}
+
 export struct SessionRow {
     kind: SessionRowKind,
     id: string,
-    // The session's title; a heading's text.
+    // The session's title; a heading's or toggle's text.
     title: string,
     // A running session's second line: what it does, its name to message it by, its folder
     // when another, its worktree. A heading's: how many need their user.
@@ -159,6 +167,10 @@ export struct SessionRow {
     program: Program,
     // Run by edualc's daemon, so its menu can end it.
     can-end: bool,
+    // Saved by a program with clean single-session deletion (agy, opencode).
+    can-delete: bool,
+    // For a toggle row: whether older sessions are unfolded now.
+    expanded: bool,
 }
 
 // The side panel (`/btw`): open, folded away into the header's button, or not there.

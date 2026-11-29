@@ -46,6 +46,7 @@ pub enum Dialog {
     NewProject,
     OpenFolder,
     NewSession,
+    CleanUp,
 }
 
 /// The dialog shown, if one is: the window's, as the native window's is. The start page's
@@ -221,6 +222,20 @@ pub fn Dialogs() -> Element {
         dialog.set(None);
         super::panels::back_home(view);
     };
+    let delete_title = view.sessions.read().delete_title.clone();
+    if !delete_title.is_empty() {
+        let delete_program = view.sessions.read().delete_program.clone();
+        return rsx! {
+            DeleteSession {
+                title: delete_title,
+                program: delete_program,
+                onclose: move |()| {
+                    view.act(Action::CancelDeleteSession);
+                    super::panels::back_home(view);
+                },
+            }
+        };
+    }
     match dialog() {
         None => rsx! {},
         Some(Dialog::NewProject) => rsx! {
@@ -231,6 +246,9 @@ pub fn Dialogs() -> Element {
         },
         Some(Dialog::NewSession) => rsx! {
             NewSession { onclose: close }
+        },
+        Some(Dialog::CleanUp) => rsx! {
+            CleanUp { onclose: close }
         },
     }
 }
@@ -631,6 +649,114 @@ fn NewSession(onclose: EventHandler<()>) -> Element {
     }
 }
 
+/// Asks which provider to run a session cleanup with in the current project.
+#[component]
+fn CleanUp(onclose: EventHandler<()>) -> Element {
+    let view = use_context::<View>();
+    let choices = view.sessions.read().cleanup_choices.clone();
+    let folder = {
+        let cwd = view.session.read().cwd.clone();
+        if cwd.is_empty() {
+            view.nav.read().project_folder.clone()
+        } else {
+            cwd
+        }
+    };
+    let mut picked = use_signal(|| 0_usize);
+    let at = picked().min(choices.len().saturating_sub(1));
+    let chosen = choices.get(at).map(|choice| choice.program);
+    let start = move |program: Option<Program>| {
+        onclose.call(());
+        if let Some(program) = program {
+            let backend = match program {
+                Program::Claude | Program::ClaudeApiKey => edualc_core::provider::Backend::Claude,
+                Program::Agy => edualc_core::provider::Backend::Agy,
+                Program::Opencode => edualc_core::provider::Backend::Opencode,
+            };
+            view.act(Action::CleanUpSessions(backend));
+        }
+    };
+    let count = choices.len();
+    rsx! {
+        Modal { title: "Clean up sessions", icon: Lucide::Sparkles, onclose,
+            div { class: "dialog-body",
+                p { class: "small dialog-hint",
+                    "Starts a session in {folder} that reviews older sessions, proposes what to remove, and asks before deleting anything."
+                }
+                div { id: "cleanup-program", class: "dialog-label", "Program" }
+                div {
+                    class: "choices",
+                    role: "radiogroup",
+                    "aria-labelledby": "cleanup-program",
+                    onkeydown: move |event: KeyboardEvent| {
+                        let key = event.key();
+                        if key == Key::ArrowUp {
+                            event.prevent_default();
+                            picked.set(picked().saturating_sub(1));
+                        } else if key == Key::ArrowDown {
+                            event.prevent_default();
+                            picked.set((picked() + 1).min(count.saturating_sub(1)));
+                        } else if key == Key::Enter {
+                            event.prevent_default();
+                            start(chosen);
+                        }
+                    },
+                    for (index, item) in choices.iter().enumerate() {
+                        super::panels::Choice {
+                            key: "{item.title}",
+                            id: format!("cleanup-program-{index}"),
+                            title: item.title.clone(),
+                            detail: item.detail.clone(),
+                            chosen: index == at,
+                            onmounted: move |event| {
+                                if index == 0 {
+                                    focus(Some(event));
+                                }
+                            },
+                            onclick: move |()| picked.set(index),
+                        }
+                    }
+                }
+                div { class: "dialog-actions",
+                    Button { onclick: move |_| onclose.call(()), "Cancel" }
+                    Button {
+                        primary: true,
+                        disabled: chosen.is_none(),
+                        onclick: move |_| start(chosen),
+                        "Start cleanup"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Confirms direct deletion of a saved agy or opencode session.
+#[component]
+fn DeleteSession(title: String, program: String, onclose: EventHandler<()>) -> Element {
+    let view = use_context::<View>();
+    rsx! {
+        Modal { title: "Delete session", icon: Lucide::Trash, onclose,
+            div { class: "dialog-body",
+                p { class: "small dialog-hint",
+                    "Delete \"{title}\" from {program}? This removes its saved conversation on this computer and can't be undone."
+                }
+                div { class: "dialog-actions",
+                    Button { onclick: move |_| onclose.call(()), "Cancel" }
+                    Button {
+                        danger: true,
+                        onclick: move |_| {
+                            view.act(Action::ConfirmDeleteSession);
+                            super::panels::back_home(view);
+                        },
+                        "Delete"
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A project's page: its sessions, running and earlier, and a new one begun here.
 #[component]
 pub fn ProjectPage() -> Element {
@@ -639,6 +765,8 @@ pub fn ProjectPage() -> Element {
     // Of the session and the sessions, only these: their other changes don't draw the page.
     let cwd = use_memo(move || view.session.read().cwd.clone());
     let empty = use_memo(move || view.sessions.read().empty.clone());
+    let can_clean_up = use_memo(move || !view.sessions.read().cleanup_choices.is_empty());
+    let delete_problem = use_memo(move || view.sessions.read().delete_problem.clone());
     let nav = view.nav.read();
     let folder = if cwd.read().is_empty() {
         nav.project_folder.clone()
@@ -654,17 +782,29 @@ pub fn ProjectPage() -> Element {
                         h2 { class: "page-title trimmed", "{nav.project_name}" }
                         div { class: "caption trimmed", title: "{folder}", "{folder}" }
                     }
-                    Button {
-                        primary: true,
-                        icon: Lucide::SquarePen,
-                        onclick: move |_| dialog.set(Some(Dialog::NewSession)),
-                        "New session here"
+                    div { class: "page-actions",
+                        if can_clean_up() {
+                            Button {
+                                icon: Lucide::Sparkles,
+                                onclick: move |_| dialog.set(Some(Dialog::CleanUp)),
+                                "Clean up"
+                            }
+                        }
+                        Button {
+                            primary: true,
+                            icon: Lucide::SquarePen,
+                            onclick: move |_| dialog.set(Some(Dialog::NewSession)),
+                            "New session here"
+                        }
                     }
                 }
                 PageFilter {
                     filtered: Filtered::Sessions,
                     wide: true,
                     oninput: move |typed| view.act(Action::FilterSessions(typed)),
+                }
+                if !delete_problem.read().is_empty() {
+                    p { class: "page-error", "{delete_problem}" }
                 }
                 if !empty.read().is_empty() {
                     p { class: "page-empty", "{empty}" }

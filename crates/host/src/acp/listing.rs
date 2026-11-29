@@ -2,14 +2,15 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::process::Stdio;
 
 use tokio::io::{AsyncBufReadExt as _, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::external::acp::{
-    ClientCall, ClientCapabilities, ClientInfo, ElicitationCapabilities, FileCapabilities,
-    FormCapabilities, Incoming, InitializeParams, JsonRpc, ListSessionsParams, ListSessionsResult,
-    Request as AcpRequest, RpcError,
+    ClientCall, ClientCapabilities, ClientInfo, DeleteSessionParams, ElicitationCapabilities,
+    FileCapabilities, FormCapabilities, Incoming, InitializeParams, JsonRpc, ListSessionsParams,
+    ListSessionsResult, Request as AcpRequest, RpcError,
 };
 use crate::external::agy;
 use crate::ids::SessionId;
@@ -20,6 +21,8 @@ use super::write_line;
 
 /// How long a `session/list` or `session/fork` asked of a program outside a session may take.
 const PROBE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long deleting a saved session through its program may take.
+const DELETE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// The most pages of `session/list` read.
 const MOST_PAGES: u64 = 10;
 
@@ -201,6 +204,145 @@ fn parse_rfc3339(text: Option<&str>) -> Option<std::time::SystemTime> {
             None
         }
     }
+}
+
+/// Why a saved session couldn't be deleted through its program.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum DeleteError {
+    #[error("{0} isn't on PATH")]
+    NotInstalled(Agent),
+    #[error("no home folder ($HOME) to start it in")]
+    NoHome,
+    #[error("couldn't start it: {0}")]
+    Start(#[source] std::io::Error),
+    #[error("it didn't answer in time")]
+    TimedOut,
+    #[error("the session wasn't found in {0}")]
+    NotFound(Agent),
+    #[error(transparent)]
+    Protocol(#[from] ListingError),
+    #[error("{0}")]
+    CliFailed(String),
+}
+
+/// Deletes the saved session `id` through `agent`'s own clean deletion path: `agy conversations
+/// clean --yes <id>` for agy, and ACP `session/delete` for opencode.
+///
+/// # Errors
+///
+/// When `agent` isn't installed, can't be started, times out, doesn't find the session, or
+/// reports an error deleting it.
+pub(crate) async fn delete_session(agent: Agent, id: &SessionId) -> Result<(), DeleteError> {
+    let Some(program) = on_path(agent.program()) else {
+        return Err(DeleteError::NotInstalled(agent));
+    };
+    match agent {
+        Agent::Agy => {
+            let mut command = Command::new(&program);
+            command
+                .args(["conversations", "clean", "--yes", id.as_str()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true);
+            let output = tokio::time::timeout(DELETE_WAIT, command.output())
+                .await
+                .map_err(|_late| DeleteError::TimedOut)?
+                .map_err(DeleteError::Start)?;
+            if output.status.success() {
+                return Ok(());
+            }
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let detail = stderr.trim();
+            let detail = if detail.is_empty() {
+                stdout.trim()
+            } else {
+                detail
+            };
+            let detail = if detail.is_empty() {
+                format!("agy exited with {}", output.status)
+            } else {
+                detail.to_owned()
+            };
+            Err(DeleteError::CliFailed(detail))
+        }
+        Agent::Opencode => {
+            let cwd = dirs::home_dir().ok_or(DeleteError::NoHome)?;
+            let mut process = agent.start(&program, &cwd).map_err(DeleteError::Start)?;
+            let deleted = tokio::time::timeout(
+                DELETE_WAIT,
+                delete_opencode_session(agent, &mut process, id),
+            )
+            .await;
+            if let Err(error) = process.start_kill() {
+                tracing::debug!(%error, %agent, "couldn't stop the agent asked to delete a session");
+            }
+            if let Err(error) = process.wait().await {
+                tracing::debug!(%error, %agent, "the agent asked to delete a session didn't end well");
+            }
+            deleted.map_err(|_late| DeleteError::TimedOut)?
+        }
+    }
+}
+
+async fn delete_opencode_session(
+    agent: Agent,
+    process: &mut Child,
+    id: &SessionId,
+) -> Result<(), DeleteError> {
+    let mut stdin = process.stdin.take().ok_or(ListingError::Pipes)?;
+    let stdout = process.stdout.take().ok_or(ListingError::Pipes)?;
+    let mut lines = BufReader::new(stdout).lines();
+    asked(&mut stdin, &mut lines, &initialize(1)).await?;
+    let backend = agent.backend();
+    let mut raw_id = None;
+    let mut seen = HashSet::new();
+    let mut cursor: Option<String> = None;
+    let mut next_id = 2_u64;
+    for _ in 0..MOST_PAGES {
+        let request = AcpRequest {
+            jsonrpc: JsonRpc::TwoPointZero,
+            id: next_id,
+            call: ClientCall::ListSessions(ListSessionsParams {
+                cwd: None,
+                cursor: cursor.clone(),
+            }),
+        };
+        next_id += 1;
+        let answer = asked(&mut stdin, &mut lines, &request).await?;
+        let list: ListSessionsResult =
+            serde_json::from_value(answer).map_err(ListingError::Unreadable)?;
+        let mut added = 0_usize;
+        for session in list.sessions {
+            if !seen.insert(session.session_id.clone()) {
+                continue;
+            }
+            added += 1;
+            if SessionId::for_external(backend, &session.session_id) == *id {
+                raw_id = Some(session.session_id);
+                break;
+            }
+        }
+        if raw_id.is_some()
+            || added == 0
+            || list.next_cursor.is_none()
+            || list.next_cursor == cursor
+        {
+            break;
+        }
+        cursor = list.next_cursor;
+    }
+    let Some(session_id) = raw_id else {
+        return Err(DeleteError::NotFound(agent));
+    };
+    let delete = AcpRequest {
+        jsonrpc: JsonRpc::TwoPointZero,
+        id: next_id,
+        call: ClientCall::DeleteSession(DeleteSessionParams { session_id }),
+    };
+    asked(&mut stdin, &mut lines, &delete).await?;
+    Ok(())
 }
 
 /// Returns the agent's id for session `id`'s conversation, if it keeps one. agy's is the same

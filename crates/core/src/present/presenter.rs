@@ -14,9 +14,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::model::{
-    self, Activity, Cjk, CjkChars, Entry, HanLanguage, ImageChip, ImageState, LiveState, MdBlock,
-    PeerMessages, PlaceView, SendKey, SessionRow, SessionRowKind, ShownImage, SideExchange,
-    SideState, SignInState, StatRow,
+    self, Activity, Cjk, CjkChars, CleanupChoice, Entry, HanLanguage, ImageChip, ImageState,
+    LiveState, MdBlock, PeerMessages, PlaceView, SendKey, SessionRow, SessionRowKind, ShownImage,
+    SideExchange, SideState, SignInState, StatRow,
 };
 use super::{Appearance, Command, Frontend, Image, Look};
 use crate::app::{
@@ -636,8 +636,30 @@ impl<F: Frontend> Presenter<F> {
     }
 
     /// Shows the session list (see [`crate::sidebar`]); `filtered` says why it may be empty.
-    pub fn render_sidebar(&mut self, rows: &[sidebar::Row], filtered: bool) {
+    pub fn render_sidebar(
+        &mut self,
+        rows: &[sidebar::Row],
+        cleanup: &[sidebar::CleanupCount],
+        pending_delete: Option<(&str, &str)>,
+        delete_problem: Option<&str>,
+        filtered: bool,
+    ) {
         let items: Vec<SessionRow> = rows.iter().map(session_row).collect();
+        let choices: Vec<CleanupChoice> = cleanup
+            .iter()
+            .map(|choice| CleanupChoice {
+                program: program_shown(crate::provider::Program::of(
+                    choice.backend,
+                    crate::provider::SignInWith::Account,
+                )),
+                title: choice.backend.program().into(),
+                detail: if choice.count == 1 {
+                    "1 earlier session".into()
+                } else {
+                    format!("{} earlier sessions", choice.count)
+                },
+            })
+            .collect();
         let empty = match (items.is_empty(), filtered) {
             (false, _) => "",
             (true, true) => "No matches.",
@@ -646,6 +668,20 @@ impl<F: Frontend> Presenter<F> {
         let sessions = &mut self.sessions;
         sessions.empty = empty.into();
         sessions.rows = items;
+        sessions.cleanup_choices = choices;
+        match pending_delete {
+            Some((title, program)) => {
+                title.clone_into(&mut sessions.delete_title);
+                program.clone_into(&mut sessions.delete_program);
+            }
+            None => {
+                sessions.delete_title.clear();
+                sessions.delete_program.clear();
+            }
+        }
+        delete_problem
+            .unwrap_or_default()
+            .clone_into(&mut sessions.delete_problem);
     }
 
     pub fn render_nav(
@@ -740,6 +776,17 @@ fn session_row(row: &sidebar::Row) -> SessionRow {
                 earlier.backend,
                 crate::provider::SignInWith::Account,
             )),
+            can_delete: earlier.backend.can_delete_session(),
+            ..SessionRow::default()
+        },
+        sidebar::Row::OlderToggle { hidden, expanded } => SessionRow {
+            kind: SessionRowKind::Toggle,
+            title: if *expanded {
+                "Show fewer".into()
+            } else {
+                format!("Show {hidden} older sessions")
+            },
+            expanded: *expanded,
             ..SessionRow::default()
         },
     }

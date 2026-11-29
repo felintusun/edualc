@@ -110,6 +110,7 @@ pub enum SessionRowKind {
     Heading,
     Running,
     Earlier,
+    Toggle,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -378,6 +379,13 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CleanupChoice {
+    pub program: Program,
+    pub title: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionRow {
     pub kind: SessionRowKind,
     pub id: String,
@@ -390,6 +398,8 @@ pub struct SessionRow {
     pub agents: i32,
     pub program: Program,
     pub can_end: bool,
+    pub can_delete: bool,
+    pub expanded: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -671,6 +681,10 @@ pub struct Sessions {
     pub projects: Vec<ProjectItem>,
     pub program: Program,
     pub api_key_kept: bool,
+    pub cleanup_choices: Vec<CleanupChoice>,
+    pub delete_title: String,
+    pub delete_program: String,
+    pub delete_problem: String,
     pub choosing_sign_in: String,
     pub problem: String,
 }

@@ -11,7 +11,7 @@ mod tool;
 pub(crate) mod translate;
 
 pub(crate) use agents::Agent;
-pub(crate) use listing::{ExternalSession, ListingError, list_sessions};
+pub(crate) use listing::{ExternalSession, ListingError, delete_session, list_sessions};
 pub(crate) use quotas::{QuotaError, agy_quotas};
 
 use std::collections::HashMap;

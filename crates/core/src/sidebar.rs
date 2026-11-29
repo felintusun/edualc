@@ -22,6 +22,9 @@ pub struct Own<'a> {
     pub program: Program,
 }
 
+/// How many earlier sessions show before older ones fold behind a toggle.
+pub const RECENT_EARLIER: usize = 10;
+
 /// What the list is made from.
 #[derive(Debug)]
 pub struct Listing<'a> {
@@ -38,6 +41,8 @@ pub struct Listing<'a> {
     /// The project's folder.
     pub folder: &'a Path,
     pub filter: &'a str,
+    /// Whether sessions older than [`RECENT_EARLIER`] are unfolded.
+    pub show_older: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -54,6 +59,11 @@ pub enum Row {
     },
     Running(Running),
     Earlier(Earlier),
+    /// Unfolds or folds earlier sessions beyond [`RECENT_EARLIER`].
+    OlderToggle {
+        hidden: usize,
+        expanded: bool,
+    },
 }
 
 /// A session some process runs now: this window's, another window's, a terminal's, or edualc's
@@ -99,6 +109,46 @@ pub struct Earlier {
     pub shown: bool,
     /// Its backend; a saved transcript doesn't say what Claude Code signed in with.
     pub backend: Backend,
+}
+
+/// How many earlier (non-running) sessions a program holds in the project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CleanupCount {
+    pub backend: Backend,
+    pub count: usize,
+}
+
+/// Returns how many earlier (non-running) sessions each program holds in the project, ordered
+/// from most to fewest, omitting programs with none.
+pub fn cleanup_counts(listing: &Listing<'_>) -> Vec<CleanupCount> {
+    let own_id = listing.own.as_ref().map(|own| own.id);
+    let in_project = |cwd: &Path, id: &SessionId| {
+        cwd.starts_with(listing.folder) || listing.saved.iter().any(|saved| &saved.id == id)
+    };
+    let is_running = |id: &SessionId| {
+        own_id == Some(id)
+            || listing
+                .live
+                .iter()
+                .any(|live| &live.id == id && in_project(&live.cwd, &live.id))
+            || listing
+                .hosted
+                .iter()
+                .any(|hosted| &hosted.session == id && in_project(&hosted.cwd, &hosted.session))
+    };
+    let mut counts: Vec<CleanupCount> = Backend::ALL
+        .into_iter()
+        .filter_map(|backend| {
+            let count = listing
+                .saved
+                .iter()
+                .filter(|saved| saved.backend == backend && !is_running(&saved.id))
+                .count();
+            (count > 0).then_some(CleanupCount { backend, count })
+        })
+        .collect();
+    counts.sort_by_key(|item| std::cmp::Reverse(item.count));
+    counts
 }
 
 /// Returns the rows in order: the project's running sessions (those waiting for you first, then
@@ -243,7 +293,26 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
         rows.push(Row::EarlierHeading {
             folder: sessions::folder_name(listing.folder),
         });
-        rows.extend(earlier.into_iter().map(Row::Earlier));
+        // Only fold when hiding at least two rows: replacing one session with a toggle saves no
+        // space, and an active filter always searches all earlier sessions.
+        let foldable = listing.filter.trim().is_empty() && earlier.len() > RECENT_EARLIER + 1;
+        if foldable && !listing.show_older {
+            let hidden = earlier.len() - RECENT_EARLIER;
+            rows.extend(earlier.into_iter().take(RECENT_EARLIER).map(Row::Earlier));
+            rows.push(Row::OlderToggle {
+                hidden,
+                expanded: false,
+            });
+        } else {
+            let hidden = earlier.len().saturating_sub(RECENT_EARLIER);
+            rows.extend(earlier.into_iter().map(Row::Earlier));
+            if foldable {
+                rows.push(Row::OlderToggle {
+                    hidden,
+                    expanded: true,
+                });
+            }
+        }
     }
     rows
 }
@@ -321,6 +390,7 @@ mod tests {
             shown: None,
             folder: Path::new("/code/beep"),
             filter,
+            show_older: false,
         }
     }
 
@@ -333,6 +403,13 @@ mod tests {
                 Row::EarlierHeading { folder } => format!("# earlier in {folder}"),
                 Row::Running(row) => format!("> {}", row.title),
                 Row::Earlier(row) => row.title.clone(),
+                Row::OlderToggle { hidden, expanded } => {
+                    if *expanded {
+                        "Show fewer".to_owned()
+                    } else {
+                        format!("Show {hidden} older")
+                    }
+                }
             })
             .collect()
     }
@@ -536,7 +613,10 @@ mod tests {
                 Row::Running(running) => {
                     Some((running.id.clone(), running.program, running.run_by))
                 }
-                Row::RunningHeading { .. } | Row::EarlierHeading { .. } | Row::Earlier(_) => None,
+                Row::RunningHeading { .. }
+                | Row::EarlierHeading { .. }
+                | Row::Earlier(_)
+                | Row::OlderToggle { .. } => None,
             })
             .collect();
         assert!(programs.contains(&(id(1), Program::Agy, RunBy::Elsewhere)));
@@ -555,7 +635,10 @@ mod tests {
             .iter()
             .filter_map(|row| match row {
                 Row::Running(running) => Some(running.name_beside_title().map(str::to_owned)),
-                Row::RunningHeading { .. } | Row::EarlierHeading { .. } | Row::Earlier(_) => None,
+                Row::RunningHeading { .. }
+                | Row::EarlierHeading { .. }
+                | Row::Earlier(_)
+                | Row::OlderToggle { .. } => None,
             })
             .collect();
         assert_eq!(beside, [None, Some("beep-2a".to_owned())]);
@@ -582,5 +665,54 @@ mod tests {
             titles(&rows(&listing(None, &live, &saved, "moth"))),
             ["# running 1, 0 waiting", "> niri"]
         );
+    }
+
+    #[test]
+    fn older_earlier_sessions_fold_until_expanded_or_filtered() {
+        let saved: Vec<SessionInfo> = (1..=14)
+            .map(|number| saved(number, &format!("Session {number:02}")))
+            .collect();
+        let collapsed = rows(&listing(None, &[], &saved, ""));
+        assert_eq!(collapsed.len(), 1 + RECENT_EARLIER + 1);
+        assert_eq!(
+            collapsed.last(),
+            Some(&Row::OlderToggle {
+                hidden: 4,
+                expanded: false,
+            })
+        );
+
+        let expanded = rows(&Listing {
+            show_older: true,
+            ..listing(None, &[], &saved, "")
+        });
+        assert_eq!(expanded.len(), 1 + 14 + 1);
+        assert_eq!(
+            expanded.last(),
+            Some(&Row::OlderToggle {
+                hidden: 4,
+                expanded: true,
+            })
+        );
+
+        // Filtering searches older sessions without folding.
+        assert_eq!(
+            titles(&rows(&listing(None, &[], &saved, "Session 14"))),
+            ["# earlier in beep", "Session 14"]
+        );
+
+        // One extra session beyond the cutoff is shown inline rather than behind a toggle.
+        let eleven: Vec<SessionInfo> = (1..=11).map(saved_eleven).collect();
+        let rows_eleven = rows(&listing(None, &[], &eleven, ""));
+        assert_eq!(rows_eleven.len(), 1 + 11);
+        assert!(
+            !rows_eleven
+                .iter()
+                .any(|row| matches!(row, Row::OlderToggle { .. }))
+        );
+    }
+
+    fn saved_eleven(number: u8) -> SessionInfo {
+        saved(number, &format!("Session {number:02}"))
     }
 }

@@ -330,14 +330,52 @@ fn EarlierRow(entry: SessionRow) -> Element {
         format!(", in the worktree {}", entry.worktree)
     };
     let selected = if entry.selected { "selected" } else { "" };
-    let id = entry.id.clone();
+    let open_id = entry.id.clone();
+    let delete_id = entry.id.clone();
+    if entry.can_delete {
+        let row_open_id = entry.id.clone();
+        return rsx! {
+            div {
+                class: "press session-row earlier has-delete {selected}",
+                onclick: move |_| open_session(view, &row_open_id),
+                button {
+                    class: "session-open",
+                    r#type: "button",
+                    "aria-label": "{entry.title}, {entry.age}{worktree}",
+                    "aria-current": entry.selected.then_some("true"),
+                    onclick: move |event| {
+                        event.stop_propagation();
+                        open_session(view, &open_id);
+                    },
+                    if !entry.worktree.is_empty() {
+                        span { class: "ink-tertiary",
+                            Icon { icon: Lucide::GitBranch, class: "small" }
+                        }
+                    }
+                    span { class: "session-title trimmed", title: "{entry.title}", "{entry.title}" }
+                    span { class: "session-age", "{entry.age}" }
+                }
+                IconButton {
+                    icon: Lucide::Trash,
+                    label: format!("Delete {}", entry.title),
+                    class: "session-delete",
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        if let Ok(session) = SessionId::try_from(delete_id.clone()) {
+                            view.act(Action::RequestDeleteSession(session));
+                        }
+                    },
+                }
+            }
+        };
+    }
     rsx! {
         button {
             class: "press session-row earlier {selected}",
             r#type: "button",
             "aria-label": "{entry.title}, {entry.age}{worktree}",
             "aria-current": entry.selected.then_some("true"),
-            onclick: move |_| open_session(view, &id),
+            onclick: move |_| open_session(view, &open_id),
             if !entry.worktree.is_empty() {
                 span { class: "ink-tertiary",
                     Icon { icon: Lucide::GitBranch, class: "small" }
@@ -346,6 +384,29 @@ fn EarlierRow(entry: SessionRow) -> Element {
             // The whole title, where the row cuts it off.
             span { class: "session-title trimmed", title: "{entry.title}", "{entry.title}" }
             span { class: "session-age", "{entry.age}" }
+        }
+    }
+}
+
+/// Unfolds or folds older earlier sessions on the project page.
+#[component]
+fn OlderToggleRow(entry: SessionRow) -> Element {
+    let view = use_context::<View>();
+    let icon = if entry.expanded {
+        Lucide::ChevronUp
+    } else {
+        Lucide::ChevronDown
+    };
+    rsx! {
+        button {
+            class: "press session-row toggle",
+            r#type: "button",
+            "aria-label": "{entry.title}",
+            onclick: move |_| view.act(Action::ToggleOlderSessions),
+            span { class: "ink-tertiary",
+                Icon { icon, class: "small" }
+            }
+            span { "{entry.title}" }
         }
     }
 }
@@ -367,6 +428,9 @@ pub(super) fn SessionRows() -> Element {
                     },
                     SessionRowKind::Earlier => rsx! {
                         EarlierRow { key: "earlier {row.id}", entry: row.clone() }
+                    },
+                    SessionRowKind::Toggle => rsx! {
+                        OlderToggleRow { key: "toggle {row.expanded}", entry: row.clone() }
                     },
                 }
             }

@@ -3,15 +3,18 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::ipc::{Act, ActId, CreateProjectError, ProjectName, Read};
+use crate::cleanup;
+use crate::ids::SessionId;
+use crate::ipc::{Act, ActFailure, ActId, CreateProjectError, ProjectName, Read};
 use crate::overview;
 use crate::present::Frontend;
 use crate::provider;
 use crate::sessions::SessionInfo;
 use crate::settings;
+use crate::sidebar;
 use crate::trust;
 
-use super::{Acting, App, Location, Reading, Redraw, SessionTarget};
+use super::{Acting, App, Location, PendingDelete, Reading, Redraw, SessionTarget};
 
 impl<F: Frontend> App<F> {
     pub(super) fn refresh_overview(&mut self) {
@@ -67,6 +70,9 @@ impl<F: Frontend> App<F> {
         self.view.clear_selection();
         self.location = Location::Start;
         self.session_filter.clear();
+        self.show_older_sessions = false;
+        self.pending_delete = None;
+        self.delete_problem = None;
         self.sessions.clear();
         self.load_overview();
         self.list_live();
@@ -88,6 +94,9 @@ impl<F: Frontend> App<F> {
         self.switch_project_sessions(&path);
         self.location = Location::Project(path);
         self.session_filter.clear();
+        self.show_older_sessions = false;
+        self.pending_delete = None;
+        self.delete_problem = None;
         self.load_sessions();
         self.list_live();
         self.redraw = Redraw::everything();
@@ -265,5 +274,106 @@ impl<F: Frontend> App<F> {
         }
         self.sessions = sessions;
         self.redraw.sessions = true;
+    }
+
+    /// Starts a fresh session with `backend` that reviews the project's older sessions, proposes
+    /// what to remove, and cleans up only after approval.
+    pub(super) fn start_cleanup_session(&mut self, backend: provider::Backend) {
+        let Some(folder) = self.location.cwd().map(Path::to_path_buf) else {
+            return;
+        };
+        let own = self.own_mark();
+        let rows = sidebar::rows(&sidebar::Listing {
+            own: own.and_then(|mark| self.own_session(mark)),
+            live: &self.live,
+            hosted: &self.hosted,
+            saved: &self.sessions,
+            shown: self.status.session_id.as_ref(),
+            folder: &folder,
+            filter: "",
+            show_older: true,
+        });
+        let running: Vec<(String, String)> = rows
+            .into_iter()
+            .filter_map(|row| match row {
+                sidebar::Row::Running(row) => Some((row.id.as_str().to_owned(), row.title)),
+                sidebar::Row::RunningHeading { .. }
+                | sidebar::Row::EarlierHeading { .. }
+                | sidebar::Row::Earlier(_)
+                | sidebar::Row::OlderToggle { .. } => None,
+            })
+            .collect();
+        let running_refs: Vec<cleanup::RunningSession<'_>> = running
+            .iter()
+            .map(|(id, title)| cleanup::RunningSession { id, title })
+            .collect();
+        let prompt = cleanup::prompt(backend, &folder, &running_refs);
+        self.pending_delete = None;
+        self.delete_problem = None;
+        self.new_session(backend, provider::SignInWith::Account);
+        self.send(&prompt);
+    }
+
+    /// Opens the confirmation dialog for deleting a saved agy or opencode session.
+    pub(super) fn request_delete_session(&mut self, id: SessionId) {
+        if self.is_session_running(&id) {
+            return;
+        }
+        let Some(saved) = self.sessions.iter().find(|session| session.id == id) else {
+            return;
+        };
+        if !saved.backend.can_delete_session() {
+            return;
+        }
+        self.pending_delete = Some(PendingDelete {
+            id,
+            title: saved.title.clone(),
+            backend: saved.backend,
+        });
+        self.delete_problem = None;
+        self.redraw.sessions = true;
+    }
+
+    /// Sends the confirmed session deletion to the daemon.
+    pub(super) fn confirm_delete_session(&mut self) {
+        let Some(pending) = self.pending_delete.take() else {
+            return;
+        };
+        self.delete_problem = None;
+        self.redraw.sessions = true;
+        if self.is_session_running(&pending.id) {
+            self.delete_problem =
+                Some("That session is running now; end it before deleting.".to_owned());
+            return;
+        }
+        self.ask_daemon(
+            Act::DeleteSession {
+                backend: pending.backend,
+                session: pending.id.clone(),
+            },
+            Acting::DeleteSession(pending.id),
+        );
+    }
+
+    pub(super) fn session_deleted(&mut self, id: &SessionId, result: Result<(), ActFailure>) {
+        match result {
+            Ok(()) => {
+                self.delete_problem = None;
+                self.sessions.retain(|session| &session.id != id);
+                self.redraw.sessions = true;
+                self.load_sessions();
+                self.load_overview();
+            }
+            Err(failure) => {
+                self.delete_problem = Some(failure.to_string());
+                self.redraw.sessions = true;
+            }
+        }
+    }
+
+    fn is_session_running(&self, id: &SessionId) -> bool {
+        self.status.session_id.as_ref() == Some(id)
+            || self.live.iter().any(|live| &live.id == id)
+            || self.hosted.iter().any(|hosted| &hosted.session == id)
     }
 }

@@ -34,6 +34,9 @@ pub struct Capabilities {
     /// Holds prompts sent while busy in edualc's own queue, so they can be edited or cancelled
     /// before the agent picks them up (ACP agents).
     pub editable_queue: bool,
+    /// Deletes a single saved session cleanly through its own CLI or protocol, without leaving
+    /// orphan state behind.
+    pub delete_session: bool,
 }
 
 /// The program a session runs: Claude Code, Google's Antigravity CLI, or opencode. edualcd's
@@ -107,6 +110,7 @@ impl Backend {
                 fixed_modes: true,
                 deferred_mode_switch: false,
                 editable_queue: false,
+                delete_session: false,
             },
             Self::Agy => Capabilities {
                 transcripts: true,
@@ -121,6 +125,7 @@ impl Backend {
                 fixed_modes: false,
                 deferred_mode_switch: true,
                 editable_queue: true,
+                delete_session: true,
             },
             Self::Opencode => Capabilities {
                 transcripts: true,
@@ -135,6 +140,7 @@ impl Backend {
                 fixed_modes: false,
                 deferred_mode_switch: true,
                 editable_queue: true,
+                delete_session: true,
             },
         }
     }
@@ -142,6 +148,11 @@ impl Backend {
     /// Returns whether its sessions can be forked (`--fork-session`, `session/fork`).
     pub fn can_fork(self) -> bool {
         self.capabilities(SignInWith::Account).fork
+    }
+
+    /// Returns whether a saved session can be deleted cleanly through this program.
+    pub fn can_delete_session(self) -> bool {
+        self.capabilities(SignInWith::Account).delete_session
     }
 
     /// Returns what the window shows when sign-in is refused: what to do, and the command to
@@ -300,10 +311,12 @@ mod tests {
         assert!(claude_account.inline_shell);
         assert!(claude_account.plan_limits);
         assert!(claude_account.folder_trust);
+        assert!(!claude_account.delete_session);
 
         let claude_key = Backend::Claude.capabilities(SignInWith::ApiKey);
         assert!(!claude_key.plan_limits);
         assert!(claude_key.fork);
+        assert!(!claude_key.delete_session);
 
         let agy = Backend::Agy.capabilities(SignInWith::Account);
         assert!(!agy.fork);
@@ -311,11 +324,13 @@ mod tests {
         assert!(!agy.inline_shell);
         assert!(agy.plan_limits);
         assert!(agy.folder_trust);
+        assert!(agy.delete_session);
 
         let opencode = Backend::Opencode.capabilities(SignInWith::Account);
         assert!(opencode.fork);
         assert!(opencode.folder_trust);
         assert!(!opencode.plan_limits);
         assert!(!opencode.side_questions);
+        assert!(opencode.delete_session);
     }
 }

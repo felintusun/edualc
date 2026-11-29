@@ -145,6 +145,7 @@ impl ToSlint for present::SessionRowKind {
             Self::Heading => slint_ui::SessionRowKind::Heading,
             Self::Running => slint_ui::SessionRowKind::Running,
             Self::Earlier => slint_ui::SessionRowKind::Earlier,
+            Self::Toggle => slint_ui::SessionRowKind::Toggle,
         }
     }
 }
@@ -536,6 +537,17 @@ impl ToSlint for present::Entry {
     }
 }
 
+impl ToSlint for present::CleanupChoice {
+    type Slint = slint_ui::CleanupChoice;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::CleanupChoice {
+            program: self.program.to_slint(images),
+            title: self.title.to_slint(images),
+            detail: self.detail.to_slint(images),
+        }
+    }
+}
+
 impl ToSlint for present::SessionRow {
     type Slint = slint_ui::SessionRow;
     fn to_slint(&self, images: &Drawing) -> Self::Slint {
@@ -551,6 +563,8 @@ impl ToSlint for present::SessionRow {
             agents: self.agents.to_slint(images),
             program: self.program.to_slint(images),
             can_end: self.can_end.to_slint(images),
+            can_delete: self.can_delete.to_slint(images),
+            expanded: self.expanded.to_slint(images),
         }
     }
 }
@@ -1143,6 +1157,29 @@ pub(super) fn apply_sessions(
     }
     if old.is_none_or(|old| old.api_key_kept != new.api_key_kept) {
         global.set_api_key_kept(new.api_key_kept.to_slint(images));
+    }
+    match old {
+        Some(old) if old.cleanup_choices != new.cleanup_choices => {
+            if let Some(model) = resync(
+                &global.get_cleanup_choices(),
+                &old.cleanup_choices,
+                &new.cleanup_choices,
+                images,
+            ) {
+                global.set_cleanup_choices(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_cleanup_choices(new.cleanup_choices.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.delete_title != new.delete_title) {
+        global.set_delete_title(new.delete_title.to_slint(images));
+    }
+    if old.is_none_or(|old| old.delete_program != new.delete_program) {
+        global.set_delete_program(new.delete_program.to_slint(images));
+    }
+    if old.is_none_or(|old| old.delete_problem != new.delete_problem) {
+        global.set_delete_problem(new.delete_problem.to_slint(images));
     }
     if old.is_none_or(|old| old.choosing_sign_in != new.choosing_sign_in) {
         global.set_choosing_sign_in(new.choosing_sign_in.to_slint(images));

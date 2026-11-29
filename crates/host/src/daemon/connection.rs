@@ -287,7 +287,14 @@ impl Connection {
                     }
                     Effect::Act { request, act } => {
                         let outbox = outbox.clone();
-                        tokio::spawn(act_for(claude.clone(), request, act, outbox));
+                        tokio::spawn(act_for(
+                            claude.clone(),
+                            catalog.clone(),
+                            keeper.clone(),
+                            request,
+                            act,
+                            outbox,
+                        ));
                     }
                     Effect::Refuse { key, failure } => {
                         tell(&outbox, FromDaemon::Failed { key, failure }).await;

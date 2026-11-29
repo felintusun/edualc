@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and takes
 // the callbacks; the components read them where they're shown.
 
-import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CleanupChoice, CommandItem, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
 
 // The CLI process and the conversation it holds.
 export global Session {
@@ -180,6 +180,22 @@ export global Sessions {
     callback open-folder(string);
     // Ends a session edualc's daemon runs, by its id.
     callback end(string);
+    // Unfolds or folds older earlier sessions in the project list.
+    callback toggle-older;
+    // Opens the dialog asking which provider to run a session cleanup with.
+    in-out property <bool> cleanup-dialog;
+    // The providers that hold earlier sessions in this project, most first.
+    in property <[CleanupChoice]> cleanup-choices;
+    // Starts a provider self-cleanup session in the current project.
+    callback clean-up(Program);
+    // A saved agy or opencode session waiting for confirmation before deletion; empty when none.
+    in property <string> delete-title;
+    in property <string> delete-program;
+    // Why a session deletion failed, shown on the project page; empty when none.
+    in property <string> delete-problem;
+    callback request-delete(string);
+    callback confirm-delete;
+    callback cancel-delete;
     // A Claude Code session to continue, by its title, waits for the user to pick what it
     // signs in with; empty while none does.
     in property <string> choosing-sign-in;

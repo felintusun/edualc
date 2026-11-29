@@ -619,6 +619,10 @@ pub enum Job {
         from: SessionId,
         to: SessionId,
     },
+    /// Drops all kept changes for a deleted session.
+    Forget {
+        session: SessionId,
+    },
 }
 
 /// A review mark: on, for the file as it holds `ContentId` (none: deleted), or taken off.
@@ -688,9 +692,22 @@ fn apply(home: &Path, claude: &ClaudeHome, job: Job) {
             let done = rename(home, &from, &to);
             (to, done)
         }
+        Job::Forget { session } => {
+            let done = forget(home, &session);
+            (session, done)
+        }
     };
     if let Err(error) = done {
         tracing::warn!(%error, session = %session, "a session's changes weren't kept");
+    }
+}
+
+/// Removes the changes kept for `session`, if any.
+fn forget(home: &Path, session: &SessionId) -> Result<(), Error> {
+    let dir = home.join("sessions").join(session.as_str());
+    match std::fs::remove_dir_all(&dir) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result.map_err(io(&dir)),
     }
 }
 

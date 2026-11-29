@@ -282,6 +282,16 @@ enum Acting {
     ApiKey,
     /// Writing a program's default model or mode to its own settings file.
     ProgramDefault(provider::Backend),
+    /// Deleting a saved session through its program.
+    DeleteSession(SessionId),
+}
+
+/// A saved session waiting for confirmation before deletion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingDelete {
+    id: SessionId,
+    title: String,
+    backend: provider::Backend,
 }
 
 /// An API key as the user pasted it, not yet checked: cleared from memory once dropped, and
@@ -322,6 +332,16 @@ pub enum Action {
     OpenSessionFolder(SessionId),
     /// Ends a session edualc's daemon runs, here or in another window.
     EndSession(SessionId),
+    /// Unfolds or folds older earlier sessions on the project page.
+    ToggleOlderSessions,
+    /// Starts a provider self-cleanup session in the current project.
+    CleanUpSessions(provider::Backend),
+    /// Asks for confirmation before deleting a saved agy or opencode session.
+    RequestDeleteSession(SessionId),
+    /// Confirms deleting the session waiting for confirmation.
+    ConfirmDeleteSession,
+    /// Cancels a pending session deletion.
+    CancelDeleteSession,
     /// Goes to the start page.
     OpenStart,
     /// Opens a project's session list without starting a session.
@@ -1133,6 +1153,12 @@ pub struct App<F: Frontend> {
     start_filter: String,
     /// What the list of sessions is narrowed to.
     session_filter: String,
+    /// Whether sessions older than [`sidebar::RECENT_EARLIER`] are unfolded.
+    show_older_sessions: bool,
+    /// A saved agy or opencode session waiting for confirmation before deletion.
+    pending_delete: Option<PendingDelete>,
+    /// Why a session deletion failed, shown on the project page.
+    delete_problem: Option<String>,
     /// How our session was last listed in the sidebar; `None` while no process runs it here.
     own_listed: Option<OwnMark>,
     /// The runs of tool calls opened, by their first call; the others are folded.
@@ -1284,6 +1310,9 @@ impl<F: Frontend> App<F> {
             available_backends,
             start_filter: String::new(),
             session_filter: String::new(),
+            show_older_sessions: false,
+            pending_delete: None,
+            delete_problem: None,
             own_listed: None,
             open_runs: HashSet::new(),
             usage,
@@ -1600,6 +1629,18 @@ impl<F: Frontend> App<F> {
                     && link::send(&self.link, ToDaemon::EndHosted { hosted: hosted.id }).is_err()
                 {
                     self.chat.error("Lost the edualc daemon.");
+                }
+            }
+            Action::ToggleOlderSessions => {
+                self.show_older_sessions = !self.show_older_sessions;
+                self.redraw.sessions = true;
+            }
+            Action::CleanUpSessions(backend) => self.start_cleanup_session(backend),
+            Action::RequestDeleteSession(id) => self.request_delete_session(id),
+            Action::ConfirmDeleteSession => self.confirm_delete_session(),
+            Action::CancelDeleteSession => {
+                if self.pending_delete.take().is_some() {
+                    self.redraw.sessions = true;
                 }
             }
             Action::OpenStart => self.open_start(),
@@ -2013,7 +2054,7 @@ impl<F: Frontend> App<F> {
                     .as_ref()
                     .map(|watch| &watch.session.id)
                     .or(self.status.session_id.as_ref());
-                let rows = sidebar::rows(&sidebar::Listing {
+                let listing = sidebar::Listing {
                     own: own.and_then(|mark| self.own_session(mark)),
                     live: &self.live,
                     hosted: &self.hosted,
@@ -2021,11 +2062,23 @@ impl<F: Frontend> App<F> {
                     shown,
                     folder,
                     filter: &self.session_filter,
-                });
-                self.view
-                    .render_sidebar(&rows, !self.session_filter.trim().is_empty());
+                    show_older: self.show_older_sessions,
+                };
+                let rows = sidebar::rows(&listing);
+                let cleanup = sidebar::cleanup_counts(&listing);
+                let pending = self
+                    .pending_delete
+                    .as_ref()
+                    .map(|delete| (delete.title.as_str(), delete.backend.program()));
+                self.view.render_sidebar(
+                    &rows,
+                    &cleanup,
+                    pending,
+                    self.delete_problem.as_deref(),
+                    !self.session_filter.trim().is_empty(),
+                );
             } else {
-                self.view.render_sidebar(&[], false);
+                self.view.render_sidebar(&[], &[], None, None, false);
             }
         }
         self.view.flush();
@@ -2155,6 +2208,9 @@ impl<F: Frontend> App<F> {
             (Some(Acting::ApiKey), result) => self.api_key_changed(result),
             (Some(Acting::ProgramDefault(backend)), result) => {
                 self.program_default_saved(backend, result);
+            }
+            (Some(Acting::DeleteSession(id)), result) => {
+                self.session_deleted(&id, result);
             }
             (Some(Acting::Desktop), Err(failure)) => {
                 tracing::warn!(%failure, "the daemon didn't do it");
@@ -5100,5 +5156,183 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    fn in_trusted_project() -> Driven {
+        let mut driven = Driven::new();
+        driven
+            .app
+            .settings
+            .apply(settings::Change::Trust(driven.cwd.clone()));
+        driven.take(Event::Action(Action::EnterProject(driven.cwd.clone())));
+        driven.sent();
+        driven
+    }
+
+    #[test]
+    fn cleanup_session_starts_provider_with_scoped_prompt_and_protects_running() {
+        let mut driven = in_trusted_project();
+        let running_id = SessionId::new_random();
+        driven.app.live = vec![LiveSession {
+            pid: 77,
+            started: "1".to_owned(),
+            id: running_id.clone(),
+            cwd: driven.cwd.clone(),
+            name: "calm-fox-repo-77".to_owned(),
+            title: Some("Keep me alive".to_owned()),
+            kind: crate::sessions::LiveKind::Interactive,
+            status: LiveStatus::Idle,
+            worktree: None,
+            agents: 0,
+            backend: provider::Backend::Agy,
+        }];
+        driven.sent();
+
+        driven.take(Event::Action(Action::CleanUpSessions(
+            provider::Backend::Agy,
+        )));
+
+        assert_eq!(driven.app.status.backend, provider::Backend::Agy);
+        let sent = driven.sent();
+        assert!(sent.iter().any(|msg| matches!(
+            msg,
+            ToDaemon::Start { launch, .. } if launch.backend == provider::Backend::Agy
+        )));
+        let prompt_sent = sent.iter().any(|msg| {
+            let ToDaemon::Command { text, .. } = msg else {
+                return false;
+            };
+            text.contains("agy conversations clean")
+                && text.contains("Keep me alive")
+                && text.contains(running_id.as_str())
+        });
+        assert!(prompt_sent, "expected cleanup prompt in {sent:?}");
+    }
+
+    #[test]
+    fn secondary_session_delete_requires_confirmation_and_skips_claude() {
+        let mut driven = in_trusted_project();
+        let claude_id = SessionId::new_random();
+        let agy_id = SessionId::new_random();
+        let opencode_id = SessionId::new_random();
+        driven.app.sessions = vec![
+            SessionInfo {
+                backend: provider::Backend::Claude,
+                id: claude_id.clone(),
+                title: "Claude work".to_owned(),
+                modified: None,
+                worktree: None,
+                last_said: None,
+            },
+            SessionInfo {
+                backend: provider::Backend::Agy,
+                id: agy_id.clone(),
+                title: "Old agy chat".to_owned(),
+                modified: None,
+                worktree: None,
+                last_said: None,
+            },
+            SessionInfo {
+                backend: provider::Backend::Opencode,
+                id: opencode_id.clone(),
+                title: "Old opencode chat".to_owned(),
+                modified: None,
+                worktree: None,
+                last_said: None,
+            },
+        ];
+        driven.sent();
+
+        // Claude Code has no clean single-session delete, so requesting delete is ignored.
+        driven.take(Event::Action(Action::RequestDeleteSession(claude_id)));
+        assert!(driven.app.pending_delete.is_none());
+
+        // Requesting delete for agy opens confirmation and cancel clears it without IPC.
+        driven.take(Event::Action(Action::RequestDeleteSession(agy_id.clone())));
+        assert_eq!(
+            driven.app.pending_delete.as_ref().map(|p| &p.id),
+            Some(&agy_id)
+        );
+        driven.take(Event::Action(Action::CancelDeleteSession));
+        assert!(driven.app.pending_delete.is_none());
+        assert!(driven.sent().is_empty());
+
+        // Confirming delete for opencode sends Act::DeleteSession and removes it on Ok(()).
+        driven.take(Event::Action(Action::RequestDeleteSession(
+            opencode_id.clone(),
+        )));
+        driven.take(Event::Action(Action::ConfirmDeleteSession));
+        let request = driven
+            .sent()
+            .into_iter()
+            .find_map(|msg| {
+                let ToDaemon::Act {
+                    request,
+                    act:
+                        Act::DeleteSession {
+                            backend: provider::Backend::Opencode,
+                            session,
+                        },
+                } = msg
+                else {
+                    return None;
+                };
+                (session == opencode_id).then_some(request)
+            })
+            .expect("Act::DeleteSession sent");
+        driven.take(Event::Acted {
+            request,
+            result: Ok(()),
+        });
+        assert!(!driven.app.sessions.iter().any(|s| s.id == opencode_id));
+        assert!(driven.app.delete_problem.is_none());
+
+        // A failure surfaces the error message and keeps the session listed.
+        driven.take(Event::Action(Action::RequestDeleteSession(agy_id.clone())));
+        driven.take(Event::Action(Action::ConfirmDeleteSession));
+        let request = driven
+            .sent()
+            .into_iter()
+            .find_map(|msg| {
+                let ToDaemon::Act {
+                    request,
+                    act:
+                        Act::DeleteSession {
+                            backend: provider::Backend::Agy,
+                            session,
+                        },
+                } = msg
+                else {
+                    return None;
+                };
+                (session == agy_id).then_some(request)
+            })
+            .expect("Act::DeleteSession sent");
+        driven.take(Event::Acted {
+            request,
+            result: Err(ActFailure::DeleteSession(
+                "conversation not found".to_owned(),
+            )),
+        });
+        assert!(driven.app.sessions.iter().any(|s| s.id == agy_id));
+        assert!(
+            driven
+                .app
+                .delete_problem
+                .as_deref()
+                .is_some_and(|msg| msg.contains("conversation not found"))
+        );
+    }
+
+    #[test]
+    fn toggle_older_sessions_flips_and_resets_on_project_entry() {
+        let mut driven = in_trusted_project();
+        assert!(!driven.app.show_older_sessions);
+        driven.take(Event::Action(Action::ToggleOlderSessions));
+        assert!(driven.app.show_older_sessions);
+        driven.take(Event::Action(Action::EnterProject(PathBuf::from(
+            "/work/other",
+        ))));
+        assert!(!driven.app.show_older_sessions);
     }
 }

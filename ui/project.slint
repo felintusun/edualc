@@ -104,6 +104,17 @@ component SessionMenu inherits Rectangle {
                         Sessions.end(root.entry.id);
                     }
                 }
+                SessionMenuItem {
+                    visible: root.entry.can-delete;
+                    height: root.entry.can-delete ? Theme.row : 0px;
+                    text: "Delete session…";
+                    icon: @image-url("@lucide/trash.svg");
+                    tint: Theme.danger-text;
+                    clicked => {
+                        menu.close();
+                        Sessions.request-delete(root.entry.id);
+                    }
+                }
             }
         }
     }
@@ -275,6 +286,36 @@ component EarlierRow inherits HorizontalLayout {
     }
 }
 
+component OlderToggleRow inherits Rectangle {
+    in property <SessionRow> entry;
+    height: Theme.row;
+    Pressable {
+        width: parent.width;
+        height: parent.height;
+        accessible-label: root.entry.title;
+        clicked => { Sessions.toggle-older(); }
+        HorizontalLayout {
+            padding-left: Theme.space-m;
+            padding-right: Theme.space-m;
+            spacing: Theme.space-s;
+            Icon {
+                source: root.entry.expanded ? @image-url("@lucide/chevron-up.svg") : @image-url("@lucide/chevron-down.svg");
+                width: Theme.icon-small;
+                tint: Theme.text-tertiary;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: root.entry.title;
+                font-size: 1rem * Theme.small;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+        }
+    }
+}
+
 export component ProjectPage inherits Rectangle {
     property <bool> narrow: self.width < 36rem;
     property <length> page-padding: root.narrow ? Theme.space-m : Theme.space-xl;
@@ -337,6 +378,15 @@ export component ProjectPage inherits Rectangle {
                         spacing: Theme.space-xs;
                         horizontal-stretch: 0;
                         max-width: column.width;
+                        if Sessions.cleanup-choices.length > 0: TextButton {
+                            text: "Clean up";
+                            has-icon: true;
+                            icon: @image-url("@lucide/sparkles.svg");
+                            horizontal-stretch: 0;
+                            may-shorten: true;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { Sessions.cleanup-dialog = true; }
+                        }
                         TextButton {
                             text: "New session here";
                             primary: true;
@@ -361,6 +411,13 @@ export component ProjectPage inherits Rectangle {
                     }
                 }
 
+                if Sessions.delete-problem != "": Text {
+                    text: Sessions.delete-problem;
+                    font-size: 1rem * Theme.small;
+                    color: Theme.danger-text;
+                    wrap: word-wrap;
+                }
+
                 if Sessions.empty != "": Small {
                     text: Sessions.empty;
                     wrap: word-wrap;
@@ -376,6 +433,9 @@ export component ProjectPage inherits Rectangle {
                             entry: row;
                         }
                         if row.kind == SessionRowKind.earlier: EarlierRow {
+                            entry: row;
+                        }
+                        if row.kind == SessionRowKind.toggle: OlderToggleRow {
                             entry: row;
                         }
                     }

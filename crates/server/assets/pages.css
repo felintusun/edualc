@@ -36,6 +36,8 @@
 .page-filter.wide { flex: none; width: 100%; box-sizing: border-box; }
 .page-section { margin: 0 0 var(--space-s); font-size: var(--title); font-weight: 600; color: var(--text); }
 .page-empty { margin: 0; color: var(--text-secondary); font-size: var(--small); }
+.page-error { margin: 0; color: var(--danger-text); font-size: var(--small); }
+.page-actions { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
 /* A project's sessions take the page's height, not a list's of their own. */
 .page .session-list { flex: none; overflow: visible; }
 

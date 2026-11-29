@@ -165,7 +165,14 @@ appears beside it.
 - **A cut-off title** shows in full when you hover over it.
 - **A row's menu** (its **⋯** button, or a right click) copies the session's name, opens its folder
   or worktree in your file manager, and ends a session edualc runs. A session running in a
-  terminal is ended there.
+  terminal is ended there. For saved agy and opencode sessions, the menu also offers **Delete
+  session…**, which asks for confirmation and removes the conversation through that program's own
+  deletion path (`agy conversations clean` or opencode's ACP `session/delete`).
+- **Older sessions fold after the ten most recent** while no filter is active; click the row at
+  the bottom to unfold or fold them again, or type in the filter to search across all of them.
+- **Clean up** on a project page starts a session for whichever program you pick, asks it to review
+  the project's older sessions without touching running ones, proposes what to archive, compact or
+  remove, and waits for your approval before running that program's own cleanup commands.
 - **Ctrl+K inside a session** opens a quick switcher across every session in every project.
   **Alt+Left** (or **Alt+Up**) steps back to the project page, and from there to the start page.
 - **N need you** in the top bar (or **Alt+N** from anywhere) opens an inline approval popover for

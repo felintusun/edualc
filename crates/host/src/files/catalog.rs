@@ -14,7 +14,15 @@ use crate::acp::{self, Agent, ExternalSession, ListingError};
 const CATALOG_TTL: Duration = Duration::from_secs(30);
 
 /// The way to [`keep_catalog`].
-pub type Catalog = mpsc::Sender<CatalogQuery>;
+pub type Catalog = mpsc::Sender<CatalogRequest>;
+
+/// What callers ask of [`keep_catalog`].
+#[derive(Debug)]
+pub enum CatalogRequest {
+    Query(CatalogQuery),
+    /// Drops the cached listing so the next query asks the agents anew.
+    Invalidate,
+}
 
 /// Asks for the agy and opencode sessions started elsewhere.
 #[derive(Debug)]
@@ -25,27 +33,33 @@ pub struct CatalogQuery {
 
 /// Keeps the list of agy and opencode sessions started elsewhere, as their one owner, so that
 /// reads at the same time ask the programs once.
-pub async fn keep_catalog(mut queries: mpsc::Receiver<CatalogQuery>) {
+pub async fn keep_catalog(mut queries: mpsc::Receiver<CatalogRequest>) {
     let mut listing = Listing::default();
     // The listing runs as a task the catalog holds, so that even one that panics ends.
     let mut listings = JoinSet::new();
     loop {
         let steps = tokio::select! {
-            query = queries.recv() => {
-                let Some(CatalogQuery { cached_only, reply }) = query else {
-                    return;
-                };
-                listing.asked(reply, cached_only, Instant::now())
+            request = queries.recv() => {
+                match request {
+                    None => return,
+                    Some(CatalogRequest::Query(CatalogQuery { cached_only, reply })) => {
+                        listing.asked(reply, cached_only, Instant::now())
+                    }
+                    Some(CatalogRequest::Invalidate) => {
+                        listing.invalidate();
+                        Vec::new()
+                    }
+                }
             }
             Some(joined) = listings.join_next() => {
-                let told = match joined {
+                let (epoch, told) = match joined {
                     Ok(told) => told,
                     Err(error) => {
                         tracing::error!(%error, "listing the agents' sessions failed");
-                        Vec::new()
+                        (listing.epoch, Vec::new())
                     }
                 };
-                listing.listed(told, Instant::now())
+                listing.listed(epoch, told, Instant::now())
             }
         };
         for step in steps {
@@ -55,8 +69,8 @@ pub async fn keep_catalog(mut queries: mpsc::Receiver<CatalogQuery>) {
                         tracing::debug!("a read of the catalog went away");
                     }
                 }
-                Step::List => {
-                    listings.spawn(list_all());
+                Step::List(epoch) => {
+                    listings.spawn(async move { (epoch, list_all().await) });
                 }
             }
         }
@@ -79,7 +93,7 @@ pub(super) async fn query_catalog(catalog: &Catalog, cached_only: bool) -> Vec<E
     // The catalog ends only once each sender has gone, and this read holds one.
     let (reply, answer) = oneshot::channel();
     if catalog
-        .send(CatalogQuery { cached_only, reply })
+        .send(CatalogRequest::Query(CatalogQuery { cached_only, reply }))
         .await
         .is_err()
     {
@@ -95,11 +109,19 @@ pub(super) async fn query_catalog(catalog: &Catalog, cached_only: bool) -> Vec<E
     }
 }
 
+/// Drops the cached session listing so the next read asks agy and opencode anew.
+pub(crate) async fn invalidate_catalog(catalog: &Catalog) {
+    if catalog.send(CatalogRequest::Invalidate).await.is_err() {
+        tracing::debug!("the catalog ended before it could be invalidated");
+    }
+}
+
 /// What the catalog knows, and who waits for its listing; each `Waiter` is answered once.
 #[derive(Debug)]
 struct Listing<Waiter> {
     last: Option<Listed>,
     asking: Asking<Waiter>,
+    epoch: u64,
 }
 
 impl<Waiter> Default for Listing<Waiter> {
@@ -107,6 +129,7 @@ impl<Waiter> Default for Listing<Waiter> {
         Self {
             last: None,
             asking: Asking::Not,
+            epoch: 0,
         }
     }
 }
@@ -136,10 +159,17 @@ enum Asking<Waiter> {
 enum Step<Waiter> {
     Answer(Waiter, Vec<ExternalSession>),
     /// Ask the programs for their sessions, and give the answer to [`Listing::listed`].
-    List,
+    List(u64),
 }
 
 impl<Waiter> Listing<Waiter> {
+    /// Drops the cached listing and advances the epoch so any earlier in-flight listing cannot
+    /// overwrite fresher state.
+    fn invalidate(&mut self) {
+        self.last = None;
+        self.epoch = self.epoch.wrapping_add(1);
+    }
+
     /// Takes a read: answered from the last listing if there is one, or at once with none for
     /// `cached_only`; else when the programs answer. A listing older than [`CATALOG_TTL`], or
     /// none, is asked again.
@@ -168,7 +198,19 @@ impl<Waiter> Listing<Waiter> {
 
     /// Takes what the agents answered, and answers whoever waited for it. An agent whose
     /// sessions couldn't be listed keeps those it listed before, if any.
-    fn listed(&mut self, told: Told, now: Instant) -> Vec<Step<Waiter>> {
+    fn listed(&mut self, epoch: u64, told: Told, now: Instant) -> Vec<Step<Waiter>> {
+        if epoch != self.epoch {
+            // An invalidation happened while this listing was in flight: re-run if anyone waits.
+            let waiters = match std::mem::replace(&mut self.asking, Asking::Not) {
+                Asking::Not => Vec::new(),
+                Asking::Asked(waiters) => waiters,
+            };
+            if waiters.is_empty() {
+                return Vec::new();
+            }
+            self.asking = Asking::Asked(waiters);
+            return vec![Step::List(self.epoch)];
+        }
         let mut by_agent = self.last.take().map_or_default(|last| last.by_agent);
         for (agent, outcome) in told {
             match outcome {
@@ -196,7 +238,7 @@ impl<Waiter> Listing<Waiter> {
     fn ask(&mut self, steps: &mut Vec<Step<Waiter>>) {
         if let Asking::Not = self.asking {
             self.asking = Asking::Asked(Vec::new());
-            steps.push(Step::List);
+            steps.push(Step::List(self.epoch));
         }
     }
 }
@@ -237,7 +279,7 @@ mod tests {
                     let ids: Vec<_> = sessions.iter().map(|it| it.raw_id.as_str()).collect();
                     format!("answer {reader:?}: {}", ids.join(" "))
                 }
-                Step::List => "list".to_owned(),
+                Step::List(_) => "list".to_owned(),
             })
             .collect()
     }
@@ -259,7 +301,7 @@ mod tests {
         assert_eq!(steps(listing.asked(Reader::A, false, start)), ["list"]);
         assert_eq!(steps(listing.asked(Reader::B, false, start)), NOTHING);
         assert_eq!(
-            steps(listing.listed(agy(&["x"]), start)),
+            steps(listing.listed(0, agy(&["x"]), start)),
             ["answer A: x", "answer B: x"]
         );
     }
@@ -273,7 +315,10 @@ mod tests {
             ["answer A: ", "list"]
         );
         assert_eq!(steps(listing.asked(Reader::B, false, start)), NOTHING);
-        assert_eq!(steps(listing.listed(agy(&["x"]), start)), ["answer B: x"]);
+        assert_eq!(
+            steps(listing.listed(0, agy(&["x"]), start)),
+            ["answer B: x"]
+        );
     }
 
     #[test]
@@ -281,7 +326,7 @@ mod tests {
         let start = Instant::now();
         let mut listing = Listing::default();
         listing.asked(Reader::A, false, start);
-        listing.listed(agy(&["x"]), start);
+        listing.listed(0, agy(&["x"]), start);
         let later = start + CATALOG_TTL - Duration::from_secs(1);
         assert_eq!(
             steps(listing.asked(Reader::B, false, later)),
@@ -294,7 +339,7 @@ mod tests {
         let start = Instant::now();
         let mut listing = Listing::default();
         listing.asked(Reader::A, false, start);
-        listing.listed(agy(&["x"]), start);
+        listing.listed(0, agy(&["x"]), start);
         let stale = start + CATALOG_TTL;
         assert_eq!(
             steps(listing.asked(Reader::B, false, stale)),
@@ -304,7 +349,7 @@ mod tests {
             steps(listing.asked(Reader::C, true, stale)),
             ["answer C: x"]
         );
-        assert_eq!(steps(listing.listed(agy(&["y"]), stale)), NOTHING);
+        assert_eq!(steps(listing.listed(0, agy(&["y"]), stale)), NOTHING);
         assert_eq!(
             steps(listing.asked(Reader::D, false, stale)),
             ["answer D: y"]
@@ -317,6 +362,7 @@ mod tests {
         let mut listing = Listing::default();
         listing.asked(Reader::A, false, start);
         listing.listed(
+            0,
             vec![
                 (Agent::Agy, Ok(vec![session("x")])),
                 (Agent::Opencode, Ok(vec![session("o")])),
@@ -326,6 +372,7 @@ mod tests {
         let stale = start + CATALOG_TTL;
         listing.asked(Reader::B, false, stale);
         listing.listed(
+            0,
             vec![
                 (Agent::Agy, Err(ListingError::TimedOut)),
                 (Agent::Opencode, Ok(Vec::new())),
@@ -343,10 +390,26 @@ mod tests {
         let start = Instant::now();
         let mut listing = Listing::default();
         listing.asked(Reader::A, false, start);
-        assert_eq!(steps(listing.listed(Vec::new(), start)), ["answer A: "]);
+        assert_eq!(steps(listing.listed(0, Vec::new(), start)), ["answer A: "]);
         assert_eq!(
             steps(listing.asked(Reader::B, false, start)),
             ["answer B: "]
+        );
+    }
+
+    #[test]
+    fn invalidation_drops_cached_and_in_flight_listings() {
+        let start = Instant::now();
+        let mut listing = Listing::default();
+        listing.asked(Reader::A, false, start);
+        listing.listed(0, agy(&["x"]), start);
+        listing.invalidate();
+        assert_eq!(steps(listing.asked(Reader::B, false, start)), ["list"]);
+        // An older epoch answer is ignored and re-lists for the waiter.
+        assert_eq!(steps(listing.listed(0, agy(&["x"]), start)), ["list"]);
+        assert_eq!(
+            steps(listing.listed(1, agy(&["y"]), start)),
+            ["answer B: y"]
         );
     }
 }

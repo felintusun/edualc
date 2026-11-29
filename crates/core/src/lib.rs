@@ -7,6 +7,7 @@ pub mod changes;
 pub mod chat;
 pub mod cjk;
 pub mod claude;
+pub mod cleanup;
 pub mod decode;
 #[cfg(feature = "demo")]
 pub mod demo;

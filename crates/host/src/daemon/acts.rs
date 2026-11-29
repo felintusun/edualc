@@ -5,15 +5,18 @@ use std::path::{Path, PathBuf};
 use tokio::sync::mpsc;
 
 use crate::ipc::{self, Act, ActFailure, ActId, CreateProjectError, FromDaemon, ProjectName};
+use crate::provider::Backend;
 use crate::sessions::ClaudeHome;
-use crate::{files, trust};
+use crate::{acp, files, snapshots, trust};
 
-use super::tell;
+use super::{keep, tell};
 
 /// Does what the window asked, on a thread of its own where it may take a while, and tells the
 /// window.
 pub(super) async fn act_for(
     claude: ClaudeHome,
+    catalog: files::Catalog,
+    keeper: mpsc::Sender<snapshots::Job>,
     request: ActId,
     act: Act,
     outbox: mpsc::Sender<FromDaemon>,
@@ -106,6 +109,25 @@ pub(super) async fn act_for(
                 }])
             });
             tell(&outbox, FromDaemon::Trusted { request, trust }).await;
+        }
+        Act::DeleteSession { backend, session } => {
+            let result = match backend {
+                Backend::Claude => Err(ActFailure::DeleteSession(
+                    "Claude Code has no single-session delete command; use Clean up instead."
+                        .to_owned(),
+                )),
+                Backend::Agy => acp::delete_session(acp::Agent::Agy, &session)
+                    .await
+                    .map_err(|error| ActFailure::DeleteSession(error.to_string())),
+                Backend::Opencode => acp::delete_session(acp::Agent::Opencode, &session)
+                    .await
+                    .map_err(|error| ActFailure::DeleteSession(error.to_string())),
+            };
+            if result.is_ok() {
+                files::invalidate_catalog(&catalog).await;
+                keep(&keeper, snapshots::Job::Forget { session }).await;
+            }
+            tell(&outbox, FromDaemon::Done { request, result }).await;
         }
         // For the changes' keeper, which a window's connection hands them to.
         Act::ChangesLooked { .. } | Act::MarkReviewed { .. } | Act::UnmarkReviewed { .. } => {}

@@ -21,7 +21,7 @@ import { ThemePicker } from "theme_picker.slint";
 import { UsagePanel } from "usage.slint";
 
 export { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
-export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CommandItem, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
+export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CleanupChoice, CommandItem, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
 export { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 
 // Inline approval popover opened from the top bar's "N need you" badge or Alt+N. Approves or
@@ -2067,6 +2067,215 @@ component NewSessionDialog inherits Rectangle {
     }
 }
 
+// Choosing which provider to start a session cleanup with.
+component CleanupDialog inherits Rectangle {
+    property <int> picked: 0;
+    property <FocusArea> fence-area: FocusArea.page;
+
+    function start() {
+        if Sessions.cleanup-choices.length == 0 {
+            Sessions.cleanup-dialog = false;
+            return;
+        }
+        let index = min(max(0, root.picked), Sessions.cleanup-choices.length - 1);
+        let chosen = Sessions.cleanup-choices[index].program;
+        Sessions.cleanup-dialog = false;
+        Sessions.clean-up(chosen);
+    }
+
+    border-radius: Theme.radius-l;
+    border-width: 1px;
+    border-color: Theme.divider;
+    background: Theme.surface;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Theme.shadow;
+    clip: true;
+    TouchArea { }
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Sessions.cleanup-dialog = false;
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.start();
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.picked = max(0, root.picked - 1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.picked = min(max(0, Sessions.cleanup-choices.length - 1), root.picked + 1);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    content := VerticalLayout {
+        padding: Theme.space-l;
+        spacing: Theme.space-s;
+        first-fence := AreaFence {
+            area: root.fence-area;
+            crossed => {
+                if !Focus.going-round {
+                    Focus.going-round = true;
+                    last-fence.focus();
+                    Focus.step(false);
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Icon {
+                source: @image-url("@lucide/sparkles.svg");
+                tint: Theme.agent;
+                y: (parent.height - self.height) / 2;
+            }
+            Title {
+                text: "Clean up sessions";
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+                min-width: 0px;
+            }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            preferred-height: body.preferred-height;
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                width: parent.width;
+                spacing: Theme.space-s;
+                Small {
+                    text: "Starts a session in " + (Session.cwd != "" ? Session.cwd : Nav.project-folder)
+                        + " that reviews older sessions, proposes what to remove, and asks before deleting anything.";
+                    wrap: word-wrap;
+                    min-width: 0px;
+                }
+                Caption {
+                    text: "Program";
+                }
+                for item[index] in Sessions.cleanup-choices: Choice {
+                    title: item.title;
+                    detail: item.detail;
+                    chosen: index == root.picked;
+                    tab-stop: false;
+                    clicked => { root.picked = index; }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            padding-top: Theme.space-s;
+            TextButton {
+                text: "Cancel";
+                clicked => { Sessions.cleanup-dialog = false; }
+            }
+            TextButton {
+                text: "Start cleanup";
+                primary: true;
+                clicked => { root.start(); }
+            }
+        }
+        last-fence := AreaFence {
+            area: root.fence-area;
+            crossed => {
+                if !Focus.going-round {
+                    Focus.going-round = true;
+                    first-fence.focus();
+                    Focus.step(true);
+                }
+            }
+        }
+    }
+}
+
+// Confirming direct deletion of a saved agy or opencode session.
+component DeleteSessionDialog inherits Rectangle {
+    property <FocusArea> fence-area: FocusArea.page;
+
+    border-radius: Theme.radius-l;
+    border-width: 1px;
+    border-color: Theme.divider;
+    background: Theme.surface;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Theme.shadow;
+    clip: true;
+    TouchArea { }
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Sessions.cancel-delete();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    content := VerticalLayout {
+        padding: Theme.space-l;
+        spacing: Theme.space-s;
+        first-fence := AreaFence {
+            area: root.fence-area;
+            crossed => {
+                if !Focus.going-round {
+                    Focus.going-round = true;
+                    last-fence.focus();
+                    Focus.step(false);
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Icon {
+                source: @image-url("@lucide/trash.svg");
+                tint: Theme.danger-text;
+                y: (parent.height - self.height) / 2;
+            }
+            Title {
+                text: "Delete session";
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+                min-width: 0px;
+            }
+        }
+        Small {
+            text: "Delete \"" + Sessions.delete-title + "\" from " + Sessions.delete-program
+                + "? This removes its saved conversation on this computer and can't be undone.";
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            padding-top: Theme.space-s;
+            TextButton {
+                text: "Cancel";
+                clicked => { Sessions.cancel-delete(); }
+            }
+            TextButton {
+                text: "Delete";
+                danger: true;
+                clicked => { Sessions.confirm-delete(); }
+            }
+        }
+        last-fence := AreaFence {
+            area: root.fence-area;
+            crossed => {
+                if !Focus.going-round {
+                    Focus.going-round = true;
+                    first-fence.focus();
+                    Focus.step(true);
+                }
+            }
+        }
+    }
+}
+
 // A Claude Code session to continue, while the keyring keeps an API key: the user picks
 // whether it signs in as they do in the terminal, or with the key, billed by the token.
 component SignInChoiceBar inherits Rectangle {
@@ -2297,7 +2506,7 @@ export component AppWindow inherits Window {
     init => { self.update-breakpoints(); }
     changed width => { self.update-breakpoints(); }
     changed rem-unit => { self.update-breakpoints(); }
-    property <bool> modal-open: Preferences.open || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog;
+    property <bool> modal-open: Preferences.open || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog || Sessions.cleanup-dialog || Sessions.delete-title != "";
     property <int> switcher-serial: Nav.switcher-serial;
     property <int> new-project-serial: Nav.new-project-serial;
     property <PlaceView> current-view: Nav.view;
@@ -2331,6 +2540,7 @@ export component AppWindow inherits Window {
         Nav.needs-you-open = false;
         Sessions.new-session-dialog = false;
         Sessions.api-key-dialog = false;
+        Sessions.cleanup-dialog = false;
         root.side-preedit = false;
         root.tall-preedit = false;
         TextSelection.clear();
@@ -2439,6 +2649,14 @@ export component AppWindow inherits Window {
                 }
                 if Sessions.api-key-dialog {
                     Sessions.api-key-dialog = false;
+                    return accept;
+                }
+                if Sessions.cleanup-dialog {
+                    Sessions.cleanup-dialog = false;
+                    return accept;
+                }
+                if Sessions.delete-title != "" {
+                    Sessions.cancel-delete();
                     return accept;
                 }
                 if Preferences.open {
@@ -3456,6 +3674,42 @@ export component AppWindow inherits Window {
             }
             new-session-dialog := NewSessionDialog {
                 width: min(parent.width - 2 * Theme.space-xl, 560px);
+                height: min(parent.height - 2 * Theme.space-xl, self.preferred-height);
+                x: (parent.width - self.width) / 2;
+                y: max(Theme.space-m, (parent.height - self.height) / 3);
+            }
+        }
+        // Choosing which provider to start a session cleanup with.
+        if Sessions.cleanup-dialog: Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            background: Theme.dim;
+            TouchArea {
+                clicked => { Sessions.cleanup-dialog = false; }
+                scroll-event(event) => { return accept; }
+            }
+            cleanup-dialog := CleanupDialog {
+                width: min(parent.width - 2 * Theme.space-xl, 560px);
+                height: min(parent.height - 2 * Theme.space-xl, self.preferred-height);
+                x: (parent.width - self.width) / 2;
+                y: max(Theme.space-m, (parent.height - self.height) / 3);
+            }
+        }
+        // Confirming direct deletion of a saved agy or opencode session.
+        if Sessions.delete-title != "": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            background: Theme.dim;
+            TouchArea {
+                clicked => { Sessions.cancel-delete(); }
+                scroll-event(event) => { return accept; }
+            }
+            delete-session-dialog := DeleteSessionDialog {
+                width: min(parent.width - 2 * Theme.space-xl, 520px);
                 height: min(parent.height - 2 * Theme.space-xl, self.preferred-height);
                 x: (parent.width - self.width) / 2;
                 y: max(Theme.space-m, (parent.height - self.height) / 3);
