@@ -17,8 +17,8 @@ docs/, never only in one agent's own memory: the other agent can't see it there.
 - **Generated files:** after changing `ui/types.slint` or `ui/state.slint`, run `just present`;
   don't edit `crates/core/src/present/model.rs` or `crates/slint/src/ui/model.rs` by hand. After
   changing the command line or `crates/slint/src/start/manual.rs`, run `just manual`.
-- **A change to the window is seen running** before it is handed in: say in the commit how
-  (a screenshot, a run in a nested window).
+- **A change to the window is seen running** before it is handed in (a screenshot or a run in a
+  nested window).
 
 ## Code
 
@@ -49,8 +49,9 @@ docs/, never only in one agent's own memory: the other agent can't see it there.
 
 ## Commits
 
-- One topic per commit. The title says what changes for you, as the history does; the body says
-  why and what was checked. Name the model in a `Co-Authored-By:` line.
+- One topic per commit. Keep commit messages factual and terse: the title says what changes for
+  you, the body says why and any wire/protocol note, and nothing about which checks or tests were
+  run. Name the model in a `Co-Authored-By:` line.
 - The tree builds at every stop. Work that isn't finished goes on a branch of its own, committed,
   not left uncommitted on main.
 - main is pushed only when the user says so. GitHub's main takes signed, linear commits only.
