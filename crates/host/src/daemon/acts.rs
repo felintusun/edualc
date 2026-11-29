@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc;
 
+use crate::ids::SessionId;
 use crate::ipc::{self, Act, ActFailure, ActId, CreateProjectError, FromDaemon, ProjectName};
 use crate::provider::Backend;
 use crate::sessions::ClaudeHome;
@@ -15,8 +16,6 @@ use super::{keep, tell};
 /// window.
 pub(super) async fn act_for(
     claude: ClaudeHome,
-    catalog: files::Catalog,
-    keeper: mpsc::Sender<snapshots::Job>,
     request: ActId,
     act: Act,
     outbox: mpsc::Sender<FromDaemon>,
@@ -110,28 +109,41 @@ pub(super) async fn act_for(
             });
             tell(&outbox, FromDaemon::Trusted { request, trust }).await;
         }
-        Act::DeleteSession { backend, session } => {
-            let result = match backend {
-                Backend::Claude => Err(ActFailure::DeleteSession(
-                    "Claude Code has no single-session delete command; use Clean up instead."
-                        .to_owned(),
-                )),
-                Backend::Agy => acp::delete_session(acp::Agent::Agy, &session)
-                    .await
-                    .map_err(|error| ActFailure::DeleteSession(error.to_string())),
-                Backend::Opencode => acp::delete_session(acp::Agent::Opencode, &session)
-                    .await
-                    .map_err(|error| ActFailure::DeleteSession(error.to_string())),
-            };
-            if result.is_ok() {
-                files::invalidate_catalog(&catalog).await;
-                keep(&keeper, snapshots::Job::Forget { session }).await;
-            }
-            tell(&outbox, FromDaemon::Done { request, result }).await;
-        }
-        // For the changes' keeper, which a window's connection hands them to.
-        Act::ChangesLooked { .. } | Act::MarkReviewed { .. } | Act::UnmarkReviewed { .. } => {}
+        // For the changes' keeper, which a window's connection hands them to, and the hub,
+        // which knows the sessions the daemon hosts.
+        Act::ChangesLooked { .. }
+        | Act::MarkReviewed { .. }
+        | Act::UnmarkReviewed { .. }
+        | Act::DeleteSession { .. } => {}
     }
+}
+
+/// Deletes the saved `session` through its program, forgets its changes, and tells the window.
+/// The hub calls it only for a session it doesn't host.
+pub(super) async fn delete_session(
+    catalog: files::Catalog,
+    keeper: mpsc::Sender<snapshots::Job>,
+    request: ActId,
+    backend: Backend,
+    session: SessionId,
+    outbox: mpsc::Sender<FromDaemon>,
+) {
+    let result = match backend {
+        Backend::Claude => Err(ActFailure::DeleteSession(
+            "Claude Code has no single-session delete command; use Clean up instead.".to_owned(),
+        )),
+        Backend::Agy => acp::delete_session(acp::Agent::Agy, &session)
+            .await
+            .map_err(|error| ActFailure::DeleteSession(error.to_string())),
+        Backend::Opencode => acp::delete_session(acp::Agent::Opencode, &session)
+            .await
+            .map_err(|error| ActFailure::DeleteSession(error.to_string())),
+    };
+    if result.is_ok() {
+        files::invalidate_catalog(&catalog).await;
+        keep(&keeper, snapshots::Job::Forget { session }).await;
+    }
+    tell(&outbox, FromDaemon::Done { request, result }).await;
 }
 
 /// Says why Claude Code's trust wasn't read or recorded: its lock held throughout, or the

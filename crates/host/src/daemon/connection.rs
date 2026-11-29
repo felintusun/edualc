@@ -180,6 +180,12 @@ pub(super) enum Ask {
         request: ActId,
         hosted: HostedId,
     },
+    /// Deletes a saved session, unless the daemon hosts it.
+    DeleteSession {
+        request: ActId,
+        backend: crate::provider::Backend,
+        session: SessionId,
+    },
     Identify {
         key: Generation,
         session: SessionId,
@@ -287,14 +293,7 @@ impl Connection {
                     }
                     Effect::Act { request, act } => {
                         let outbox = outbox.clone();
-                        tokio::spawn(act_for(
-                            claude.clone(),
-                            catalog.clone(),
-                            keeper.clone(),
-                            request,
-                            act,
-                            outbox,
-                        ));
+                        tokio::spawn(act_for(claude.clone(), request, act, outbox));
                     }
                     Effect::Refuse { key, failure } => {
                         tell(&outbox, FromDaemon::Failed { key, failure }).await;
@@ -422,6 +421,14 @@ impl Connection {
                 path,
                 mark: snapshots::Mark::Off,
             }],
+            ToDaemon::Act {
+                request,
+                act: Act::DeleteSession { backend, session },
+            } => vec![Effect::Hub(Ask::DeleteSession {
+                request,
+                backend,
+                session,
+            })],
             ToDaemon::Act { request, act } => vec![Effect::Act { request, act }],
             ToDaemon::ShutDown => vec![Effect::Hub(Ask::ShutDown)],
             ToDaemon::Read { request, read } => vec![Effect::Read { request, read }],

@@ -8,8 +8,8 @@ use tokio::task::JoinSet;
 
 use crate::ids::SessionId;
 use crate::ipc::{
-    ActId, ApprovalDecision, ApprovalDigest, FromDaemon, Generation, Hosted, HostedId, HostedState,
-    StartFailure,
+    ActFailure, ActId, ApprovalDecision, ApprovalDigest, FromDaemon, Generation, Hosted, HostedId,
+    HostedState, StartFailure,
 };
 use crate::provider::{Launch, SignInWith};
 use crate::snapshots;
@@ -77,6 +77,12 @@ pub(super) enum Step {
     Tell { id: HostedId, command: Order },
     /// Something the window is told.
     Answer(FromDaemon),
+    /// A saved session the hub doesn't host is deleted, and the window told.
+    Delete {
+        request: ActId,
+        backend: crate::provider::Backend,
+        session: SessionId,
+    },
     /// The list changed: every window hears it.
     Changed,
     /// Every window is told, and the hub ends, its sessions with it.
@@ -109,6 +115,7 @@ impl Hub {
         running: watch::Sender<usize>,
         runtime: tokio::runtime::Handle,
         keeper: mpsc::Sender<snapshots::Job>,
+        catalog: crate::files::Catalog,
     ) -> Self {
         let mut windows: BTreeMap<WindowId, mpsc::Sender<FromDaemon>> = BTreeMap::new();
         let mut orders: BTreeMap<HostedId, mpsc::Sender<Command>> = BTreeMap::new();
@@ -196,6 +203,16 @@ impl Hub {
                                     send(&orders, id, Command::Peek { request, outbox: outbox.clone() }).await;
                                 }
                                 Step::Answer(answer) => tell(&outbox, answer).await,
+                                Step::Delete { request, backend, session } => {
+                                    tokio::spawn(super::acts::delete_session(
+                                        catalog.clone(),
+                                        keeper.clone(),
+                                        request,
+                                        backend,
+                                        session,
+                                        outbox.clone(),
+                                    ));
+                                }
                                 other @ (Step::Tell { .. } | Step::Changed | Step::ShutDown) => rest.push(other),
                             }
                         }
@@ -280,7 +297,10 @@ impl Hub {
                         }
                         shutting_down = true;
                     }
-                    Step::Start { .. } | Step::Spawn { .. } | Step::Answer(_) => {}
+                    Step::Start { .. }
+                    | Step::Spawn { .. }
+                    | Step::Answer(_)
+                    | Step::Delete { .. } => {}
                 }
             }
             running.send_replace(self.sessions.len());
@@ -442,6 +462,23 @@ impl Hub {
                 hosted,
                 steps: Vec::new(),
             })],
+            Ask::DeleteSession {
+                request, session, ..
+            } if self.sessions.values().any(|kept| kept.session == session) => {
+                vec![Step::Answer(FromDaemon::Done {
+                    request,
+                    result: Err(ActFailure::DeleteSession("it is still running".to_owned())),
+                })]
+            }
+            Ask::DeleteSession {
+                request,
+                backend,
+                session,
+            } => vec![Step::Delete {
+                request,
+                backend,
+                session,
+            }],
             Ask::EndHosted { .. } | Ask::AnswerHosted { .. } => Vec::new(),
             Ask::ShutDown => vec![Step::ShutDown],
             Ask::Identify { key, session } => match self.shown_as(window, key) {

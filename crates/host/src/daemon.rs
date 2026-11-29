@@ -142,16 +142,17 @@ async fn serve(
     let (keeper, jobs) = mpsc::channel(QUEUE);
     let keeper_task =
         snapshots::home().map(|home| tokio::spawn(snapshots::keep(home, claude.clone(), jobs)));
+    let (catalog, catalog_queries) = mpsc::channel(QUEUE);
+    tokio::spawn(files::keep_catalog(catalog_queries));
     let hub_task = tokio::spawn(Hub::default().event_loop(
         requests,
         running,
         tokio::runtime::Handle::current(),
         keeper.clone(),
+        catalog.clone(),
     ));
     let (settings_keeper, settings_changes) = mpsc::channel(QUEUE);
     tokio::spawn(files::keep_settings(settings_changes));
-    let (catalog, catalog_queries) = mpsc::channel(QUEUE);
-    tokio::spawn(files::keep_catalog(catalog_queries));
     let shared = Shared {
         hub,
         keeper,
@@ -266,7 +267,8 @@ mod tests {
     use crate::external::wire;
     use crate::ids::{PromptId, SessionId};
     use crate::ipc::{
-        CreateProjectError, Generation, HostedId, HostedState, ProjectName, StartFailure, Stream,
+        ActFailure, ActId, CreateProjectError, Generation, HostedId, HostedState, ProjectName,
+        StartFailure, Stream,
     };
     use crate::provider::{Conversation, FolderConfiguration, Launch, SignInWith};
     use crate::spawn;
@@ -481,6 +483,55 @@ mod tests {
                 launch: launch(),
                 prompt: Some("hi".to_owned()),
             })]
+        );
+    }
+
+    #[test]
+    fn the_hub_deletes_only_a_session_it_doesnt_host() {
+        let (window, other_window) = (WindowId(1), WindowId(2));
+        let mut hub = Hub::default();
+        drop(hub.handle(
+            window,
+            Ask::Start {
+                key: Generation::default().next(),
+                launch: launch(),
+            },
+        ));
+        let request = ActId::default().next();
+        let hosted = launch().conversation.id().clone();
+        assert!(
+            matches!(
+                hub.handle(
+                    other_window,
+                    Ask::DeleteSession {
+                        request,
+                        backend: crate::provider::Backend::Agy,
+                        session: hosted,
+                    },
+                )
+                .as_slice(),
+                [Step::Answer(FromDaemon::Done {
+                    result: Err(ActFailure::DeleteSession(_)),
+                    ..
+                })]
+            ),
+            "a hosted session is refused, whichever window asks"
+        );
+        let saved = SessionId::new_random();
+        assert_eq!(
+            hub.handle(
+                other_window,
+                Ask::DeleteSession {
+                    request,
+                    backend: crate::provider::Backend::Agy,
+                    session: saved.clone(),
+                },
+            ),
+            vec![Step::Delete {
+                request,
+                backend: crate::provider::Backend::Agy,
+                session: saved,
+            }]
         );
     }
 
@@ -868,6 +919,7 @@ mod tests {
             running,
             tokio::runtime::Handle::current(),
             no_keeper(),
+            mpsc::channel(8).0,
         ));
         let (outbox, mut told) = mpsc::channel(8);
         hub.send(ToHub::Joined {
@@ -890,6 +942,7 @@ mod tests {
             running,
             tokio::runtime::Handle::current(),
             no_keeper(),
+            mpsc::channel(8).0,
         ));
         let mut heard = Vec::new();
         for window in [WindowId(1), WindowId(2)] {
