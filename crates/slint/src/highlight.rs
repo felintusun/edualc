@@ -1,6 +1,8 @@
 //! Code in colour by its language, with bat's grammars in the theme's colours. Slint colours
 //! text only from Markdown, so each line goes to it as Markdown that shows the code as it is.
 
+use std::ffi::OsStr;
+use std::path::Path;
 use std::str::FromStr;
 
 use syntect::highlighting::{
@@ -35,6 +37,22 @@ const EMPTY_LINE: &str = "<font color=\"#000000\"></font>";
 pub(crate) struct Highlighter {
     syntaxes: SyntaxSet,
     theme: Theme,
+}
+
+/// One row of a file's diff to colour in context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DiffLineKind {
+    Same,
+    Removed,
+    Added,
+    Gap,
+}
+
+/// One row of a diff handed to [`Highlighter::diff`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DiffLineInput {
+    pub kind: DiffLineKind,
+    pub text: String,
 }
 
 /// A block's code as far as it is coloured: its complete lines, as Markdown, and the parser's
@@ -127,6 +145,99 @@ impl Highlighter {
             source.push_str(&last);
         }
         Some(source)
+    }
+
+    /// Colours a diff's rows for `path` in one pass, returning one [`slint::StyledText`] per row,
+    /// or `None` when the file's grammar isn't known or the diff exceeds [`MAX_LINES`].
+    ///
+    /// Context and added lines advance the new file's parse state; removed lines fork a separate
+    /// state from the preceding context so a removed token cannot corrupt the lines added below.
+    pub(crate) fn diff(
+        &self,
+        path: &str,
+        lines: &[DiffLineInput],
+    ) -> Option<Vec<slint::StyledText>> {
+        if lines.is_empty() || lines.len() > MAX_LINES {
+            return None;
+        }
+        let syntax = self.syntax_for_path(path)?;
+        let painter = Painter::new(&self.theme);
+        let mut new_parse = ParseState::new(syntax);
+        let mut new_highlight = HighlightState::new(&painter, ScopeStack::new());
+        let mut old_state: Option<(ParseState, HighlightState)> = None;
+        let mut line_buf = String::new();
+        let mut out = Vec::with_capacity(lines.len());
+        for row in lines {
+            let styled = match row.kind {
+                DiffLineKind::Gap => {
+                    old_state = None;
+                    crate::ui::plain("⋯")
+                }
+                DiffLineKind::Same => {
+                    old_state = None;
+                    self.diff_line(
+                        &painter,
+                        &mut new_parse,
+                        &mut new_highlight,
+                        &row.text,
+                        &mut line_buf,
+                    )
+                }
+                DiffLineKind::Removed => {
+                    let (parse, highlight) =
+                        old_state.get_or_insert_with(|| (new_parse.clone(), new_highlight.clone()));
+                    self.diff_line(&painter, parse, highlight, &row.text, &mut line_buf)
+                }
+                DiffLineKind::Added => self.diff_line(
+                    &painter,
+                    &mut new_parse,
+                    &mut new_highlight,
+                    &row.text,
+                    &mut line_buf,
+                ),
+            };
+            out.push(styled);
+        }
+        Some(out)
+    }
+
+    /// Colours one diff line with `parse` and `highlight`, falling back to plain text on a line
+    /// that is too long or fails to parse.
+    fn diff_line(
+        &self,
+        painter: &Painter<'_>,
+        parse: &mut ParseState,
+        highlight: &mut HighlightState,
+        text: &str,
+        buf: &mut String,
+    ) -> slint::StyledText {
+        if text.is_empty() {
+            if let Err(error) = parse.parse_line("\n", &self.syntaxes) {
+                tracing::warn!(%error, "a grammar failed on a blank diff line");
+            }
+            return crate::ui::plain("");
+        }
+        buf.clear();
+        buf.push_str(text);
+        buf.push('\n');
+        self.line(painter, parse, highlight, buf)
+            .and_then(|source| parsed(&source))
+            .unwrap_or_else(|| crate::ui::plain(text))
+    }
+
+    /// Returns the grammar for a file path, by its exact name (such as `Dockerfile`, `Makefile`)
+    /// or its extension.
+    fn syntax_for_path(&self, path: &str) -> Option<&SyntaxReference> {
+        let path = Path::new(path);
+        if let Some(name) = path.file_name().and_then(OsStr::to_str)
+            && let Some(syntax) = self.syntaxes.find_syntax_by_extension(name)
+        {
+            return Some(syntax);
+        }
+        let ext = path.extension().and_then(OsStr::to_str)?;
+        self.syntaxes
+            .find_syntax_by_extension(ext)
+            .or_else(|| self.syntaxes.find_syntax_by_token(ext))
     }
 
     /// Returns the grammar for a fence's tag: its name or a file extension (`rust`, `rs`),
@@ -485,5 +596,47 @@ mod tests {
                 "{shown:?}"
             );
         }
+    }
+
+    #[test]
+    fn diff_highlights_by_path_and_isolates_removed_state() {
+        let highlighter = Highlighter::new(&colours());
+        let rows = vec![
+            DiffLineInput {
+                kind: DiffLineKind::Same,
+                text: "fn demo() {".to_owned(),
+            },
+            DiffLineInput {
+                kind: DiffLineKind::Removed,
+                text: "    /* unclosed comment in removed line".to_owned(),
+            },
+            DiffLineInput {
+                kind: DiffLineKind::Added,
+                text: "    let answer = \"ok\";".to_owned(),
+            },
+            DiffLineInput {
+                kind: DiffLineKind::Gap,
+                text: String::new(),
+            },
+            DiffLineInput {
+                kind: DiffLineKind::Same,
+                text: "}".to_owned(),
+            },
+        ];
+        let styled = highlighter
+            .diff("crates/core/src/demo.rs", &rows)
+            .expect("rust grammar is known");
+        assert_eq!(styled.len(), rows.len());
+        // The added line's `let` and `"ok"` must still highlight as code, not as a comment from
+        // the removed line above it.
+        let added_debug = format!("{:?}", styled.get(2));
+        let plain_added = format!("{:?}", Some(crate::ui::plain("    let answer = \"ok\";")));
+        assert_ne!(added_debug, plain_added);
+        let standalone = highlighter.code("rust", "    let answer = \"ok\";", &mut None);
+        assert_eq!(
+            format!("{:?}", styled.get(2)),
+            format!("{:?}", Some(standalone))
+        );
+        assert!(highlighter.diff("notes.unknownext", &rows).is_none());
     }
 }

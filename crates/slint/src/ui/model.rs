@@ -620,6 +620,7 @@ impl ToSlint for present::DiffRow {
             old: self.old.to_slint(images),
             new: self.new.to_slint(images),
             text: self.text.to_slint(images),
+            styled: self.styled.to_slint(images),
             comment: self.comment.to_slint(images),
             editing: self.editing.to_slint(images),
         }

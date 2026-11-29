@@ -9,9 +9,12 @@ use slint::{
 };
 
 use crate::chat::ImageKey;
-use crate::colourist::{self, Coloured, Colourist, Order, Orders, Place};
+use crate::colourist::{
+    self, Coloured, ColouredBlock, ColouredDiff, Colourist, DiffJob, Order, Orders, Place,
+};
 use crate::decode::Pixels;
 use crate::generated::{self as slint_ui, AppWindow};
+use crate::highlight::{DiffLineInput, DiffLineKind};
 use crate::present::model as present;
 use crate::present::{Appearance, Command, EntriesChange, Frontend, Image, Look, Styled};
 
@@ -85,7 +88,7 @@ impl Drawing {
     }
 
     /// Keeps `done` for its code to show, if it is of this generation; returns whether it is.
-    fn take(&mut self, done: &Coloured) -> bool {
+    fn take(&mut self, done: &ColouredBlock) -> bool {
         let job = &done.job;
         if job.generation != self.generation {
             return false;
@@ -302,9 +305,14 @@ pub(crate) struct SlintFrontend {
     /// The transcript's rows: the model the list filters, and what the rows show.
     entries: ModelRc<slint_ui::Entry>,
     shown: Vec<present::Entry>,
-    /// What the side panel and the request bar were set to last, to colour their code again.
+    /// What the side panel, request bar and Changes panel were set to last, to colour their code
+    /// again.
     prompt: Option<present::Prompt>,
     side: Option<present::Side>,
+    changes: Option<present::Changes>,
+    /// The latest highlighted rows for the currently open diff, kept so editing a line comment
+    /// does not re-run syntax highlighting.
+    diff_coloured: Option<ColouredDiff>,
     #[cfg(not(target_arch = "wasm32"))]
     desk: crate::seat::Desk,
 }
@@ -343,6 +351,8 @@ impl SlintFrontend {
             shown: Vec::new(),
             prompt: None,
             side: None,
+            changes: None,
+            diff_coloured: None,
             #[cfg(not(target_arch = "wasm32"))]
             desk,
         }
@@ -352,6 +362,7 @@ impl SlintFrontend {
     /// keeps its colours and selection until the new colours come.
     fn recolour_code(&mut self) {
         self.drawing.renew();
+        self.diff_coloured = None;
         self.drawing.orders.send(Order::Colours {
             generation: self.drawing.generation,
             colours: self.window.global::<slint_ui::Theme>().get_syntax(),
@@ -366,6 +377,58 @@ impl SlintFrontend {
         }
         self.drawing
             .order_side(self.side.as_ref(), self.prompt.as_ref());
+        if let Some(changes) = &self.changes {
+            self.order_diff(changes);
+        }
+    }
+
+    /// Sends the open Changes diff to the colourist thread, if one is shown.
+    fn order_diff(&self, changes: &present::Changes) {
+        if !changes.open || changes.file_path.is_empty() || changes.diff.is_empty() {
+            return;
+        }
+        let lines = changes
+            .diff
+            .iter()
+            .map(|row| DiffLineInput {
+                kind: match row.kind {
+                    present::DiffRowKind::Same => DiffLineKind::Same,
+                    present::DiffRowKind::Removed => DiffLineKind::Removed,
+                    present::DiffRowKind::Added => DiffLineKind::Added,
+                    present::DiffRowKind::Gap => DiffLineKind::Gap,
+                },
+                text: row.text.clone(),
+            })
+            .collect();
+        self.drawing.orders.send(Order::ColourDiff(DiffJob {
+            generation: self.drawing.generation,
+            path: changes.file_path.clone(),
+            lines,
+        }));
+    }
+
+    /// Applies syntax-coloured lines to the current Changes diff model in place.
+    fn apply_diff_colours(&self, rows: &[slint::StyledText], only_changed: Option<&[bool]>) {
+        let model = self.window.global::<slint_ui::Changes>().get_diff();
+        let Some(diff) = model.as_any().downcast_ref::<VecModel<slint_ui::DiffRow>>() else {
+            return;
+        };
+        if diff.row_count() != rows.len() {
+            return;
+        }
+        for (index, styled) in rows.iter().enumerate() {
+            if let Some(mask) = only_changed
+                && !mask.get(index).copied().unwrap_or(false)
+            {
+                continue;
+            }
+            if let Some(mut row) = diff.row_data(index)
+                && row.kind != slint_ui::DiffRowKind::Gap
+            {
+                row.styled = styled.clone();
+                diff.set_row_data(index, row);
+            }
+        }
     }
 
     /// Draws the code coloured since the last call, where it is still shown as it was coloured
@@ -375,13 +438,31 @@ impl SlintFrontend {
     fn draw_coloured(&mut self) {
         let (mut side_coloured, mut plan_coloured) = (false, false);
         for done in self.colourist.take() {
-            if !self.drawing.take(&done) {
-                continue;
-            }
-            match done.job.place {
-                Place::Entry { row, block } => self.draw_in_row(row, block, &done),
-                Place::Side { .. } => side_coloured = true,
-                Place::Plan { .. } => plan_coloured = true,
+            match done {
+                Coloured::Code(block) => {
+                    if !self.drawing.take(&block) {
+                        continue;
+                    }
+                    match block.job.place {
+                        Place::Entry { row, block: at } => self.draw_in_row(row, at, &block),
+                        Place::Side { .. } => side_coloured = true,
+                        Place::Plan { .. } => plan_coloured = true,
+                    }
+                }
+                Coloured::Diff(diff) => {
+                    if diff.generation != self.drawing.generation {
+                        continue;
+                    }
+                    let matches = self.changes.as_ref().is_some_and(|changes| {
+                        changes.open
+                            && changes.file_path == diff.path
+                            && changes.diff.len() == diff.rows.len()
+                    });
+                    if matches {
+                        self.apply_diff_colours(&diff.rows, None);
+                        self.diff_coloured = Some(diff);
+                    }
+                }
             }
         }
         let side = self.side.as_ref().filter(|_| side_coloured);
@@ -397,7 +478,7 @@ impl SlintFrontend {
 
     /// Shows `done` as block `block` of row `row`, if that is the code it shows. The row, its
     /// other blocks and their selection stay.
-    fn draw_in_row(&self, row: usize, block: usize, done: &Coloured) {
+    fn draw_in_row(&self, row: usize, block: usize, done: &ColouredBlock) {
         let shows_it = self
             .shown
             .get(row)
@@ -475,7 +556,37 @@ impl Frontend for SlintFrontend {
     }
 
     fn changes(&mut self, old: Option<&present::Changes>, changes: &present::Changes) {
+        let same_diff = self
+            .changes
+            .as_ref()
+            .is_some_and(|prev| diff_signature_matches(prev, changes));
+        let changed_rows: Option<Vec<bool>> = same_diff
+            .then(|| {
+                old.map(|old| {
+                    changes
+                        .diff
+                        .iter()
+                        .enumerate()
+                        .map(|(index, row)| old.diff.get(index) != Some(row))
+                        .collect()
+                })
+            })
+            .flatten();
         model::apply_changes(&self.window, old, changes, &self.drawing);
+        if !changes.open || changes.file_path.is_empty() || changes.diff.is_empty() {
+            self.diff_coloured = None;
+        } else if same_diff {
+            if let Some(coloured) = &self.diff_coloured
+                && coloured.generation == self.drawing.generation
+                && coloured.path == changes.file_path
+            {
+                self.apply_diff_colours(&coloured.rows, changed_rows.as_deref());
+            }
+        } else {
+            self.diff_coloured = None;
+            self.order_diff(changes);
+        }
+        self.changes = Some(changes.clone());
     }
 
     fn side(&mut self, old: Option<&present::Side>, side: &present::Side) {
@@ -700,6 +811,18 @@ fn styled(source: &str) -> slint::StyledText {
         .unwrap_or_else(|_| slint::StyledText::from_plain_text(&source))
 }
 
+/// Returns whether `a` and `b` display the same file's diff text (ignoring comments or review
+/// state, which do not affect syntax highlighting).
+fn diff_signature_matches(a: &present::Changes, b: &present::Changes) -> bool {
+    a.open == b.open
+        && a.file_path == b.file_path
+        && a.diff.len() == b.diff.len()
+        && a.diff
+            .iter()
+            .zip(&b.diff)
+            .all(|(x, y)| x.kind == y.kind && x.text == y.text)
+}
+
 /// Makes styled text of text shown as it is, such as code or tool output, with tabs as spaces,
 /// as Slint's text layout draws no tab stops.
 pub(crate) fn plain(text: &str) -> slint::StyledText {
@@ -719,8 +842,8 @@ mod tests {
         (Drawing::new(orders), colourist)
     }
 
-    fn coloured(generation: u64, raw: &str) -> colourist::Coloured {
-        colourist::Coloured {
+    fn coloured(generation: u64, raw: &str) -> colourist::ColouredBlock {
+        colourist::ColouredBlock {
             job: colourist::Job {
                 generation,
                 place: AT,
@@ -753,7 +876,7 @@ mod tests {
     #[test]
     fn code_shown_at_another_place_keeps_its_colours() {
         let (mut drawing, _) = drawing();
-        let elsewhere = colourist::Coloured {
+        let elsewhere = colourist::ColouredBlock {
             job: colourist::Job {
                 place: Place::Side {
                     exchange: 0,

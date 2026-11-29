@@ -57,14 +57,14 @@ pub fn ChangesPanel() -> Element {
                     h2 { class: "changes-title", "Changes" }
                     span { class: "caption trimmed", "{changes.summary}" }
                 }
-                div { class: "changes-scopes", role: "group", "aria-label": "Which changes",
-                    ScopeButton { scope: ChangeScope::Turn, chosen: scope, "Last turn" }
-                    ScopeButton { scope: ChangeScope::SinceLooked, chosen: scope, "Since you looked" }
-                    ScopeButton { scope: ChangeScope::Session, chosen: scope, "Whole session" }
-                }
                 div { class: "changes-scopes", role: "group", "aria-label": "How to order files",
                     LayoutButton { layout: ChangeLayout::Folders, chosen: changes.layout, "Folders" }
                     LayoutButton { layout: ChangeLayout::Recent, chosen: changes.layout, "Recent" }
+                }
+                div { class: "changes-scopes changes-time-scopes", role: "group", "aria-label": "Which changes",
+                    ScopeButton { scope: ChangeScope::Turn, chosen: scope, "Last turn" }
+                    ScopeButton { scope: ChangeScope::SinceLooked, chosen: scope, "Since you looked" }
+                    ScopeButton { scope: ChangeScope::Session, chosen: scope, "Whole session" }
                 }
                 IconButton {
                     icon: Lucide::X,

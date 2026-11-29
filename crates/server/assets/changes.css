@@ -16,10 +16,11 @@
     padding: var(--space-s) var(--space-m) var(--space-s) var(--space-l);
     border-bottom: 1px solid var(--divider);
 }
-.changes-names { flex: 1 1 8em; min-width: 0; display: flex; align-items: baseline; gap: var(--space-s); }
+.changes-names { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: var(--space-s); }
 .changes-title { margin: 0; font-size: var(--title); font-weight: 600; color: var(--text); }
 /* Also a revised plan card's Plan and Changes. */
 .changes-scopes { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-m); background: var(--subtle); }
+.changes-time-scopes { margin-left: auto; }
 .changes-scope {
     height: var(--chip); padding: 0 var(--space-m); border: none; border-radius: var(--radius-s);
     background: transparent; color: var(--text-secondary); font-size: var(--small); cursor: pointer;

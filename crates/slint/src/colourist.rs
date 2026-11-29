@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use crate::app::Event;
 use crate::generated::SyntaxColours;
-use crate::highlight::{Highlighter, Progress};
+use crate::highlight::{DiffLineInput, Highlighter, Progress};
 
 /// The least time between two wakes of the window, its code redrawn on each; and so the most
 /// colouring is done before the window has some.
@@ -45,9 +45,19 @@ pub(crate) struct Job {
     pub raw: String,
 }
 
+/// A diff to colour for the Changes view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DiffJob {
+    pub generation: u64,
+    pub path: String,
+    pub lines: Vec<DiffLineInput>,
+}
+
 /// What the frontend asks of the thread.
 pub(crate) enum Order {
     Colour(Job),
+    /// A file's diff in the Changes view; replaces any earlier queued diff.
+    ColourDiff(DiffJob),
     /// The look's colours changed: what is coloured from now is in these.
     Colours {
         generation: u64,
@@ -57,9 +67,24 @@ pub(crate) enum Order {
 
 /// A block of code coloured, as it was ordered.
 #[derive(Debug, Clone)]
-pub(crate) struct Coloured {
+pub(crate) struct ColouredBlock {
     pub job: Job,
     pub text: slint::StyledText,
+}
+
+/// A file's diff coloured, one styled line per diff row.
+#[derive(Debug, Clone)]
+pub(crate) struct ColouredDiff {
+    pub generation: u64,
+    pub path: String,
+    pub rows: Vec<slint::StyledText>,
+}
+
+/// What the thread sends back to the frontend.
+#[derive(Debug, Clone)]
+pub(crate) enum Coloured {
+    Code(ColouredBlock),
+    Diff(ColouredDiff),
 }
 
 /// Where the frontend orders code coloured.
@@ -166,12 +191,34 @@ impl Inline {
             self.queue
                 .take(order, &mut self.highlighter, &mut self.kept);
         }
-        while let Some(job) = self.queue.next() {
-            let mut progress = self.kept.take(job.place);
-            let text = self.highlighter.code(&job.lang, &job.raw, &mut progress);
-            self.kept.keep(job.place, progress);
-            if self.done.send(Coloured { job, text }).is_err() {
-                return;
+        while let Some(next) = self.queue.next() {
+            match next {
+                NextJob::Code(job) => {
+                    let mut progress = self.kept.take(job.place);
+                    let text = self.highlighter.code(&job.lang, &job.raw, &mut progress);
+                    self.kept.keep(job.place, progress);
+                    if self
+                        .done
+                        .send(Coloured::Code(ColouredBlock { job, text }))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                NextJob::Diff(diff) => {
+                    if let Some(rows) = self.highlighter.diff(&diff.path, &diff.lines)
+                        && self
+                            .done
+                            .send(Coloured::Diff(ColouredDiff {
+                                generation: diff.generation,
+                                path: diff.path,
+                                rows,
+                            }))
+                            .is_err()
+                    {
+                        return;
+                    }
+                }
             }
         }
     }
@@ -203,15 +250,40 @@ fn run(
         }
         let began = Instant::now();
         let mut longest = 0;
-        while let Some(job) = queue.next() {
-            let mut progress = kept.take(job.place);
-            let lines = job.raw.lines().count();
-            let _span = tracing::debug_span!("colour", lang = %job.lang, lines).entered();
-            let text = highlighter.code(&job.lang, &job.raw, &mut progress);
-            kept.keep(job.place, progress);
-            longest = longest.max(lines);
-            if done.send(Coloured { job, text }).is_err() {
-                return;
+        while let Some(next) = queue.next() {
+            match next {
+                NextJob::Code(job) => {
+                    let mut progress = kept.take(job.place);
+                    let lines = job.raw.lines().count();
+                    let _span = tracing::debug_span!("colour", lang = %job.lang, lines).entered();
+                    let text = highlighter.code(&job.lang, &job.raw, &mut progress);
+                    kept.keep(job.place, progress);
+                    longest = longest.max(lines);
+                    if done
+                        .send(Coloured::Code(ColouredBlock { job, text }))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                NextJob::Diff(diff) => {
+                    let lines = diff.lines.len();
+                    let _span =
+                        tracing::debug_span!("colour_diff", path = %diff.path, lines).entered();
+                    if let Some(rows) = highlighter.diff(&diff.path, &diff.lines) {
+                        longest = longest.max(lines);
+                        if done
+                            .send(Coloured::Diff(ColouredDiff {
+                                generation: diff.generation,
+                                path: diff.path,
+                                rows,
+                            }))
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                }
             }
             if began.elapsed() >= MIN_WAKE {
                 break;
@@ -240,6 +312,11 @@ fn pause_after(lines: usize) -> Duration {
     MIN_WAKE.max(LAYOUT_PER_LINE.saturating_mul(lines).saturating_mul(3))
 }
 
+enum NextJob {
+    Code(Job),
+    Diff(DiffJob),
+}
+
 /// The jobs waiting, in the order they were first ordered; one for each place, the last.
 #[derive(Default)]
 struct Queue {
@@ -249,11 +326,13 @@ struct Queue {
     at: HashMap<Place, usize>,
     /// How many of `jobs` are taken.
     next: usize,
+    /// The Changes diff waiting to be coloured; only the latest selected file is kept.
+    diff: Option<DiffJob>,
 }
 
 impl Queue {
     fn is_empty(&self) -> bool {
-        self.next >= self.jobs.len()
+        self.diff.is_none() && self.next >= self.jobs.len()
     }
 
     fn take(&mut self, order: Order, highlighter: &mut Highlighter, kept: &mut Kept) {
@@ -269,6 +348,16 @@ impl Queue {
                 // Each block's progress is in the colours gone.
                 *kept = Kept::default();
                 self.renew(generation);
+            }
+            Order::ColourDiff(job) => {
+                if job.generation < self.generation {
+                    return;
+                }
+                if job.generation > self.generation {
+                    *kept = Kept::default();
+                    self.renew(job.generation);
+                }
+                self.diff = Some(job);
             }
             Order::Colour(job) => {
                 if job.generation < self.generation {
@@ -300,18 +389,22 @@ impl Queue {
         self.jobs.clear();
         self.at.clear();
         self.next = 0;
+        self.diff = None;
     }
 
-    fn next(&mut self) -> Option<Job> {
+    fn next(&mut self) -> Option<NextJob> {
+        if let Some(diff) = self.diff.take() {
+            return Some(NextJob::Diff(diff));
+        }
         while let Some(slot) = self.jobs.get_mut(self.next) {
             self.next += 1;
             if let Some(job) = slot.take() {
                 self.at.remove(&job.place);
-                if self.is_empty() {
+                if self.next >= self.jobs.len() {
                     self.jobs.clear();
                     self.next = 0;
                 }
-                return Some(job);
+                return Some(NextJob::Code(job));
             }
         }
         None
@@ -403,7 +496,10 @@ mod tests {
         ]);
         let made: Vec<_> = coloured
             .iter()
-            .map(|done| (done.job.place, done.job.raw.as_str()))
+            .filter_map(|done| match done {
+                Coloured::Code(block) => Some((block.job.place, block.job.raw.as_str())),
+                Coloured::Diff(_) => None,
+            })
             .collect();
         assert_eq!(made, vec![(FIRST, "fn f() {}"), (SECOND, "x = 1")]);
     }
@@ -415,7 +511,13 @@ mod tests {
             job(2, SECOND, "rust", "fn b"),
             job(1, FIRST, "rust", "fn c"),
         ]);
-        let made: Vec<_> = coloured.iter().map(|done| done.job.raw.as_str()).collect();
+        let made: Vec<_> = coloured
+            .iter()
+            .filter_map(|done| match done {
+                Coloured::Code(block) => Some(block.job.raw.as_str()),
+                Coloured::Diff(_) => None,
+            })
+            .collect();
         assert_eq!(made, vec!["fn b"]);
     }
 
@@ -431,11 +533,36 @@ mod tests {
             },
             job(1, FIRST, "rust", "fn a"),
         ]);
-        let [done] = coloured.as_slice() else {
+        let [Coloured::Code(done)] = coloured.as_slice() else {
             panic!("one block coloured: {coloured:?}");
         };
         let expected = Highlighter::new(&other).code("rust", "fn a", &mut None);
         assert_eq!(debug(&done.text), debug(&expected));
+    }
+
+    #[test]
+    fn rapid_diff_orders_keep_only_the_latest_file() {
+        let line = |text: &str| DiffLineInput {
+            kind: crate::highlight::DiffLineKind::Added,
+            text: text.to_owned(),
+        };
+        let coloured = colour_all(vec![
+            Order::ColourDiff(DiffJob {
+                generation: 0,
+                path: "first.rs".to_owned(),
+                lines: vec![line("fn first() {}")],
+            }),
+            Order::ColourDiff(DiffJob {
+                generation: 0,
+                path: "second.rs".to_owned(),
+                lines: vec![line("fn second() {}")],
+            }),
+        ]);
+        let [Coloured::Diff(done)] = coloured.as_slice() else {
+            panic!("one diff coloured: {coloured:?}");
+        };
+        assert_eq!(done.path, "second.rs");
+        assert_eq!(done.rows.len(), 1);
     }
 
     #[test]
@@ -456,7 +583,9 @@ mod tests {
             }
             drop(send);
         });
-        let last = last.expect("pieces were sent");
+        let Some(Coloured::Code(last)) = last else {
+            panic!("pieces were sent");
+        };
         assert_eq!(last.job.raw, code);
         let whole = Highlighter::new(&colours()).code("rust", code, &mut None);
         assert_eq!(debug(&last.text), debug(&whole));

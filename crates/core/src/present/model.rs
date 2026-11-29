@@ -440,6 +440,7 @@ pub struct DiffRow {
     pub old: String,
     pub new: String,
     pub text: String,
+    pub styled: Styled,
     pub comment: String,
     pub editing: bool,
 }

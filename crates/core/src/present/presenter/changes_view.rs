@@ -6,8 +6,8 @@ use std::path::Path;
 use crate::app::{ChangesView, LineComment, Listed, comments_on, diff_rows};
 use crate::changes;
 use crate::chat;
-use crate::present::Frontend;
 use crate::present::model;
+use crate::present::{Frontend, Styled};
 use crate::sessions;
 
 use super::{Presenter, index_for_slint};
@@ -222,6 +222,7 @@ impl<F: Frontend> Presenter<F> {
                     .map(|(row, line)| match line {
                         None => model::DiffRow {
                             kind: model::DiffRowKind::Gap,
+                            styled: Styled::plain("⋯"),
                             ..model::DiffRow::default()
                         },
                         Some(line) => model::DiffRow {
@@ -237,6 +238,7 @@ impl<F: Frontend> Presenter<F> {
                                 .new
                                 .map_or_else(String::new, |number| number.to_string()),
                             text: line.text.clone(),
+                            styled: Styled::plain(&line.text),
                             comment: comments
                                 .iter()
                                 .find(|comment| {

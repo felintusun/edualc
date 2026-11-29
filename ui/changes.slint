@@ -129,46 +129,50 @@ component DiffRowView inherits VerticalLayout {
     in property <DiffRow> diff-line;
     in property <int> index;
     in property <length> number-width;
-    hover := TouchArea {
-        height: band.preferred-height;
-        band := Rectangle {
-            width: 100%;
-            background: root.diff-line.kind == DiffRowKind.added ? Theme.added
-                : root.diff-line.kind == DiffRowKind.removed ? Theme.removed
-                : transparent;
-            HorizontalLayout {
-                padding-left: Theme.space-s;
-                padding-right: Theme.space-s;
-                spacing: Theme.space-s;
-                for number in [root.diff-line.old, root.diff-line.new]: Text {
-                    width: root.number-width;
-                    text: number;
-                    color: Theme.text-faint;
-                    horizontal-alignment: right;
-                    font-family: Theme.mono;
-                    font-size: 1rem * Theme.code-size;
-                    line-height-factor: Theme.code-line-factor;
-                    accessible-role: none;
-                }
-                Text {
-                    width: 10px;
-                    text: root.diff-line.kind == DiffRowKind.added ? "+" : root.diff-line.kind == DiffRowKind.removed ? "−" : "";
-                    color: root.diff-line.kind == DiffRowKind.added ? Theme.added-text : Theme.removed-text;
-                    font-family: Theme.mono;
-                    font-size: 1rem * Theme.code-size;
-                    line-height-factor: Theme.code-line-factor;
-                    accessible-role: none;
-                }
-                Text {
-                    horizontal-stretch: 1;
+    band := Rectangle {
+        background: root.diff-line.kind == DiffRowKind.added ? Theme.added
+            : root.diff-line.kind == DiffRowKind.removed ? Theme.removed
+            : transparent;
+        hover := TouchArea { }
+        HorizontalLayout {
+            padding-left: Theme.space-s;
+            padding-right: Theme.space-s;
+            spacing: Theme.space-s;
+            for number in [root.diff-line.old, root.diff-line.new]: Text {
+                width: root.number-width;
+                text: number;
+                color: Theme.text-faint;
+                horizontal-alignment: right;
+                font-family: Theme.mono;
+                font-size: 1rem * Theme.code-size;
+                line-height-factor: Theme.code-line-factor;
+                accessible-role: none;
+            }
+            Text {
+                width: 10px;
+                text: root.diff-line.kind == DiffRowKind.added ? "+" : root.diff-line.kind == DiffRowKind.removed ? "−" : "";
+                color: root.diff-line.kind == DiffRowKind.added ? Theme.added-text : Theme.removed-text;
+                font-family: Theme.mono;
+                font-size: 1rem * Theme.code-size;
+                line-height-factor: Theme.code-line-factor;
+                accessible-role: none;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                StyledText {
                     min-width: 0px;
-                    text: root.diff-line.kind == DiffRowKind.gap ? "⋯" : root.diff-line.text;
-                    wrap: word-wrap;
-                    color: root.diff-line.kind == DiffRowKind.gap ? Theme.text-faint : Theme.text;
-                    font-family: Theme.mono;
-                    font-size: 1rem * Theme.code-size;
+                    min-height: 1rem * Theme.code-size * Theme.code-line-factor;
+                    text: root.diff-line.styled;
+                    default-color: root.diff-line.kind == DiffRowKind.gap ? Theme.text-faint : Theme.text;
+                    default-font-family: Theme.mono;
+                    default-font-size: 1rem * Theme.code-size;
                     line-height-factor: Theme.code-line-factor;
                 }
+            }
+            VerticalLayout {
+                alignment: start;
+                width: 22px;
                 if root.diff-line.kind != DiffRowKind.gap: IconButton {
                     icon: root.diff-line.comment == "" ? @image-url("@lucide/message-square-plus.svg") : @image-url("@lucide/message-square-text.svg");
                     label: (root.diff-line.comment == "" ? "Comment on line " : "Edit the comment on line ") + (root.diff-line.new != "" ? root.diff-line.new : root.diff-line.old);
@@ -290,7 +294,7 @@ export component ChangesPanel inherits Rectangle {
     property <bool> stacked;
     property <length> rem-unit: 1rem;
     function update-breakpoints() {
-        self.narrow = self.width < 42rem;
+        self.narrow = self.width < 46rem;
         self.stacked = self.width < 48rem;
     }
     init => { self.update-breakpoints(); }
@@ -318,7 +322,6 @@ export component ChangesPanel inherits Rectangle {
                 }
                 VerticalLayout {
                     alignment: center;
-                    horizontal-stretch: 1;
                     min-width: 0px;
                     Title {
                         text: "Changes";
@@ -328,6 +331,24 @@ export component ChangesPanel inherits Rectangle {
                         overflow: elide;
                         min-width: 0px;
                     }
+                }
+                if !root.narrow: HorizontalLayout {
+                    alignment: center;
+                    spacing: Theme.space-xs;
+                    LayoutButton {
+                        layout: ChangeLayout.folders;
+                        text: "Folders";
+                        y: (parent.height - self.height) / 2;
+                    }
+                    LayoutButton {
+                        layout: ChangeLayout.recent;
+                        text: "Recent";
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
                 }
                 if !root.narrow: HorizontalLayout {
                     alignment: center;
@@ -347,22 +368,6 @@ export component ChangesPanel inherits Rectangle {
                         text: "Whole session";
                         y: (parent.height - self.height) / 2;
                     }
-                    Rectangle {
-                        width: 1px;
-                        height: Theme.chip - 8px;
-                        background: Theme.divider;
-                        y: (parent.height - self.height) / 2;
-                    }
-                    LayoutButton {
-                        layout: ChangeLayout.folders;
-                        text: "Folders";
-                        y: (parent.height - self.height) / 2;
-                    }
-                    LayoutButton {
-                        layout: ChangeLayout.recent;
-                        text: "Recent";
-                        y: (parent.height - self.height) / 2;
-                    }
                 }
                 IconButton {
                     icon: @image-url("@lucide/x.svg");
@@ -376,6 +381,14 @@ export component ChangesPanel inherits Rectangle {
                 flex-wrap: FlexboxLayoutWrap.wrap;
                 alignment: LayoutAlignment.start;
                 spacing: Theme.space-xs;
+                LayoutButton {
+                    layout: ChangeLayout.folders;
+                    text: "Folders";
+                }
+                LayoutButton {
+                    layout: ChangeLayout.recent;
+                    text: "Recent";
+                }
                 ScopeButton {
                     scope: ChangeScope.turn;
                     text: "Last turn";
@@ -387,14 +400,6 @@ export component ChangesPanel inherits Rectangle {
                 ScopeButton {
                     scope: ChangeScope.session;
                     text: "Whole session";
-                }
-                LayoutButton {
-                    layout: ChangeLayout.folders;
-                    text: "Folders";
-                }
-                LayoutButton {
-                    layout: ChangeLayout.recent;
-                    text: "Recent";
                 }
             }
         }
