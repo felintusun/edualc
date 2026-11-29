@@ -15,51 +15,55 @@ use crate::tools;
 use super::transcript::{answered, md_block};
 use super::{Presenter, index_for_slint};
 
+/// A question tab's label.
+enum TabLabel {
+    /// The program's `header`.
+    Given(String),
+    /// The question's first words, for a question without one.
+    FirstWords(String),
+}
+
 /// Returns the program's questions, with the options picked and what was written for each.
-/// Questions without an explicit `header` (such as agy's `ask_question` and ACP forms) get a
-/// short topic label derived from the question text.
+/// Questions without a `header` (such as agy's `ask_question` and ACP forms) are labelled with
+/// their first words, numbered where two read the same.
 pub(super) fn questions(
     questions: &[wire::Question],
     picked: &[Vec<bool>],
     other: &[String],
 ) -> Vec<Question> {
-    let mut headers: Vec<(String, bool)> = questions
+    let labels: Vec<TabLabel> = questions
         .iter()
-        .map(|question| {
-            let explicit = question.header.trim();
-            if !explicit.is_empty() {
-                (explicit.to_owned(), false)
-            } else {
-                (question_topic(&question.question), true)
-            }
+        .map(|question| match question.header.trim() {
+            "" => TabLabel::FirstWords(first_words(&question.question)),
+            given => TabLabel::Given(given.to_owned()),
         })
         .collect();
-
-    // Disambiguate derived labels that collide within the same batch.
-    let mut totals: HashMap<String, usize> = HashMap::new();
-    for (label, derived) in &headers {
-        if *derived && !label.is_empty() {
-            *totals.entry(label.to_lowercase()).or_default() += 1;
+    let mut totals: HashMap<&str, usize> = HashMap::new();
+    for label in &labels {
+        if let TabLabel::FirstWords(words) = label {
+            *totals.entry(words).or_default() += 1;
         }
     }
-    let mut seen: HashMap<String, usize> = HashMap::new();
-    for (label, derived) in &mut headers {
-        if *derived && !label.is_empty() {
-            let key = label.to_lowercase();
-            if totals.get(&key).copied().unwrap_or(0) > 1 {
-                let n = seen.entry(key).or_default();
-                *n += 1;
-                *label = format!("{label} {n}");
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let headers: Vec<String> = labels
+        .iter()
+        .map(|label| match label {
+            TabLabel::Given(header) => header.clone(),
+            TabLabel::FirstWords(words) if totals.get(words.as_str()).is_some_and(|n| *n > 1) => {
+                let count = seen.entry(words).or_default();
+                *count += 1;
+                format!("{words} {count}")
             }
-        }
-    }
+            TabLabel::FirstWords(words) => words.clone(),
+        })
+        .collect();
 
     questions
         .iter()
         .zip(headers)
         .zip(picked)
         .zip(other)
-        .map(|(((question, (header, _)), picks), other)| Question {
+        .map(|(((question, header), picks), other)| Question {
             question: question.question.clone(),
             header,
             answered: answered(picks, other),
@@ -83,153 +87,35 @@ pub(super) fn questions(
         .collect()
 }
 
-/// Derives a short topic label for a question tab when the program omitted `header`.
-fn question_topic(question: &str) -> String {
-    const MAX_CHARS: usize = 22;
-    const PREFIXES: &[&str] = &[
-        "how should we ",
-        "how should the ",
-        "how should ",
-        "how do you want to ",
-        "how would you like to ",
-        "what should we ",
-        "what should the ",
-        "what should ",
-        "what do you want to ",
-        "what about ",
-        "where should we ",
-        "where should the ",
-        "where should ",
-        "when should we ",
-        "when should the ",
-        "when should ",
-        "which ",
-        "what ",
-        "should we ",
-        "should the ",
-        "should ",
-        "do you want to ",
-        "do you want ",
-        "would you like to ",
-        "would you like ",
-        "can we ",
-        "shall we ",
-    ];
-    const ARTICLES: &[&str] = &["the ", "a ", "an "];
-    const CLAUSE_STOPS: &[&str] = &[
-        "should", "would", "could", "will", "can", "be", "is", "are", "do", "does", "when", "if",
-        "own",
-    ];
-    const TRAILING_STOPS: &[&str] = &[
-        "the", "a", "an", "to", "in", "on", "for", "of", "with", "and", "or",
-    ];
-
-    let Some(line) = question
+/// Returns a tab's label for a question the program gave no `header`: its first words, as
+/// written and in whatever language, whole words where the text has spaces.
+fn first_words(question: &str) -> String {
+    const MOST_CHARS: usize = 22;
+    let line = question
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
-    else {
-        return String::new();
-    };
-
-    // Use an explicit short "Topic: question..." prefix when present.
-    if let Some((prefix, rest)) = line.split_once(':') {
-        let prefix = prefix.trim();
-        if !prefix.is_empty() && !rest.trim().is_empty() && prefix.chars().count() <= MAX_CHARS {
-            return capitalize_first(prefix);
-        }
+        .unwrap_or_default()
+        .trim_end_matches(['?', '？', '.', '。', '!', '！', ':', '：']);
+    if line.chars().count() <= MOST_CHARS {
+        return line.to_owned();
     }
-
-    let mut rest = line.trim_end_matches(['?', '？', '.', '!', ':']).trim();
-    for prefix in PREFIXES {
-        if rest
-            .get(..prefix.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
-        {
-            rest = rest[prefix.len()..].trim_start();
+    let mut label = String::new();
+    for word in line.split_whitespace() {
+        let more = usize::from(!label.is_empty()) + word.chars().count();
+        if label.chars().count() + more > MOST_CHARS {
             break;
         }
-    }
-    for article in ARTICLES {
-        if rest
-            .get(..article.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(article))
-        {
-            rest = rest[article.len()..].trim_start();
-            break;
+        if !label.is_empty() {
+            label.push(' ');
         }
+        label.push_str(word);
     }
-
-    // Drop parenthetical clarifications once we have a leading phrase.
-    if let Some((before, _)) = rest.split_once('(')
-        && !before.trim().is_empty()
-    {
-        rest = before.trim();
+    if label.is_empty() {
+        label = line.chars().take(MOST_CHARS).collect();
     }
-
-    let mut words: Vec<&str> = Vec::new();
-    let mut len = 0usize;
-    for raw in rest.split_whitespace() {
-        let word = raw.trim_matches(|ch: char| {
-            matches!(ch, '"' | '\'' | '`' | ',' | ';' | ':' | '?' | '？' | '!')
-        });
-        if word.is_empty() {
-            continue;
-        }
-        let lowered = word.to_lowercase();
-        if !words.is_empty() && CLAUSE_STOPS.contains(&lowered.as_str()) {
-            break;
-        }
-        let added = word.chars().count() + usize::from(!words.is_empty());
-        if !words.is_empty() && (words.len() >= 3 || len + added > MAX_CHARS) {
-            break;
-        }
-        words.push(word);
-        len += added;
-    }
-
-    while words.len() > 1
-        && words
-            .last()
-            .is_some_and(|word| TRAILING_STOPS.contains(&word.to_lowercase().as_str()))
-    {
-        words.pop();
-    }
-
-    if let Some(last) = words.last_mut()
-        && let Some(stem) = last
-            .strip_suffix("'s")
-            .or_else(|| last.strip_suffix('\u{2019}'))
-        && !stem.is_empty()
-    {
-        *last = stem;
-    }
-
-    if words.is_empty() {
-        return capitalize_first(&tools::truncate_chars(rest, MAX_CHARS));
-    }
-    let joined = words.join(" ");
-    let trimmed = if joined.chars().count() > MAX_CHARS {
-        tools::truncate_chars(&joined, MAX_CHARS)
-    } else {
-        joined
-    };
-    capitalize_first(&trimmed)
-}
-
-fn capitalize_first(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => {
-            let mut out = String::with_capacity(text.len());
-            for upper in first.to_uppercase() {
-                out.push(upper);
-            }
-            out.push_str(chars.as_str());
-            out
-        }
-        None => String::new(),
-    }
+    label.push('…');
+    label
 }
 
 /// What the bar asks about a tool call, and what it shows of it.
@@ -752,23 +638,18 @@ mod tests {
     }
 
     #[test]
-    fn question_tabs_derive_short_topics_when_header_is_empty() {
+    fn a_question_without_a_header_is_labelled_with_its_first_words() {
         let asked = vec![
             blank_question(
                 "How should file edits (Edit / Write) behave in the \"N need you\" popover?",
                 "",
             ),
+            blank_question("Push the branch now?", ""),
+            blank_question("どのデータベースを使いますか？", ""),
             blank_question(
-                "Should the current window's own waiting session be counted in \"N need you\"?",
+                "データベースの移行はいつ実行し、どの環境で検証しますか？",
                 "",
             ),
-            blank_question(
-                "Which keyboard shortcut should open the \"N need you\" popover?",
-                "",
-            ),
-            blank_question("How should keyboard focus land when the popover opens?", ""),
-            blank_question("Auth method: OAuth or API key?", ""),
-            blank_question("Do you want to push the branch now?", ""),
             blank_question("Ignored text because header wins", "Explicit"),
         ];
         let picked = vec![Vec::new(); asked.len()];
@@ -780,22 +661,21 @@ mod tests {
         assert_eq!(
             headers,
             vec![
-                "File edits",
-                "Current window",
-                "Keyboard shortcut",
-                "Keyboard focus land",
-                "Auth method",
-                "Push the branch",
+                "How should file edits…",
+                "Push the branch now",
+                "どのデータベースを使いますか",
+                "データベースの移行はいつ実行し、どの環境で検…",
                 "Explicit",
             ]
         );
     }
 
     #[test]
-    fn colliding_derived_question_topics_are_numbered() {
+    fn first_words_that_read_the_same_are_numbered() {
         let asked = vec![
-            blank_question("What database should we use in prod?", ""),
-            blank_question("What database should we use in tests?", ""),
+            blank_question("Which database should we use in prod?", ""),
+            blank_question("Which database should we use in tests?", ""),
+            blank_question("Which database should we use in tests?", "Tests"),
         ];
         let picked = vec![Vec::new(); asked.len()];
         let other = vec![String::new(); asked.len()];
@@ -803,6 +683,13 @@ mod tests {
             .into_iter()
             .map(|q| q.header)
             .collect();
-        assert_eq!(headers, vec!["Database 1", "Database 2"]);
+        assert_eq!(
+            headers,
+            vec![
+                "Which database should… 1",
+                "Which database should… 2",
+                "Tests"
+            ]
+        );
     }
 }
