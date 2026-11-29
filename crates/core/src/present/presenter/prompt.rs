@@ -526,7 +526,7 @@ pub fn pending_approval_for_control(
     } else {
         crate::ipc::ApprovalPreview::Code(summary)
     };
-    let execution = serde_json::to_vec(&(tool_name, input, always_rule)).unwrap_or_default();
+    let execution = serde_json::to_vec(&(tool_name, input, always_rule)).ok()?;
     crate::ipc::PendingApproval::attested(
         crate::ipc::PendingApprovalDraft {
             request_id: request_id.clone(),
@@ -598,7 +598,7 @@ pub fn pending_approval_for_acp(
     } else {
         crate::ipc::ApprovalPreview::Code(summary)
     };
-    let execution = serde_json::to_vec(&(call, options)).unwrap_or_default();
+    let execution = serde_json::to_vec(&(call, options)).ok()?;
     crate::ipc::PendingApproval::attested(
         crate::ipc::PendingApprovalDraft {
             request_id: request_id.clone(),

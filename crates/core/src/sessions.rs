@@ -173,15 +173,13 @@ pub fn belongs_to_project(session_cwd: &Path, project_cwd: &Path) -> bool {
 }
 
 /// Returns whether `target` is inside `caller` or shares a git repository (such as a linked
-/// worktree) with `caller`. Used to confine session spawning to the caller's own project.
+/// worktree) with `caller`. Used to confine session spawning to the caller's own project. A path
+/// that can't be resolved is in no repository.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn same_repository(caller: &Path, target: &Path) -> bool {
-    let caller = caller
-        .canonicalize()
-        .unwrap_or_else(|_| caller.to_path_buf());
-    let target = target
-        .canonicalize()
-        .unwrap_or_else(|_| target.to_path_buf());
+    let (Ok(caller), Ok(target)) = (caller.canonicalize(), target.canonicalize()) else {
+        return false;
+    };
     if target == caller
         || target.starts_with(&caller)
         || belongs_to_project(&target, &caller)
