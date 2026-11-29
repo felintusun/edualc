@@ -14,7 +14,7 @@ use crate::settings;
 use crate::sidebar;
 use crate::trust;
 
-use super::{Acting, App, Location, PendingDelete, Reading, Redraw, SessionTarget};
+use super::{Acting, App, Deleting, Location, PendingDelete, Reading, Redraw, SessionTarget};
 
 impl<F: Frontend> App<F> {
     pub(super) fn refresh_overview(&mut self) {
@@ -71,8 +71,7 @@ impl<F: Frontend> App<F> {
         self.location = Location::Start;
         self.session_filter.clear();
         self.show_older_sessions = false;
-        self.pending_delete = None;
-        self.delete_problem = None;
+        self.deleting = Deleting::Not;
         self.sessions.clear();
         self.load_overview();
         self.list_live();
@@ -95,8 +94,7 @@ impl<F: Frontend> App<F> {
         self.location = Location::Project(path);
         self.session_filter.clear();
         self.show_older_sessions = false;
-        self.pending_delete = None;
-        self.delete_problem = None;
+        self.deleting = Deleting::Not;
         self.load_sessions();
         self.list_live();
         self.redraw = Redraw::everything();
@@ -308,8 +306,7 @@ impl<F: Frontend> App<F> {
             .map(|(id, title)| cleanup::RunningSession { id, title })
             .collect();
         let prompt = cleanup::prompt(backend, &folder, &running_refs);
-        self.pending_delete = None;
-        self.delete_problem = None;
+        self.deleting = Deleting::Not;
         self.new_session(backend, provider::SignInWith::Account);
         self.send(&prompt);
     }
@@ -325,25 +322,26 @@ impl<F: Frontend> App<F> {
         if !saved.backend.can_delete_session() {
             return;
         }
-        self.pending_delete = Some(PendingDelete {
+        self.deleting = Deleting::Confirming(PendingDelete {
             id,
             title: saved.title.clone(),
             backend: saved.backend,
         });
-        self.delete_problem = None;
         self.redraw.sessions = true;
     }
 
     /// Sends the confirmed session deletion to the daemon.
     pub(super) fn confirm_delete_session(&mut self) {
-        let Some(pending) = self.pending_delete.take() else {
-            return;
+        let pending = match std::mem::take(&mut self.deleting) {
+            Deleting::Confirming(pending) => pending,
+            other @ (Deleting::Not | Deleting::Failed(_)) => {
+                self.deleting = other;
+                return;
+            }
         };
-        self.delete_problem = None;
         self.redraw.sessions = true;
         if self.is_session_running(&pending.id) {
-            self.delete_problem =
-                Some("That session is running now; end it before deleting.".to_owned());
+            self.deleting = Deleting::Failed("That session is still running.".to_owned());
             return;
         }
         self.ask_daemon(
@@ -358,14 +356,14 @@ impl<F: Frontend> App<F> {
     pub(super) fn session_deleted(&mut self, id: &SessionId, result: Result<(), ActFailure>) {
         match result {
             Ok(()) => {
-                self.delete_problem = None;
+                self.deleting = Deleting::Not;
                 self.sessions.retain(|session| &session.id != id);
                 self.redraw.sessions = true;
                 self.load_sessions();
                 self.load_overview();
             }
             Err(failure) => {
-                self.delete_problem = Some(failure.to_string());
+                self.deleting = Deleting::Failed(failure.to_string());
                 self.redraw.sessions = true;
             }
         }

@@ -294,6 +294,17 @@ struct PendingDelete {
     backend: provider::Backend,
 }
 
+/// Where deleting a saved session from the project page stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum Deleting {
+    #[default]
+    Not,
+    /// Waiting for you to confirm.
+    Confirming(PendingDelete),
+    /// Why the last deletion failed, shown on the project page.
+    Failed(String),
+}
+
 /// An API key as the user pasted it, not yet checked: cleared from memory once dropped, and
 /// left out of what `Debug` writes, as [`crate::ipc::ApiKey`] is.
 pub struct PastedKey(zeroize::Zeroizing<String>);
@@ -1155,10 +1166,7 @@ pub struct App<F: Frontend> {
     session_filter: String,
     /// Whether sessions older than [`sidebar::RECENT_EARLIER`] are unfolded.
     show_older_sessions: bool,
-    /// A saved agy or opencode session waiting for confirmation before deletion.
-    pending_delete: Option<PendingDelete>,
-    /// Why a session deletion failed, shown on the project page.
-    delete_problem: Option<String>,
+    deleting: Deleting,
     /// How our session was last listed in the sidebar; `None` while no process runs it here.
     own_listed: Option<OwnMark>,
     /// The runs of tool calls opened, by their first call; the others are folded.
@@ -1311,8 +1319,7 @@ impl<F: Frontend> App<F> {
             start_filter: String::new(),
             session_filter: String::new(),
             show_older_sessions: false,
-            pending_delete: None,
-            delete_problem: None,
+            deleting: Deleting::Not,
             own_listed: None,
             open_runs: HashSet::new(),
             usage,
@@ -1639,7 +1646,8 @@ impl<F: Frontend> App<F> {
             Action::RequestDeleteSession(id) => self.request_delete_session(id),
             Action::ConfirmDeleteSession => self.confirm_delete_session(),
             Action::CancelDeleteSession => {
-                if self.pending_delete.take().is_some() {
+                if let Deleting::Confirming(_) = self.deleting {
+                    self.deleting = Deleting::Not;
                     self.redraw.sessions = true;
                 }
             }
@@ -2066,15 +2074,19 @@ impl<F: Frontend> App<F> {
                 };
                 let rows = sidebar::rows(&listing);
                 let cleanup = sidebar::cleanup_counts(&listing);
-                let pending = self
-                    .pending_delete
-                    .as_ref()
-                    .map(|delete| (delete.title.as_str(), delete.backend.program()));
+                let (pending, problem) = match &self.deleting {
+                    Deleting::Not => (None, None),
+                    Deleting::Confirming(delete) => (
+                        Some((delete.title.as_str(), delete.backend.program())),
+                        None,
+                    ),
+                    Deleting::Failed(why) => (None, Some(why.as_str())),
+                };
                 self.view.render_sidebar(
                     &rows,
                     &cleanup,
                     pending,
-                    self.delete_problem.as_deref(),
+                    problem,
                     !self.session_filter.trim().is_empty(),
                 );
             } else {
@@ -5245,16 +5257,16 @@ mod tests {
 
         // Claude Code has no clean single-session delete, so requesting delete is ignored.
         driven.take(Event::Action(Action::RequestDeleteSession(claude_id)));
-        assert!(driven.app.pending_delete.is_none());
+        assert_eq!(driven.app.deleting, Deleting::Not);
 
         // Requesting delete for agy opens confirmation and cancel clears it without IPC.
         driven.take(Event::Action(Action::RequestDeleteSession(agy_id.clone())));
-        assert_eq!(
-            driven.app.pending_delete.as_ref().map(|p| &p.id),
-            Some(&agy_id)
-        );
+        assert!(matches!(
+            &driven.app.deleting,
+            Deleting::Confirming(pending) if pending.id == agy_id
+        ));
         driven.take(Event::Action(Action::CancelDeleteSession));
-        assert!(driven.app.pending_delete.is_none());
+        assert_eq!(driven.app.deleting, Deleting::Not);
         assert!(driven.sent().is_empty());
 
         // Confirming delete for opencode sends Act::DeleteSession and removes it on Ok(()).
@@ -5285,7 +5297,7 @@ mod tests {
             result: Ok(()),
         });
         assert!(!driven.app.sessions.iter().any(|s| s.id == opencode_id));
-        assert!(driven.app.delete_problem.is_none());
+        assert_eq!(driven.app.deleting, Deleting::Not);
 
         // A failure surfaces the error message and keeps the session listed.
         driven.take(Event::Action(Action::RequestDeleteSession(agy_id.clone())));
@@ -5315,13 +5327,10 @@ mod tests {
             )),
         });
         assert!(driven.app.sessions.iter().any(|s| s.id == agy_id));
-        assert!(
-            driven
-                .app
-                .delete_problem
-                .as_deref()
-                .is_some_and(|msg| msg.contains("conversation not found"))
-        );
+        assert!(matches!(
+            &driven.app.deleting,
+            Deleting::Failed(why) if why.contains("conversation not found")
+        ));
     }
 
     #[test]
