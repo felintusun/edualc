@@ -418,7 +418,10 @@ fn agy_extra_tool(name: &str, call: &ToolCall, raw: &Value) -> Option<(ToolName,
     match name {
         "invoke_subagent" => Some(as_known(
             &KnownCall::Agent(AgentInput {
-                description: given.subagent_name.clone().unwrap_or_else(title),
+                description: given
+                    .role
+                    .or_else(|| given.subagent_name.clone())
+                    .unwrap_or_else(title),
                 prompt: given.prompt.unwrap_or_default(),
                 subagent_type: given.subagent_name,
             }),

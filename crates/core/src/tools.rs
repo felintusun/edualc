@@ -647,4 +647,38 @@ mod tests {
         assert_eq!(described.title, "git commit -m \"Title …");
         assert_eq!(described.detail, "git commit -m \"Title\n\nBody line\"");
     }
+
+    #[test]
+    fn agy_tools_describe_cleanly_while_keeping_their_names() {
+        let cwd = Path::new("/work/app");
+        let read = describe(
+            &ToolName::Other("read_file".to_owned()),
+            &json!({ "Path": "/work/app/ui/peek.slint", "StartLine": 10, "EndLine": 90 }),
+            cwd,
+            Depth::Headline,
+        );
+        assert_eq!(read.title, "read_file");
+        assert_eq!(read.summary, "ui/peek.slint  lines 10–90");
+
+        let cmd = describe(
+            &ToolName::Other("run_command".to_owned()),
+            &json!({ "CommandLine": "rg -n foo ui/\necho done" }),
+            cwd,
+            Depth::Full,
+        );
+        assert_eq!(cmd.title, "run_command");
+        assert_eq!(cmd.summary, "rg -n foo ui/ …");
+        assert_eq!(cmd.detail, "rg -n foo ui/\necho done");
+
+        let edit = describe(
+            &ToolName::Other("edit_file".to_owned()),
+            &json!({ "Path": "/work/app/ui/app.slint", "Target": "old", "Replacement": "new" }),
+            cwd,
+            Depth::Full,
+        );
+        assert_eq!(edit.title, "edit_file");
+        assert_eq!(edit.summary, "ui/app.slint");
+        assert!(edit.diff.contains(&(DiffKind::Removed, "old".to_owned())));
+        assert!(edit.diff.contains(&(DiffKind::Added, "new".to_owned())));
+    }
 }

@@ -399,9 +399,11 @@ pub struct AgyArguments {
     #[serde(rename = "brief")]
     pub brief: Option<String>,
     /// `invoke_subagent`'s.
-    #[serde(rename = "subagent_name")]
+    #[serde(rename = "subagent_name", alias = "TypeName")]
     pub subagent_name: Option<String>,
-    #[serde(rename = "prompt")]
+    #[serde(rename = "Role")]
+    pub role: Option<String>,
+    #[serde(rename = "prompt", alias = "Prompt")]
     pub prompt: Option<String>,
     /// `ask_question`'s.
     #[serde(rename = "questions", default)]

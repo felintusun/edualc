@@ -199,15 +199,16 @@ pub(crate) fn step_line(line: &str) -> Option<TranscriptLine> {
             }
             content.extend(step.tool_calls.into_iter().zip(0_u32..).map(|(call, n)| {
                 let id = format!("agy-{}-{n}", step.step_index);
+                let args = decode_args(call.args);
                 let called = ToolCall {
                     tool_call_id: id.clone(),
                     name: Some(call.name.clone()),
-                    raw_input: Some(call.args.clone()),
+                    raw_input: Some(args.clone()),
                     ..ToolCall::default()
                 };
                 // Read as a transcript, a call keeps agy's name and arguments.
                 let (name, input) =
-                    named(Agent::Agy, &called).unwrap_or((ToolName::Other(call.name), call.args));
+                    named(Agent::Agy, &called).unwrap_or((ToolName::Other(call.name), args));
                 ContentBlock::ToolUse {
                     id: ToolUseId::from(id),
                     name,
@@ -242,6 +243,41 @@ pub(crate) fn step_line(line: &str) -> Option<TranscriptLine> {
         }
         StepKind::Generic | StepKind::Checkpoint | StepKind::Other => None,
     }
+}
+
+/// Decodes agy's step-log tool arguments, where each object entry's value may itself be a
+/// JSON-encoded string (for example `"Path": "\"/home/you/app.rs\""`, `"EndLine": "800"`).
+fn decode_args(args: serde_json::Value) -> serde_json::Value {
+    let serde_json::Value::Object(map) = args else {
+        return args;
+    };
+    let decoded = map
+        .into_iter()
+        .map(|(key, value)| {
+            let value = if let serde_json::Value::String(ref text) = value
+                && looks_json_encoded(text)
+                && let Ok(parsed) = serde_json::from_str::<serde_json::Value>(text)
+            {
+                parsed
+            } else {
+                value
+            };
+            (key, value)
+        })
+        .collect();
+    serde_json::Value::Object(decoded)
+}
+
+fn looks_json_encoded(text: &str) -> bool {
+    let trimmed = text.trim();
+    trimmed.starts_with('"')
+        || trimmed.starts_with('{')
+        || trimmed.starts_with('[')
+        || matches!(trimmed, "true" | "false" | "null")
+        || trimmed
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_digit() || byte == b'-')
 }
 
 /// Removes every `<open>...</close>` block from `text`, leaving the text around them intact.
@@ -554,5 +590,35 @@ mod tests {
                         )
                 )
         ));
+    }
+
+    #[test]
+    fn step_line_decodes_stringified_json_tool_args() {
+        let line = r#"{"step_index":5,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"read_file","args":{"Path":"\"/w/app/ui/app.slint\"","StartLine":"1","EndLine":"800"}},{"name":"run_command","args":{"CommandLine":"\"ls -la ui/\"","toolSummary":"\"List UI\""}}]}"#;
+        let Some(TranscriptLine::Assistant { message, .. }) = step_line(line) else {
+            panic!("an assistant step");
+        };
+        let cwd = Path::new("/w/app");
+        let described: Vec<(String, String)> = message
+            .content
+            .iter()
+            .filter_map(|block| {
+                let ContentBlock::ToolUse { name, input, .. } = block else {
+                    return None;
+                };
+                let view = crate::tools::describe(name, input, cwd, crate::tools::Depth::Headline);
+                Some((view.title, view.summary))
+            })
+            .collect();
+        assert_eq!(
+            described,
+            [
+                (
+                    "read_file".to_owned(),
+                    "ui/app.slint  lines 1–800".to_owned()
+                ),
+                ("run_command".to_owned(), "ls -la ui/".to_owned()),
+            ]
+        );
     }
 }

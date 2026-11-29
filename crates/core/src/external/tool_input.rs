@@ -232,6 +232,46 @@ pub enum KnownCall {
     StartSession(StartSessionInput),
 }
 
+/// An agy tool call's arguments as agy's step log stores them, used to summarize agy's own tools
+/// without translating their names.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AgyToolInput {
+    pub path: Option<PathBuf>,
+    pub absolute_path: Option<PathBuf>,
+    pub target_file: Option<PathBuf>,
+    pub search_path: Option<PathBuf>,
+    pub search_directory: Option<PathBuf>,
+    pub directory_path: Option<PathBuf>,
+    pub command_line: Option<String>,
+    #[serde(rename = "toolSummary")]
+    pub tool_summary: Option<String>,
+    pub content: Option<String>,
+    pub code_content: Option<String>,
+    pub target: Option<String>,
+    pub replacement: Option<String>,
+    pub target_content: Option<String>,
+    pub replacement_content: Option<String>,
+    #[serde(default)]
+    pub replacement_chunks: Vec<AgyEditChunk>,
+    pub start_line: Option<u64>,
+    pub end_line: Option<u64>,
+    #[serde(alias = "query")]
+    pub query: Option<String>,
+    pub pattern: Option<String>,
+    pub url: Option<String>,
+}
+
+/// One replacement chunk of agy's `multi_replace_file_content`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AgyEditChunk {
+    #[serde(default)]
+    pub target_content: String,
+    #[serde(default)]
+    pub replacement_content: String,
+}
+
 impl KnownCall {
     /// Returns the tool's name, as the window shows it.
     pub fn name(&self) -> ToolName {

@@ -6,9 +6,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::external::tool_input::{
-    AgentInput, BashInput, EditInput, GlobInput, GrepInput, IncomingMessageInput, MultiEditInput,
-    NotebookEditInput, ReadInput, SendMessageInput, SkillInput, StartSessionInput, TodoStatus,
-    TodoWriteInput, WebFetchInput, WebSearchInput, WriteInput,
+    AgentInput, AgyToolInput, BashInput, EditInput, GlobInput, GrepInput, IncomingMessageInput,
+    MultiEditInput, NotebookEditInput, ReadInput, SendMessageInput, SkillInput, StartSessionInput,
+    TodoStatus, TodoWriteInput, WebFetchInput, WebSearchInput, WriteInput,
 };
 use crate::external::wire::{PlanInput, Questions, ToolName};
 
@@ -314,10 +314,126 @@ pub(super) fn start_session(call: &Describing, view: &mut ToolView) {
     }
 }
 
-/// Any other call, shown by its input.
+/// Any other call, shown by its input (or formatted when it is one of agy's own tools).
 pub(super) fn input(call: &Describing, view: &mut ToolView) {
+    if let ToolName::Other(name) = call.name
+        && agy_tool(name, call, view)
+    {
+        return;
+    }
     view.summary = compact(call.input, 120);
     if call.full {
         view.detail = pretty(call.input);
+    }
+}
+
+/// Formats agy's own tools from its step-log transcripts while keeping agy's tool names.
+fn agy_tool(name: &str, call: &Describing, view: &mut ToolView) -> bool {
+    let Some(args) = call.input::<AgyToolInput>() else {
+        return false;
+    };
+    match name {
+        "read_file" | "view_file" => {
+            let Some(path) = args.path.or(args.absolute_path) else {
+                return false;
+            };
+            let mut summary = call.path(&path);
+            let range = match (args.start_line, args.end_line) {
+                (Some(start), Some(end)) => Some(format!("lines {start}–{end}")),
+                (Some(start), None) => Some(format!("from line {start}")),
+                (None, Some(end)) => Some(format!("lines 1–{end}")),
+                (None, None) => None,
+            };
+            if let Some(range) = range {
+                summary = format!("{summary}  {range}");
+            }
+            view.summary = summary;
+            true
+        }
+        "run_command" => {
+            let Some(command) = args
+                .command_line
+                .filter(|cmd| !cmd.trim().is_empty())
+                .or(args.tool_summary.filter(|s| !s.trim().is_empty()))
+            else {
+                return false;
+            };
+            view.summary = first_line(&command);
+            if call.full && command.contains('\n') {
+                view.detail = command;
+            }
+            true
+        }
+        "edit_file" | "replace_file_content" | "multi_replace_file_content" => {
+            let Some(path) = args.path.or(args.target_file) else {
+                return false;
+            };
+            view.summary = call.path(&path);
+            view.result_shown = ResultShown::OnFailure;
+            if call.full {
+                if let (Some(old), Some(new)) = (
+                    args.target.or(args.target_content),
+                    args.replacement.or(args.replacement_content),
+                ) {
+                    view.diff = diff(&old, &new);
+                } else {
+                    for chunk in &args.replacement_chunks {
+                        view.diff
+                            .extend(diff(&chunk.target_content, &chunk.replacement_content));
+                    }
+                }
+            }
+            true
+        }
+        "write_file" | "write_to_file" => {
+            let Some(path) = args.path.or(args.target_file) else {
+                return false;
+            };
+            view.summary = call.path(&path);
+            view.result_shown = ResultShown::OnFailure;
+            if call.full
+                && let Some(content) = args.content.or(args.code_content)
+            {
+                view.detail = content;
+            }
+            true
+        }
+        "grep_search" => {
+            let Some(query) = args.query.filter(|q| !q.is_empty()) else {
+                return false;
+            };
+            view.summary = with_place(&query, &call.place(args.search_path.as_ref()));
+            true
+        }
+        "find_by_name" => {
+            let Some(pattern) = args.pattern.filter(|p| !p.is_empty()) else {
+                return false;
+            };
+            view.summary = with_place(&pattern, &call.place(args.search_directory.as_ref()));
+            true
+        }
+        "list_dir" => {
+            let Some(dir) = args.directory_path else {
+                return false;
+            };
+            view.summary = call.path(&dir);
+            true
+        }
+        "search_web" => {
+            let Some(query) = args.query.filter(|q| !q.is_empty()) else {
+                return false;
+            };
+            view.summary_reads_as = Writing::Prose;
+            view.summary = query;
+            true
+        }
+        "read_url_content" => {
+            let Some(url) = args.url.filter(|u| !u.is_empty()) else {
+                return false;
+            };
+            view.summary = url;
+            true
+        }
+        _ => false,
     }
 }
