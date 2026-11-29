@@ -22,9 +22,6 @@ pub(crate) fn main() {
     let (events, received) = async_channel::unbounded();
     let (link, requests) = async_channel::bounded(QUEUE);
     ui::wire(&window, &events);
-    window
-        .global::<generated::Nav>()
-        .set_show_window_controls(false);
     let frontend = ui::SlintFrontend::new(
         window.clone_strong(),
         crate::appearance::Fonts {
