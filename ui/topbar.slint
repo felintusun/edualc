@@ -318,12 +318,11 @@ component SessionSwitch inherits Pressable {
 
 export component TopBar inherits Rectangle {
     in property <length> window-height;
-    in property <bool> maximized;
     // Too narrow for full labels/parents: set as width or zoom changes, not bound to width,
     // so children's min-width doesn't feed back into the window's own width.
     property <bool> narrow;
     // Narrower still, as in a third of a screen: the breadcrumb keeps the active leaf title,
-    // utility chips show icons, and the window keeps only Close.
+    // and the utility chips show icons.
     property <bool> tight;
     property <length> rem-unit: 1rem;
     function update-breakpoints() {
@@ -333,10 +332,6 @@ export component TopBar inherits Rectangle {
     init => { self.update-breakpoints(); }
     changed width => { self.update-breakpoints(); }
     changed rem-unit => { self.update-breakpoints(); }
-    callback minimize;
-    callback toggle-maximize;
-    callback close;
-
     property <int> wanted: Focus.wanted-serial;
     changed wanted => { self.take-wanted(); }
 
@@ -365,7 +360,7 @@ export component TopBar inherits Rectangle {
         HorizontalLayout {
             vertical-stretch: 1;
             padding-left: Theme.space-m;
-            padding-right: Nav.show-window-controls ? Theme.space-s : Theme.space-m;
+            padding-right: Theme.space-m;
             spacing: root.tight ? Theme.space-xs : Theme.space-s;
 
             if Nav.can-back: IconButton {
@@ -476,18 +471,9 @@ export component TopBar inherits Rectangle {
                     }
                 }
             }
-            // Fills the empty bar space so dragging moves the window and double-click maximises it
-            // (when window controls are shown), without bounding the layout under tiling window managers.
             Rectangle {
                 horizontal-stretch: 1;
                 min-width: 8px;
-                WindowMoveArea {
-                    width: 100%;
-                    height: 100%;
-                    if Nav.show-window-controls: TouchArea {
-                        double-clicked => { root.toggle-maximize(); }
-                    }
-                }
             }
             Pressable {
                 property <bool> show-session-limit: Nav.view == PlaceView.session
@@ -561,30 +547,6 @@ export component TopBar inherits Rectangle {
                     Theme.picker-open = false;
                     Preferences.open = true;
                 }
-            }
-            if Nav.show-window-controls: Rectangle {
-                width: 1px;
-                height: 18px;
-                y: (parent.height - self.height) / 2;
-                background: Theme.divider;
-            }
-            if Nav.show-window-controls && !root.tight: IconButton {
-                icon: @image-url("@lucide/minus.svg");
-                label: "Minimize";
-                y: (parent.height - self.height) / 2;
-                clicked => { root.minimize(); }
-            }
-            if Nav.show-window-controls && !root.tight: IconButton {
-                icon: root.maximized ? @image-url("@lucide/copy.svg") : @image-url("@lucide/square.svg");
-                label: root.maximized ? "Restore window" : "Maximize window";
-                y: (parent.height - self.height) / 2;
-                clicked => { root.toggle-maximize(); }
-            }
-            if Nav.show-window-controls: IconButton {
-                icon: @image-url("@lucide/x.svg");
-                label: "Close window";
-                y: (parent.height - self.height) / 2;
-                clicked => { root.close(); }
             }
         }
         top-end := AreaFence {

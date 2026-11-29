@@ -2899,8 +2899,6 @@ export component AppWindow inherits Window {
     title: Nav.view == PlaceView.start ? "Projects — edualc"
         : Nav.view == PlaceView.project ? Nav.project-name + " — edualc"
         : (Nav.session-title != "" ? Nav.session-title : Session.title) + " — " + Nav.project-name + " — edualc";
-    no-frame: true;
-    resize-border-width: root.maximized ? 0px : 6px;
     // Where windows show their own icon (X11); Wayland's come from the desktop entry.
     icon: @image-url("../assets/io.github.felintusun.edualc.svg");
     preferred-width: 1280px;
@@ -3265,10 +3263,6 @@ export component AppWindow inherits Window {
         VerticalLayout {
             topbar := TopBar {
                 window-height: root.height;
-                maximized: root.maximized;
-                minimize => { root.minimized = true; }
-                toggle-maximize => { root.maximized = !root.maximized; }
-                close => { root.close(); }
             }
             workspace := Rectangle {
                 vertical-stretch: 1;

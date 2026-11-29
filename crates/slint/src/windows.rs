@@ -239,9 +239,6 @@ fn open(
     let link = connect::run(line, events.clone())?;
     let window = generated::AppWindow::new()?;
     ui::wire(&window, &events);
-    window
-        .global::<generated::Nav>()
-        .set_show_window_controls(crate::start::show_window_controls());
     let key = windows.key;
     let frontend = ui::SlintFrontend::new(
         window.clone_strong(),

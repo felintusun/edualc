@@ -25,7 +25,7 @@ const PRESENTED: [&str; 11] = [
 
 /// Properties of those globals that aren't state: the transcript's rows, which change one by one
 /// (`TranscriptChange`), and the window's own counters, bumped through `Command`s.
-const SKIPPED: [(&str, &str); 13] = [
+const SKIPPED: [(&str, &str); 12] = [
     ("Transcript", "entries"),
     ("Transcript", "scroll-to-end-serial"),
     ("Transcript", "opened-serial"),
@@ -33,7 +33,6 @@ const SKIPPED: [(&str, &str); 13] = [
     ("Side", "focus-serial"),
     ("Sessions", "opened-serial"),
     ("Nav", "created-serial"),
-    ("Nav", "show-window-controls"),
     ("Nav", "page-focus-serial"),
     ("Nav", "switcher-serial"),
     ("Nav", "new-project-serial"),
