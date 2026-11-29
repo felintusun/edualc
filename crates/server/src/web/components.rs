@@ -156,6 +156,10 @@ fn stop(
         return;
     }
     let covered = view.usage.peek().open || *settings.0.peek();
+    if view.composer.peek().editing_queued && !covered {
+        view.act(Action::CancelEditQueuedPrompt);
+        return;
+    }
     let changes = view.changes.peek();
     if changes.open {
         if !changes.editing_comment && !covered {
@@ -165,6 +169,7 @@ fn stop(
     }
     let stops = view.session.peek().busy
         && view.prompt.peek().kind == PromptKind::None
+        && !view.composer.peek().editing_queued
         && view.draft.peek().is_empty()
         && !covered;
     if stops {
@@ -278,6 +283,7 @@ fn Session() -> Element {
     let peek = view.peek.read();
     let docked = prompt.kind != PromptKind::None
         || !composer.commands.is_empty()
+        || !composer.queued.is_empty()
         || session.watching
         || session.needs_trust
         || session.shows_sign_in;
@@ -296,9 +302,6 @@ fn Session() -> Element {
                     if prompt.kind != PromptKind::None {
                         prompt::PromptBar {}
                     }
-                    if !composer.commands.is_empty() {
-                        composer::CommandList {}
-                    }
                     if session.watching {
                         bars::WatchBar {}
                     }
@@ -308,8 +311,15 @@ fn Session() -> Element {
                     if session.shows_sign_in && !session.watching {
                         bars::SignInBar {}
                     }
+                    if !composer.queued.is_empty() {
+                        composer::QueuedDock {}
+                    }
+                    if !composer.commands.is_empty() {
+                        composer::CommandList {}
+                    }
                 }
             }
+            composer::QueuedAnnouncer {}
             if writes {
                 composer::Composer {}
             }

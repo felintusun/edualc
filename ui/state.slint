@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and takes
 // the callbacks; the components read them where they're shown.
 
-import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CleanupChoice, CommandItem, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CleanupChoice, CommandItem, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
 
 // The CLI process and the conversation it holds.
 export global Session {
@@ -151,6 +151,16 @@ export global Composer {
     // what lies between two byte offsets (the selection, or none at the caret), and where the
     // caret goes after it.
     pure callback break-line(string, int, int) -> LineBreak;
+    // Messages queued while a turn is running, pinned above the composer until picked up.
+    in property <[QueuedItem]> queued;
+    // True while a queued message is being edited inline: Esc closes it instead of stopping.
+    in property <bool> editing-queued;
+    callback edit-queued(string);
+    callback edit-last-queued;
+    callback save-queued(string, string);
+    callback cancel-edit-queued;
+    callback cancel-queued(string);
+    callback restore-queued(string);
 }
 
 // The project's sessions and the folders and launch options to switch to.
@@ -230,18 +240,11 @@ export global Transcript {
     in property <int> asked-row;
     // Bumped to go to the asked call's card.
     in-out property <int> go-to-asked-serial;
-    // True while a queued user message is being edited inline: Esc closes it instead of stopping.
-    in property <bool> editing-prompt;
     callback toggle(int);
     // Opens or folds the run of tool calls whose first call is at this place.
     callback toggle-group(int);
     // Copies the entry's whole text (an assistant message's Markdown, a tool's whole output).
     callback copy-entry(int);
-    // Inline editing and cancellation of queued ACP user messages before pickup.
-    callback edit-queued(int);
-    callback save-queued(int, string);
-    callback cancel-edit-queued;
-    callback cancel-queued(int);
 }
 
 // The bar above the composer, while Claude waits for an answer.

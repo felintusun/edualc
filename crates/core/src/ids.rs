@@ -167,6 +167,18 @@ impl RequestId {
 #[serde(transparent)]
 pub struct PromptId(#[cfg_attr(test, generator(crate::ipc::generate::uuid()))] uuid::Uuid);
 
+#[derive(Debug, thiserror::Error)]
+#[error("invalid prompt id")]
+pub struct NotAPromptId(#[from] uuid::Error);
+
+impl std::str::FromStr for PromptId {
+    type Err = NotAPromptId;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Ok(Self(uuid::Uuid::try_parse(text)?))
+    }
+}
+
 impl PromptId {
     /// Makes an id no other prompt has.
     pub fn new_random() -> Self {

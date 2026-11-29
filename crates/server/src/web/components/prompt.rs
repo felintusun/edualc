@@ -172,7 +172,7 @@ fn ToolPrompt(armed: bool, grab: Grab) -> Element {
                 div { class: summary_class, "{prompt.summary}" }
             }
             if !prompt.detail.is_empty() {
-                div { class: "prompt-note prompt-wrap", "{prompt.detail}" }
+                div { class: "prompt-note prompt-wrap prompt-detail", "{prompt.detail}" }
             }
             div { class: "prompt-actions",
                 Button {

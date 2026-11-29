@@ -71,6 +71,14 @@ pub enum DeliveryState {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum QueuedState {
+    #[default]
+    Sending,
+    Queued,
+    NotSent,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum DiffKind {
     #[default]
     Context,
@@ -340,6 +348,19 @@ pub struct ShownImage {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QueuedItem {
+    pub id: String,
+    pub text: String,
+    pub images: i32,
+    pub state: QueuedState,
+    pub can_edit: bool,
+    pub can_cancel: bool,
+    pub can_restore: bool,
+    pub editing: bool,
+    pub edit_text: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DiffLine {
     pub kind: DiffKind,
     pub text: String,
@@ -373,9 +394,6 @@ pub struct Entry {
     pub hidden: bool,
     pub changed: String,
     pub delivery: DeliveryState,
-    pub can_edit: bool,
-    pub editing: bool,
-    pub edit_text: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -671,6 +689,8 @@ pub struct Composer {
     pub can_recall_older: bool,
     pub recalling: bool,
     pub shell: bool,
+    pub queued: Vec<QueuedItem>,
+    pub editing_queued: bool,
 }
 
 /// The `Sessions` global's state.
@@ -697,7 +717,6 @@ pub struct Transcript {
     pub pinned_text: String,
     pub asked_index: i32,
     pub asked_row: i32,
-    pub editing_prompt: bool,
 }
 
 /// The `Prompt` global's state.

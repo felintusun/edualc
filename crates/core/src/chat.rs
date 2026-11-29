@@ -100,6 +100,44 @@ impl Delivery {
     }
 }
 
+/// Status of a user prompt held in the bottom queue dock until the agent picks it up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueuedStatus {
+    /// Sent while a turn was running; awaiting acknowledgement.
+    Sending,
+    /// Confirmed queued behind the active turn.
+    Queued,
+    /// User asked ACP to cancel this item; removed once confirmed.
+    Cancelling,
+    /// Stopped or process ended before the agent picked this up.
+    NotSent,
+}
+
+impl QueuedStatus {
+    /// Returns whether the queued prompt is still pending pickup by the agent.
+    pub fn is_pending(self) -> bool {
+        matches!(self, Self::Sending | Self::Queued)
+    }
+}
+
+/// A user prompt staged in the bottom dock until the agent picks it up into the chat stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueuedPrompt {
+    pub id: PromptId,
+    pub text: String,
+    pub images: Vec<Picture>,
+    pub status: QueuedStatus,
+}
+
+/// Outcome of a `command_lifecycle` update on the conversation and its bottom queue dock.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LifecycleEffect {
+    /// A queued prompt moved into `entries`.
+    pub promoted: bool,
+    /// An open inline editor closed because the prompt was picked up or cancelled.
+    pub editor_closed: bool,
+}
+
 #[derive(Debug, Clone)]
 pub enum Body {
     User {
@@ -199,8 +237,10 @@ pub struct Chat {
     current: HashMap<Option<ToolUseId>, MessageId>,
     /// Images come since the window last took them, to be decoded for showing.
     new_images: Vec<(ImageKey, ImageBytes)>,
-    /// The queued user message currently being edited inline, if any.
-    pub editing_prompt: Option<usize>,
+    /// Prompts sent while a turn was running, pinned above the composer until picked up.
+    pub queued: Vec<QueuedPrompt>,
+    /// The queued prompt currently being edited inline in the bottom dock, if any.
+    pub editing_queued: Option<PromptId>,
 }
 
 /// Where messages come from: the process as it runs, or a saved transcript, where the user's
@@ -289,14 +329,16 @@ impl<'a> UserText<'a> {
 }
 
 impl Chat {
-    /// Returns your newest message: its place in the conversation, and its text.
+    /// Returns your newest non-cancelled message: its place in the conversation, and its text.
     pub fn last_prompt(&self) -> Option<(usize, &str)> {
         self.entries
             .iter()
             .enumerate()
             .rev()
             .find_map(|(index, entry)| {
-                if let Body::User { text, .. } = &entry.body {
+                if let Body::User { text, delivery, .. } = &entry.body
+                    && *delivery != Some(Delivery::Cancelled)
+                {
                     Some((index, text.as_str()))
                 } else {
                     None
@@ -349,105 +391,228 @@ impl Chat {
         )
     }
 
+    /// Stages a prompt sent while a turn is already running in the bottom queue dock until the
+    /// agent picks it up.
+    pub fn queue_user(&mut self, prompt: PromptId, text: impl Into<String>, images: Vec<Picture>) {
+        self.queued.push(QueuedPrompt {
+            id: prompt,
+            text: text.into(),
+            images,
+            status: QueuedStatus::Sending,
+        });
+    }
+
     /// Updates a live prompt's delivery status from `command_lifecycle`.
-    pub fn prompt_lifecycle(&mut self, prompt: PromptId, state: CommandState) {
+    pub fn prompt_lifecycle(&mut self, prompt: PromptId, state: CommandState) -> LifecycleEffect {
+        if let Some(position) = self.queued.iter().position(|item| item.id == prompt) {
+            return self.queued_lifecycle(position, state);
+        }
         let next = match state {
             CommandState::Queued => Delivery::Queued,
             CommandState::Started | CommandState::Completed => Delivery::Seen,
             CommandState::Cancelled => Delivery::Cancelled,
-            CommandState::Other => return,
+            CommandState::Other => return LifecycleEffect::default(),
         };
         let Some((index, entry)) = self.entries.iter_mut().enumerate().rev().find(
             |(_, entry)| matches!(entry.body, Body::User { prompt: Some(id), .. } if id == prompt),
         ) else {
-            return;
+            return LifecycleEffect::default();
         };
         let Body::User { delivery, .. } = &mut entry.body else {
-            return;
+            return LifecycleEffect::default();
         };
         // Never regress a prompt that was already seen back to queued.
         if next == Delivery::Queued && *delivery == Some(Delivery::Seen) {
-            return;
+            return LifecycleEffect::default();
         }
         if *delivery != Some(next) {
             *delivery = Some(next);
-            if !next.is_pending() && self.editing_prompt == Some(index) {
-                self.editing_prompt = None;
-            }
             self.changes.push(Change::Updated(index));
         }
+        LifecycleEffect::default()
+    }
+
+    fn queued_lifecycle(&mut self, position: usize, state: CommandState) -> LifecycleEffect {
+        let mut effect = LifecycleEffect::default();
+        match state {
+            CommandState::Queued => {
+                if let Some(item) = self.queued.get_mut(position)
+                    && item.status == QueuedStatus::Sending
+                {
+                    item.status = QueuedStatus::Queued;
+                }
+            }
+            CommandState::Started | CommandState::Completed => {
+                let item = self.queued.remove(position);
+                if self.editing_queued == Some(item.id) {
+                    self.editing_queued = None;
+                    effect.editor_closed = true;
+                }
+                self.user_images(&item.images);
+                if !item.text.is_empty() {
+                    self.push(
+                        Body::User {
+                            text: item.text,
+                            prompt: Some(item.id),
+                            delivery: Some(Delivery::Seen),
+                        },
+                        false,
+                    );
+                }
+                effect.promoted = true;
+            }
+            CommandState::Cancelled => {
+                let Some(item) = self.queued.get_mut(position) else {
+                    return effect;
+                };
+                if self.editing_queued == Some(item.id) {
+                    self.editing_queued = None;
+                    effect.editor_closed = true;
+                }
+                if item.status == QueuedStatus::Cancelling {
+                    self.queued.remove(position);
+                } else {
+                    item.status = QueuedStatus::NotSent;
+                }
+            }
+            CommandState::Other => {}
+        }
+        effect
     }
 
     /// Marks `prompt` as seen if it was still waiting or queued (used when a turn finishes
     /// without an explicit `command_lifecycle` event).
-    pub fn mark_prompt_seen(&mut self, prompt: PromptId) {
-        self.prompt_lifecycle(prompt, CommandState::Started);
+    pub fn mark_prompt_seen(&mut self, prompt: PromptId) -> LifecycleEffect {
+        self.prompt_lifecycle(prompt, CommandState::Started)
     }
 
     /// Updates the text of a live queued prompt once the ACP adapter confirms the edit.
-    pub fn update_queued_prompt(&mut self, prompt: PromptId, new_text: String) -> Option<usize> {
-        let (index, entry) = self.entries.iter_mut().enumerate().rev().find(
+    pub fn update_queued_prompt(&mut self, prompt: PromptId, new_text: String) -> bool {
+        if let Some(item) = self.queued.iter_mut().find(|item| item.id == prompt) {
+            if item.text != new_text {
+                item.text = new_text;
+            }
+            return true;
+        }
+        let Some((index, entry)) = self.entries.iter_mut().enumerate().rev().find(
             |(_, entry)| matches!(entry.body, Body::User { prompt: Some(id), .. } if id == prompt),
-        )?;
+        ) else {
+            return false;
+        };
         let Body::User { text, .. } = &mut entry.body else {
-            return None;
+            return false;
         };
         if *text != new_text {
             *text = new_text;
             self.changes.push(Change::Updated(index));
         }
-        Some(index)
+        true
     }
 
-    /// Marks any still-waiting or queued prompts as cancelled (for example when the session
-    /// process exits before picking them up).
-    pub fn cancel_waiting_prompts(&mut self) {
+    /// Marks any still-waiting or queued prompts as not sent / cancelled (for example when the
+    /// session process exits before picking them up).
+    pub fn cancel_waiting_prompts(&mut self) -> bool {
+        let mut editor_closed = false;
+        self.queued
+            .retain(|item| item.status != QueuedStatus::Cancelling);
+        for item in &mut self.queued {
+            if item.status.is_pending() {
+                item.status = QueuedStatus::NotSent;
+                if self.editing_queued == Some(item.id) {
+                    self.editing_queued = None;
+                    editor_closed = true;
+                }
+            }
+        }
         for (index, entry) in self.entries.iter_mut().enumerate() {
             if let Body::User { delivery, .. } = &mut entry.body
                 && delivery.is_some_and(Delivery::is_pending)
             {
                 *delivery = Some(Delivery::Cancelled);
-                if self.editing_prompt == Some(index) {
-                    self.editing_prompt = None;
-                }
                 self.changes.push(Change::Updated(index));
             }
         }
+        editor_closed
     }
 
-    /// Opens the inline editor for a queued user message at `index`, if still pending.
-    pub fn start_edit_prompt(&mut self, index: usize) {
-        if self.editable_prompt(index).is_none() {
+    /// Opens the inline editor for queued prompt `prompt`, if it is still pending.
+    pub fn start_edit_queued(&mut self, prompt: PromptId) {
+        if self.editable_queued(prompt).is_none() {
             return;
         }
-        let previous = self.editing_prompt.replace(index);
-        if let Some(prev) = previous
-            && prev != index
-        {
-            self.changes.push(Change::Updated(prev));
-        }
-        self.changes.push(Change::Updated(index));
+        self.editing_queued = Some(prompt);
     }
 
     /// Closes any active inline queued-prompt editor.
-    pub fn cancel_edit_prompt(&mut self) {
-        if let Some(prev) = self.editing_prompt.take() {
-            self.changes.push(Change::Updated(prev));
+    pub fn cancel_edit_queued(&mut self) -> bool {
+        self.editing_queued.take().is_some()
+    }
+
+    /// Returns the text of queued prompt `prompt` if it is still pending pickup.
+    pub fn editable_queued(&self, prompt: PromptId) -> Option<&str> {
+        self.queued
+            .iter()
+            .find(|item| item.id == prompt && item.status.is_pending())
+            .map(|item| item.text.as_str())
+    }
+
+    /// Returns the id of the newest pending queued prompt, if any.
+    pub fn last_editable_queued(&self) -> Option<PromptId> {
+        self.queued
+            .iter()
+            .rev()
+            .find(|item| item.status.is_pending())
+            .map(|item| item.id)
+    }
+
+    /// Marks a pending queued prompt as cancelling (while waiting for ACP confirmation) or
+    /// removes a `NotSent` item immediately. Returns `true` if a cancel command should be sent to
+    /// the ACP process.
+    pub fn begin_cancel_queued(&mut self, prompt: PromptId) -> bool {
+        let Some(position) = self.queued.iter().position(|item| item.id == prompt) else {
+            return false;
+        };
+        if self.editing_queued == Some(prompt) {
+            self.editing_queued = None;
+        }
+        let Some(item) = self.queued.get_mut(position) else {
+            return false;
+        };
+        match item.status {
+            QueuedStatus::NotSent => {
+                self.queued.remove(position);
+                false
+            }
+            QueuedStatus::Sending | QueuedStatus::Queued => {
+                item.status = QueuedStatus::Cancelling;
+                true
+            }
+            QueuedStatus::Cancelling => false,
         }
     }
 
-    /// Returns the prompt id and text of entry `index` if it is a live prompt still waiting to
-    /// be picked up.
-    pub fn editable_prompt(&self, index: usize) -> Option<(PromptId, &str)> {
-        let Body::User {
-            text,
-            prompt: Some(prompt),
-            delivery: Some(delivery),
-        } = &self.entries.get(index)?.body
-        else {
-            return None;
-        };
-        delivery.is_pending().then_some((*prompt, text.as_str()))
+    /// Takes a `NotSent` queued prompt out of the dock, or marks a pending ACP item as cancelling
+    /// and clones its text and images so they can be restored to the composer. Returns
+    /// `(text, images, send_cancel)`.
+    pub fn take_for_restore(&mut self, prompt: PromptId) -> Option<(String, Vec<Picture>, bool)> {
+        let position = self.queued.iter().position(|item| item.id == prompt)?;
+        if self.editing_queued == Some(prompt) {
+            self.editing_queued = None;
+        }
+        let item = self.queued.get_mut(position)?;
+        match item.status {
+            QueuedStatus::NotSent => {
+                let item = self.queued.remove(position);
+                Some((item.text, item.images, false))
+            }
+            QueuedStatus::Sending | QueuedStatus::Queued => {
+                let text = item.text.clone();
+                let images = item.images.clone();
+                item.status = QueuedStatus::Cancelling;
+                Some((text, images, true))
+            }
+            QueuedStatus::Cancelling => None,
+        }
     }
 
     /// Adds a message another session sent: its `body`, or the whole text Claude was given for

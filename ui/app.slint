@@ -1,9 +1,9 @@
 // The window: a shared top bar over the start page, a project's sessions, or a live
 // conversation (transcript, prompt/composer, and optional side questions or peek panel).
 
-import { ListView } from "std-widgets.slint";
+import { ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
-import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, SendKey, SideView, SignInWith, SwitcherItem, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, QueuedItem, QueuedState, SendKey, SideView, SignInWith, SwitcherItem, WaitingItem } from "types.slint";
 import { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 import { AreaFence, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { ChangesPanel } from "changes.slint";
@@ -21,7 +21,7 @@ import { ThemePicker } from "theme_picker.slint";
 import { UsagePanel } from "usage.slint";
 
 export { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
-export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CleanupChoice, CommandItem, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
+export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CleanupChoice, CommandItem, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, QueuedItem, QueuedState, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
 export { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 
 // Inline approval popover opened from the top bar's "N need you" badge or Alt+N. Approves or
@@ -114,8 +114,6 @@ component NeedsYouPopover inherits Rectangle {
     clip: true;
 
     VerticalLayout {
-        padding: Theme.space-l;
-        spacing: Theme.space-m;
         first-fence := AreaFence {
             area: root.fence-area;
             crossed => {
@@ -126,253 +124,263 @@ component NeedsYouPopover inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
-            spacing: Theme.space-s;
-            Icon {
-                source: @image-url("@lucide/hand.svg");
-                tint: Theme.warning-text;
-                y: (parent.height - self.height) / 2;
-            }
-            Title {
-                text: root.count == 1 ? "1 session needs you" : "\{root.count} sessions need you";
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                min-width: 0px;
-            }
-            IconButton {
-                icon: @image-url("@lucide/x.svg");
-                label: "Close (Esc)";
-                y: (parent.height - self.height) / 2;
-                clicked => { root.close(); }
-            }
-        }
-        if root.count > 1: FlexboxLayout {
-            flex-direction: FlexboxLayoutDirection.row;
-            flex-wrap: FlexboxLayoutWrap.wrap;
-            alignment: LayoutAlignment.start;
-            spacing: Theme.space-xs;
-            for item[index] in Nav.waiting: Pressable {
-                selected: index == root.active-index;
-                height: Theme.chip;
-                border-radius: Theme.radius-m;
-                border-width: 1px;
-                border-color: index == root.active-index ? Theme.warning : Theme.divider;
-                accessible-role: tab;
-                accessible-label: item.project-name + " — " + item.session-title;
-                accessible-item-selectable: true;
-                accessible-item-selected: index == root.active-index;
-                clicked => { root.selected = index; }
-                HorizontalLayout {
-                    padding-left: Theme.space-s;
-                    padding-right: Theme.space-s;
-                    spacing: Theme.space-xs;
-                    LiveDot {
-                        state: LiveState.waiting;
-                        y: (parent.height - self.height) / 2;
-                    }
-                    Small {
-                        text: item.project-name + " · " + item.session-title;
-                        color: index == root.active-index ? Theme.text : Theme.text-secondary;
-                        font-weight: index == root.active-index ? 600 : 400;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        max-width: 14rem;
-                        accessible-role: none;
-                    }
-                }
-            }
-        }
-        if root.count > 0: VerticalLayout {
+        VerticalLayout {
             vertical-stretch: 1;
-            spacing: Theme.space-s;
-            HorizontalLayout {
-                spacing: Theme.space-s;
-                Text {
-                    text: root.current.project-name + " — " + root.current.session-title;
-                    color: Theme.text;
-                    font-weight: 600;
-                    overflow: elide;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                }
-                if root.current.attached: Caption {
-                    text: "Open in another window";
-                    vertical-alignment: center;
-                }
-                Caption {
-                    text: root.current.waited;
-                    vertical-alignment: center;
-                }
-            }
+            padding: Theme.space-l;
+            spacing: Theme.space-m;
             HorizontalLayout {
                 spacing: Theme.space-s;
                 Icon {
-                    source: @image-url("@lucide/shield-question-mark.svg");
-                    tint: Theme.warning;
+                    source: @image-url("@lucide/hand.svg");
+                    tint: Theme.warning-text;
                     y: (parent.height - self.height) / 2;
                 }
-                Text {
-                    text: root.current.can-approve && root.current.title != ""
-                        ? root.current.title
-                        : root.current.question;
-                    font-weight: 600;
-                    color: Theme.text;
-                    wrap: word-wrap;
+                Title {
+                    text: root.count == 1 ? "1 session needs you" : "\{root.count} sessions need you";
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                     min-width: 0px;
                 }
+                IconButton {
+                    icon: @image-url("@lucide/x.svg");
+                    label: "Close (Esc)";
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.close(); }
+                }
             }
-            if root.current.can-approve && root.current.summary != "": Flickable {
-                preferred-height: min(120px, summary-box.preferred-height);
-                max-height: 120px;
-                content-height: summary-box.preferred-height;
-                summary-box := Pressable {
-                    width: parent.width;
-                    tab-stop: false;
+            if root.count > 1: FlexboxLayout {
+                flex-direction: FlexboxLayoutDirection.row;
+                flex-wrap: FlexboxLayoutWrap.wrap;
+                alignment: LayoutAlignment.start;
+                spacing: Theme.space-xs;
+                for item[index] in Nav.waiting: Pressable {
+                    selected: index == root.active-index;
+                    height: Theme.chip;
                     border-radius: Theme.radius-m;
                     border-width: 1px;
-                    border-color: Theme.divider;
-                    background: Theme.code;
-                    accessible-label: "Open session " + root.current.session-title;
-                    clicked => { root.open-current(); }
+                    border-color: index == root.active-index ? Theme.warning : Theme.divider;
+                    accessible-role: tab;
+                    accessible-label: item.project-name + " — " + item.session-title;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: index == root.active-index;
+                    clicked => { root.selected = index; }
                     HorizontalLayout {
-                        padding: Theme.space-m;
-                        Text {
-                            text: root.current.summary;
-                            color: Theme.text;
-                            font-family: root.current.summary-prose ? Theme.sans : Theme.mono;
-                            font-size: root.current.summary-prose ? 1rem : 1rem * Theme.code-size;
-                            wrap: word-wrap;
-                            horizontal-stretch: 1;
-                            min-width: 0px;
+                        padding-left: Theme.space-s;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-xs;
+                        LiveDot {
+                            state: LiveState.waiting;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Small {
+                            text: item.project-name + " · " + item.session-title;
+                            color: index == root.active-index ? Theme.text : Theme.text-secondary;
+                            font-weight: index == root.active-index ? 600 : 400;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            max-width: 14rem;
                             accessible-role: none;
                         }
                     }
                 }
             }
-            if root.current.can-approve && root.current.diff.length > 0: Flickable {
+            if root.count > 0: VerticalLayout {
                 vertical-stretch: 1;
-                preferred-height: min(260px, diff-box.preferred-height);
-                max-height: 260px;
-                content-height: diff-box.preferred-height;
-                diff-box := Pressable {
-                    width: parent.width;
-                    tab-stop: false;
-                    border-radius: Theme.radius-m;
-                    border-width: 1px;
-                    border-color: Theme.divider;
-                    accessible-label: "Open session " + root.current.session-title;
-                    clicked => { root.open-current(); }
-                    DiffView {
-                        width: parent.width;
-                        lines: root.current.diff;
+                spacing: Theme.space-m;
+                HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Text {
+                        text: root.current.project-name + " — " + root.current.session-title;
+                        color: Theme.text;
+                        font-weight: 600;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                    }
+                    if root.current.attached: Caption {
+                        text: "Open in another window";
+                        vertical-alignment: center;
+                    }
+                    Caption {
+                        text: root.current.waited;
+                        vertical-alignment: center;
                     }
                 }
-            }
-            if root.current.can-approve && root.current.detail != "": Small {
-                text: root.current.detail;
-                wrap: word-wrap;
-            }
-            if root.current.can-approve && (root.current.summary != "" || root.current.diff.length > 0): Caption {
-                text: root.current.attached
-                    ? "Click the preview above to watch this session."
-                    : "Click the preview above to open this session.";
-            }
-            // One persistent FocusScope across can-approve transitions so focus never drops to
-            // the window behind the popover when an approved request is followed by a question.
-            FocusScope {
-                property <int> grab: root.grab-serial;
-                focus-on-click: false;
-                init => { self.take(); }
-                changed grab => { self.take(); }
-                function take() {
-                    if root.grab-pending {
-                        root.grab-pending = false;
-                        self.focus();
+                HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Icon {
+                        source: @image-url("@lucide/shield-question-mark.svg");
+                        tint: Theme.warning;
+                        y: (parent.height - self.height) / 2;
                     }
-                }
-                key-pressed(event) => {
-                    if self.has-focus && (event.text == Key.Return || event.text == " ") {
-                        return accept;
-                    }
-                    if !root.current.can-approve {
-                        return reject;
-                    }
-                    if event.text == Key.RightArrow {
-                        if root.allow-focused {
-                            if root.current.always-label != "" {
-                                root.focus-always-serial += 1;
-                            } else {
-                                root.focus-deny-serial += 1;
-                            }
-                        } else if root.current.always-label != "" && root.always-focused {
-                            root.focus-deny-serial += 1;
-                        } else {
-                            root.focus-allow-serial += 1;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        Text {
+                            text: root.current.can-approve && root.current.title != ""
+                                ? root.current.title
+                                : root.current.question;
+                            font-weight: 600;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                            min-width: 0px;
                         }
-                        return accept;
                     }
-                    if event.text == Key.LeftArrow {
-                        if root.deny-focused {
-                            if root.current.always-label != "" {
-                                root.focus-always-serial += 1;
+                }
+                if root.current.can-approve && root.current.summary != "": Flickable {
+                    preferred-height: min(120px, summary-box.preferred-height);
+                    max-height: 120px;
+                    content-height: summary-box.preferred-height;
+                    summary-box := Pressable {
+                        width: parent.width;
+                        tab-stop: false;
+                        border-radius: Theme.radius-m;
+                        border-width: 1px;
+                        border-color: Theme.divider;
+                        background: Theme.code;
+                        accessible-label: "Open session " + root.current.session-title;
+                        clicked => { root.open-current(); }
+                        HorizontalLayout {
+                            padding: Theme.space-m;
+                            Text {
+                                text: root.current.summary;
+                                color: Theme.text;
+                                font-family: root.current.summary-prose ? Theme.sans : Theme.mono;
+                                font-size: root.current.summary-prose ? 1rem : 1rem * Theme.code-size;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                accessible-role: none;
+                            }
+                        }
+                    }
+                }
+                if root.current.can-approve && root.current.diff.length > 0: Flickable {
+                    vertical-stretch: 1;
+                    preferred-height: min(260px, diff-box.preferred-height);
+                    max-height: 260px;
+                    content-height: diff-box.preferred-height;
+                    diff-box := Pressable {
+                        width: parent.width;
+                        tab-stop: false;
+                        border-radius: Theme.radius-m;
+                        border-width: 1px;
+                        border-color: Theme.divider;
+                        accessible-label: "Open session " + root.current.session-title;
+                        clicked => { root.open-current(); }
+                        DiffView {
+                            width: parent.width;
+                            lines: root.current.diff;
+                        }
+                    }
+                }
+                if root.current.can-approve && root.current.detail != "": Small {
+                    text: root.current.detail;
+                    wrap: word-wrap;
+                }
+                if root.current.can-approve && (root.current.summary != "" || root.current.diff.length > 0): Caption {
+                    text: root.current.attached
+                        ? "Click the preview above to watch this session."
+                        : "Click the preview above to open this session.";
+                }
+                // One persistent FocusScope across can-approve transitions so focus never drops to
+                // the window behind the popover when an approved request is followed by a question.
+                FocusScope {
+                    property <int> grab: root.grab-serial;
+                    focus-on-click: false;
+                    init => { self.take(); }
+                    changed grab => { self.take(); }
+                    function take() {
+                        if root.grab-pending {
+                            root.grab-pending = false;
+                            self.focus();
+                        }
+                    }
+                    key-pressed(event) => {
+                        if self.has-focus && (event.text == Key.Return || event.text == " ") {
+                            return accept;
+                        }
+                        if !root.current.can-approve {
+                            return reject;
+                        }
+                        if event.text == Key.RightArrow {
+                            if root.allow-focused {
+                                if root.current.always-label != "" {
+                                    root.focus-always-serial += 1;
+                                } else {
+                                    root.focus-deny-serial += 1;
+                                }
+                            } else if root.current.always-label != "" && root.always-focused {
+                                root.focus-deny-serial += 1;
                             } else {
                                 root.focus-allow-serial += 1;
                             }
-                        } else if root.current.always-label != "" && root.always-focused {
-                            root.focus-allow-serial += 1;
-                        } else {
-                            root.focus-deny-serial += 1;
+                            return accept;
                         }
-                        return accept;
+                        if event.text == Key.LeftArrow {
+                            if root.deny-focused {
+                                if root.current.always-label != "" {
+                                    root.focus-always-serial += 1;
+                                } else {
+                                    root.focus-allow-serial += 1;
+                                }
+                            } else if root.current.always-label != "" && root.always-focused {
+                                root.focus-allow-serial += 1;
+                            } else {
+                                root.focus-deny-serial += 1;
+                            }
+                            return accept;
+                        }
+                        return reject;
                     }
-                    return reject;
-                }
-                if root.current.can-approve: FlexboxLayout {
-                    flex-direction: FlexboxLayoutDirection.row;
-                    flex-wrap: FlexboxLayoutWrap.wrap;
-                    alignment: LayoutAlignment.start;
-                    spacing: Theme.space-s;
-                    TextButton {
-                        property <int> take-focus: root.focus-allow-serial;
-                        changed take-focus => { self.focus(); }
-                        changed focused => { root.allow-focused = self.focused; }
-                        enabled: root.armed;
-                        focusable-when-disabled: true;
-                        text: root.current.allow-label != "" ? root.current.allow-label : "Yes";
-                        primary: true;
-                        clicked => { root.answer(ApprovalDecision.allow-once); }
-                    }
-                    if root.current.always-label != "": TextButton {
-                        property <int> take-focus: root.focus-always-serial;
-                        changed take-focus => { self.focus(); }
-                        changed focused => { root.always-focused = self.focused; }
-                        enabled: root.armed;
-                        focusable-when-disabled: true;
-                        text: root.current.always-label;
-                        may-shorten: true;
-                        clicked => { root.answer(ApprovalDecision.allow-always); }
-                    }
-                    TextButton {
-                        property <int> take-focus: root.focus-deny-serial;
-                        changed take-focus => { self.focus(); }
-                        changed focused => { root.deny-focused = self.focused; }
-                        enabled: root.armed;
-                        focusable-when-disabled: true;
-                        text: root.current.deny-label != "" ? root.current.deny-label : "No";
-                        danger: true;
-                        clicked => { root.answer(ApprovalDecision.reject); }
-                    }
-                }
-                if !root.current.can-approve: HorizontalLayout {
-                    alignment: start;
-                    spacing: Theme.space-s;
-                    TextButton {
-                        text: root.current.attached ? "Watch session" : "Open session";
-                        primary: true;
-                        clicked => { root.open-current(); }
+                    VerticalLayout {
+                        padding-top: Theme.space-xs;
+                        if root.current.can-approve: FlexboxLayout {
+                            flex-direction: FlexboxLayoutDirection.row;
+                            flex-wrap: FlexboxLayoutWrap.wrap;
+                            alignment: LayoutAlignment.start;
+                            spacing: Theme.space-s;
+                            TextButton {
+                                property <int> take-focus: root.focus-allow-serial;
+                                changed take-focus => { self.focus(); }
+                                changed focused => { root.allow-focused = self.focused; }
+                                enabled: root.armed;
+                                focusable-when-disabled: true;
+                                text: root.current.allow-label != "" ? root.current.allow-label : "Yes";
+                                primary: true;
+                                clicked => { root.answer(ApprovalDecision.allow-once); }
+                            }
+                            if root.current.always-label != "": TextButton {
+                                property <int> take-focus: root.focus-always-serial;
+                                changed take-focus => { self.focus(); }
+                                changed focused => { root.always-focused = self.focused; }
+                                enabled: root.armed;
+                                focusable-when-disabled: true;
+                                text: root.current.always-label;
+                                may-shorten: true;
+                                clicked => { root.answer(ApprovalDecision.allow-always); }
+                            }
+                            TextButton {
+                                property <int> take-focus: root.focus-deny-serial;
+                                changed take-focus => { self.focus(); }
+                                changed focused => { root.deny-focused = self.focused; }
+                                enabled: root.armed;
+                                focusable-when-disabled: true;
+                                text: root.current.deny-label != "" ? root.current.deny-label : "No";
+                                danger: true;
+                                clicked => { root.answer(ApprovalDecision.reject); }
+                            }
+                        }
+                        if !root.current.can-approve: HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-s;
+                            TextButton {
+                                text: root.current.attached ? "Watch session" : "Open session";
+                                primary: true;
+                                clicked => { root.open-current(); }
+                            }
+                        }
                     }
                 }
             }
@@ -585,7 +593,7 @@ component CheckAnswer inherits AnswerOption {
 // take clicks only a moment after a request appears: a click meant for what was under the
 // pointer (another window, as this one opened) must not answer it.
 component PromptBar inherits Rectangle {
-    // The most it may take of the height; Claude's questions scroll within it.
+    // The most it may take of the height; a long tool request or question scrolls within it.
     in property <length> tallest;
     property <bool> armed;
     property <int> serial: Prompt.serial;
@@ -665,6 +673,7 @@ component PromptBar inherits Rectangle {
                 wrap: word-wrap;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
+                min-width: 0px;
             }
             if Prompt.queued > 0: Small {
                 text: "\{Prompt.queued} more waiting";
@@ -683,118 +692,163 @@ component PromptBar inherits Rectangle {
             }
         }
         if Prompt.kind == PromptKind.tool: VerticalLayout {
+            // The room left for the command and detail after the heading, action buttons,
+            // feedback field and outer padding/gaps.
+            property <length> overhead: heading.preferred-height + tool-footer.preferred-height + 2 * Theme.space-m + 2 * Theme.space-s + 2px;
+            property <length> room: max(3rem, root.tallest - self.overhead);
+            // When both summary and detail are shown, keep up to 4.5rem for the description so
+            // it stays visible without letting a long description push the buttons away.
+            property <length> detail-limit: Prompt.summary != "" ? min(4.5rem, self.room / 3) : self.room;
             spacing: Theme.space-s;
             if Prompt.summary != "": Rectangle {
+                property <length> summary-room: Prompt.detail != ""
+                    ? max(3rem, parent.room - parent.detail-limit - Theme.space-s)
+                    : parent.room;
                 background: Theme.code;
                 border-radius: Theme.radius-m;
-                HorizontalLayout {
-                    padding: Theme.space-m;
-                    Text {
-                        text: Prompt.summary;
-                        color: Theme.text;
-                        font-family: Prompt.summary-prose ? Theme.sans : Theme.mono;
-                        font-size: Prompt.summary-prose ? 1rem : 1rem * Theme.code-size;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-            if Prompt.detail != "": Small {
-                text: Prompt.detail;
-                wrap: word-wrap;
-            }
-            // Safe non-activating focus entry right before the action buttons: a stray Enter does
-            // nothing, 1 Tab (or Right) reaches Allow, and Left/Right step between the buttons.
-            tool-entry := FocusScope {
-                property <int> grab: root.grab-serial;
-                focus-on-click: false;
-                init => { self.take(); }
-                changed grab => { self.take(); }
-                function take() {
-                    if root.grab-pending {
-                        root.grab-pending = false;
-                        self.focus();
-                    }
-                }
-                key-pressed(event) => {
-                    if self.has-focus && (event.text == Key.Return || event.text == " ") {
-                        return accept;
-                    }
-                    if event.text == Key.RightArrow {
-                        if allow-btn.focused {
-                            if Prompt.always-label != "" {
-                                root.focus-always-serial += 1;
-                            } else {
-                                deny-btn.focus();
-                            }
-                        } else if Prompt.always-label != "" && root.always-focused {
-                            deny-btn.focus();
-                        } else {
-                            allow-btn.focus();
+                clip: true;
+                height: min(summary-content.preferred-height, self.summary-room);
+                summary-scroll := ScrollView {
+                    property <int> prompt-serial: Prompt.serial;
+                    changed prompt-serial => { self.content-y = 0px; }
+                    width: parent.width;
+                    height: parent.height;
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: summary-content.preferred-height;
+                    summary-content := HorizontalLayout {
+                        width: summary-scroll.visible-width;
+                        padding-left: Theme.space-m;
+                        // Extra right padding clears Fluent's overlay scrollbar.
+                        padding-right: Theme.space-l;
+                        padding-top: Theme.space-m;
+                        padding-bottom: Theme.space-m;
+                        Text {
+                            text: Prompt.summary;
+                            color: Theme.text;
+                            font-family: Prompt.summary-prose ? Theme.sans : Theme.mono;
+                            font-size: Prompt.summary-prose ? 1rem : 1rem * Theme.code-size;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
                         }
-                        return accept;
                     }
-                    if event.text == Key.LeftArrow {
-                        if deny-btn.focused {
-                            if Prompt.always-label != "" {
-                                root.focus-always-serial += 1;
+                }
+            }
+            if Prompt.detail != "": detail-scroll := ScrollView {
+                property <int> prompt-serial: Prompt.serial;
+                changed prompt-serial => { self.content-y = 0px; }
+                height: min(detail-content.preferred-height, parent.detail-limit);
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: detail-content.preferred-height;
+                detail-content := HorizontalLayout {
+                    width: detail-scroll.visible-width;
+                    padding-right: Theme.space-l;
+                    Small {
+                        text: Prompt.detail;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                    }
+                }
+            }
+            tool-footer := VerticalLayout {
+                spacing: Theme.space-s;
+                // Safe non-activating focus entry right before the action buttons: a stray Enter does
+                // nothing, 1 Tab (or Right) reaches Allow, and Left/Right step between the buttons.
+                tool-entry := FocusScope {
+                    property <int> grab: root.grab-serial;
+                    focus-on-click: false;
+                    init => { self.take(); }
+                    changed grab => { self.take(); }
+                    function take() {
+                        if root.grab-pending {
+                            root.grab-pending = false;
+                            self.focus();
+                        }
+                    }
+                    key-pressed(event) => {
+                        if self.has-focus && (event.text == Key.Return || event.text == " ") {
+                            return accept;
+                        }
+                        if event.text == Key.RightArrow {
+                            if allow-btn.focused {
+                                if Prompt.always-label != "" {
+                                    root.focus-always-serial += 1;
+                                } else {
+                                    deny-btn.focus();
+                                }
+                            } else if Prompt.always-label != "" && root.always-focused {
+                                deny-btn.focus();
                             } else {
                                 allow-btn.focus();
                             }
-                        } else if Prompt.always-label != "" && root.always-focused {
-                            allow-btn.focus();
-                        } else {
-                            deny-btn.focus();
+                            return accept;
                         }
-                        return accept;
+                        if event.text == Key.LeftArrow {
+                            if deny-btn.focused {
+                                if Prompt.always-label != "" {
+                                    root.focus-always-serial += 1;
+                                } else {
+                                    allow-btn.focus();
+                                }
+                            } else if Prompt.always-label != "" && root.always-focused {
+                                allow-btn.focus();
+                            } else {
+                                deny-btn.focus();
+                            }
+                            return accept;
+                        }
+                        return reject;
                     }
-                    return reject;
-                }
-                FlexboxLayout {
-                    flex-direction: FlexboxLayoutDirection.row;
-                    flex-wrap: FlexboxLayoutWrap.wrap;
-                    alignment: LayoutAlignment.start;
-                    spacing: Theme.space-s;
-                    allow-btn := TextButton {
-                        enabled: root.armed;
-                        focusable-when-disabled: true;
-                        text: Prompt.allow-label;
-                        primary: true;
-                        clicked => { Prompt.allow(Prompt.request); }
-                    }
-                    // A long rule gives way in a narrow window, said in full on hover and to
-                    // assistive technology; the other two keep their words.
-                    if Prompt.always-label != "": TextButton {
-                        property <int> take-focus: root.focus-always-serial;
-                        changed take-focus => { self.focus(); }
-                        changed focused => { root.always-focused = self.focused; }
-                        enabled: root.armed;
-                        focusable-when-disabled: true;
-                        text: Prompt.always-label;
-                        may-shorten: true;
-                        clicked => { Prompt.allow-always(Prompt.request); }
-                    }
-                    deny-btn := TextButton {
-                        enabled: root.armed;
-                        focusable-when-disabled: true;
-                        text: Prompt.deny-label;
-                        danger: true;
-                        clicked => {
-                            Prompt.deny(Prompt.request, root.feedback);
-                            root.feedback = "";
+                    FlexboxLayout {
+                        flex-direction: FlexboxLayoutDirection.row;
+                        flex-wrap: FlexboxLayoutWrap.wrap;
+                        alignment: LayoutAlignment.start;
+                        spacing: Theme.space-s;
+                        allow-btn := TextButton {
+                            enabled: root.armed;
+                            focusable-when-disabled: true;
+                            text: Prompt.allow-label;
+                            primary: true;
+                            clicked => { Prompt.allow(Prompt.request); }
+                        }
+                        // A long rule gives way in a narrow window, said in full on hover and to
+                        // assistive technology; the other two keep their words.
+                        if Prompt.always-label != "": TextButton {
+                            property <int> take-focus: root.focus-always-serial;
+                            changed take-focus => { self.focus(); }
+                            changed focused => { root.always-focused = self.focused; }
+                            enabled: root.armed;
+                            focusable-when-disabled: true;
+                            text: Prompt.always-label;
+                            may-shorten: true;
+                            clicked => { Prompt.allow-always(Prompt.request); }
+                        }
+                        deny-btn := TextButton {
+                            enabled: root.armed;
+                            focusable-when-disabled: true;
+                            text: Prompt.deny-label;
+                            danger: true;
+                            clicked => {
+                                Prompt.deny(Prompt.request, root.feedback);
+                                root.feedback = "";
+                            }
                         }
                     }
                 }
-            }
-            // On a line of its own, so that a narrow or zoomed window doesn't push it out of
-            // sight beside a long rule to remember. Enter denies with what was written, as No
-            // does: once armed like the buttons, and not with nothing written.
-            if Prompt.takes-feedback: Field {
-                text <=> root.feedback;
-                placeholder: "No, and tell " + Session.agent-name + " what to do differently";
-                accepted(text) => {
-                    if root.armed && text != "" {
-                        Prompt.deny(Prompt.request, text);
-                        self.text = "";
+                // On a line of its own, so that a narrow or zoomed window doesn't push it out of
+                // sight beside a long rule to remember. Enter denies with what was written, as No
+                // does: once armed like the buttons, and not with nothing written.
+                if Prompt.takes-feedback: Field {
+                    text <=> root.feedback;
+                    placeholder: "No, and tell " + Session.agent-name + " what to do differently";
+                    accepted(text) => {
+                        if root.armed && text != "" {
+                            Prompt.deny(Prompt.request, text);
+                            self.text = "";
+                        }
                     }
                 }
             }
@@ -1107,6 +1161,285 @@ component PromptBar inherits Rectangle {
     }
 }
 
+// Inline editor for a queued ACP message inside the bottom queue dock.
+component QueuedPromptEditor inherits Rectangle {
+    in property <string> text;
+    callback save(string);
+    callback cancel;
+    property <CjkChars> han-cjk: {
+        language: Preferences.han-language == HanLanguage.japanese ? Cjk.japanese
+            : Preferences.han-language == HanLanguage.simplified-chinese ? Cjk.simplified-chinese
+            : Preferences.han-language == HanLanguage.traditional-chinese ? Cjk.traditional-chinese
+            : Cjk.korean,
+        main: false,
+    };
+    property <length> line: one-line.preferred-height;
+    border-radius: Theme.radius-m;
+    border-width: 1px;
+    border-color: Theme.accent;
+    background: Theme.field;
+    one-line := Text {
+        visible: false;
+        text: " ";
+        font-family: input.font-family;
+        language: Theme.language-tag(root.han-cjk);
+        line-height-factor: Theme.line-factor(root.han-cjk);
+    }
+    measure := Text {
+        visible: false;
+        width: input.width;
+        text: input.text + input.preedit-text + " ";
+        font-family: input.font-family;
+        language: input.language;
+        line-height-factor: input.line-height-factor;
+        wrap: word-wrap;
+    }
+    init => {
+        input.focus();
+        input.set-selection-offsets(2147483647, 2147483647);
+    }
+    VerticalLayout {
+        padding: Theme.space-s;
+        spacing: Theme.space-s;
+        editor-scroll := ScrollView {
+            height: clamp(measure.preferred-height, 2 * root.line, 5 * root.line);
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: max(measure.preferred-height, 2 * root.line);
+            input := TextInput {
+                width: editor-scroll.visible-width;
+                height: max(measure.preferred-height, 2 * root.line);
+                text: root.text;
+                single-line: false;
+                wrap: word-wrap;
+                color: Theme.text;
+                font-family: Theme.sans;
+                language: Theme.language-tag(root.han-cjk);
+                line-height-factor: Theme.line-factor(root.han-cjk);
+                selection-background-color: Theme.selection;
+                selection-foreground-color: Theme.selection-text;
+                accessible-label: "Edit queued message";
+                key-pressed(event) => {
+                    if self.preedit-text != "" {
+                        return reject;
+                    }
+                    if event.text == Key.Return && event.modifiers.control {
+                        root.save(self.text);
+                        return accept;
+                    }
+                    if event.text == Key.Return && !event.modifiers.shift && Preferences.send-key == SendKey.enter {
+                        root.save(self.text);
+                        return accept;
+                    }
+                    if event.text == Key.Escape {
+                        root.cancel();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Caption {
+                text: Preferences.send-key == SendKey.ctrl-enter ? "Ctrl+Enter to save, Esc to cancel" : "Enter to save, Esc to cancel";
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+            }
+            TextButton {
+                text: "Cancel";
+                clicked => { root.cancel(); }
+            }
+            TextButton {
+                text: "Save";
+                primary: true;
+                clicked => { root.save(input.text); }
+            }
+        }
+    }
+}
+
+// Messages queued while a turn is running, pinned above the composer until the agent picks them
+// up into the transcript. Collapses to one line whenever a permission prompt or slash-command
+// list is open so those keep their vertical budget.
+component QueuedDock inherits Rectangle {
+    in property <length> tallest: 11rem;
+    in property <bool> compact-above;
+    in property <bool> narrow;
+    property <bool> expanded-under-prompt;
+    property <bool> collapsed: root.compact-above && !root.expanded-under-prompt && !Composer.editing-queued;
+    changed compact-above => {
+        if !self.compact-above {
+            self.expanded-under-prompt = false;
+        }
+    }
+    border-radius: Theme.radius-l;
+    border-width: 1px;
+    border-color: Theme.divider;
+    background: Theme.card;
+    VerticalLayout {
+        if root.collapsed: Pressable {
+            height: collapsed-line.preferred-height;
+            border-radius: Theme.radius-l;
+            accessible-label: Composer.queued.length == 1 ? "1 queued message, show" : "\{Composer.queued.length} queued messages, show";
+            clicked => { root.expanded-under-prompt = true; }
+            collapsed-line := HorizontalLayout {
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-m;
+                padding-top: Theme.space-s;
+                padding-bottom: Theme.space-s;
+                spacing: Theme.space-s;
+                Icon {
+                    source: @image-url("@lucide/clock.svg");
+                    width: Theme.icon-small;
+                    tint: Theme.warning-text;
+                    y: (parent.height - self.height) / 2;
+                }
+                Small {
+                    text: Composer.queued.length == 1
+                        ? "1 queued — sends after this turn"
+                        : "\{Composer.queued.length} queued — sends after this turn";
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    accessible-role: none;
+                }
+                Icon {
+                    source: @image-url("@lucide/chevron-down.svg");
+                    width: Theme.icon-small;
+                    tint: Theme.text-tertiary;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+        }
+        if !root.collapsed: VerticalLayout {
+            padding: Theme.space-s;
+            padding-left: Theme.space-m;
+            padding-right: Theme.space-s;
+            spacing: Theme.space-xs;
+            if Composer.queued.length > 1 || root.compact-above: HorizontalLayout {
+                spacing: Theme.space-s;
+                Icon {
+                    source: @image-url("@lucide/clock.svg");
+                    width: 12px;
+                    tint: Theme.warning-text;
+                    y: (parent.height - self.height) / 2;
+                }
+                Caption {
+                    text: Composer.queued.length == 1 ? "Queued" : "Queued · \{Composer.queued.length}";
+                    color: Theme.warning-text;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if root.compact-above: IconButton {
+                    icon: @image-url("@lucide/chevron-up.svg");
+                    label: "Collapse queued messages";
+                    width: 24px;
+                    height: 24px;
+                    icon-size: Theme.icon-small;
+                    tint: Theme.text-tertiary;
+                    clicked => { root.expanded-under-prompt = false; }
+                }
+            }
+            queued-scroll := ScrollView {
+                height: min(queued-list.preferred-height, max(2.25rem, root.tallest));
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: queued-list.preferred-height;
+                queued-list := VerticalLayout {
+                    width: queued-scroll.visible-width;
+                    padding-right: Theme.space-m;
+                    spacing: Theme.space-xs;
+                    for item[idx] in Composer.queued: VerticalLayout {
+                        if !item.editing: HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Icon {
+                                source: item.state == QueuedState.not-sent ? @image-url("@lucide/circle-exclamation-point.svg")
+                                    : @image-url("@lucide/clock.svg");
+                                width: 14px;
+                                tint: item.state == QueuedState.not-sent ? Theme.danger-text
+                                    : item.state == QueuedState.queued ? Theme.warning-text
+                                    : Theme.text-tertiary;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            if !root.narrow: Caption {
+                                text: item.state == QueuedState.not-sent ? "Not sent"
+                                    : item.state == QueuedState.sending ? "Sending…"
+                                    : item.can-edit ? "Queued"
+                                    : "Queued in " + Session.program;
+                                color: item.state == QueuedState.not-sent ? Theme.danger-text
+                                    : item.state == QueuedState.queued ? Theme.warning-text
+                                    : Theme.text-tertiary;
+                                vertical-alignment: center;
+                            }
+                            Small {
+                                text: item.text != "" ? item.text
+                                    : item.images == 1 ? "1 image"
+                                    : "\{item.images} images";
+                                color: Theme.text;
+                                overflow: elide;
+                                min-width: 0px;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            if item.text != "" && item.images > 0: Caption {
+                                text: item.images == 1 ? "+ 1 image" : "+ \{item.images} images";
+                                vertical-alignment: center;
+                            }
+                            if !root.narrow && item.can-edit && Composer.draft == "" && idx == Composer.queued.length - 1: Caption {
+                                text: "↑ edit";
+                                color: Theme.text-faint;
+                                vertical-alignment: center;
+                            }
+                            if item.can-edit: IconButton {
+                                icon: @image-url("@lucide/pencil.svg");
+                                label: "Edit queued message";
+                                width: 26px;
+                                height: 26px;
+                                icon-size: 14px;
+                                tint: Theme.text-tertiary;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { Composer.edit-queued(item.id); }
+                            }
+                            if item.can-restore: IconButton {
+                                icon: @image-url("@lucide/corner-down-left.svg");
+                                label: "Move back to message box";
+                                width: 26px;
+                                height: 26px;
+                                icon-size: 14px;
+                                tint: Theme.text-tertiary;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { Composer.restore-queued(item.id); }
+                            }
+                            if item.can-cancel: IconButton {
+                                icon: @image-url("@lucide/x.svg");
+                                label: item.state == QueuedState.not-sent ? "Dismiss" : "Cancel queued message";
+                                width: 26px;
+                                height: 26px;
+                                icon-size: 14px;
+                                tint: Theme.text-tertiary;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { Composer.cancel-queued(item.id); }
+                            }
+                        }
+                        if item.editing: QueuedPromptEditor {
+                            text: item.edit-text;
+                            save(text) => { Composer.save-queued(item.id, text); }
+                            cancel => { Composer.cancel-edit-queued(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Slash commands matching the draft; Up and Down choose one, Tab takes it.
 component CommandList inherits Rectangle {
     border-radius: Theme.radius-l;
@@ -1191,7 +1524,7 @@ component SendButton inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.press(); }
         if self.has-hover: Tooltip {
-            text: @markdown("\{root.stop ? "Stop (Esc)" : Preferences.send-key == SendKey.ctrl-enter ? "Send (Ctrl+Enter)" : "Send (Enter)"}");
+            text: @markdown("\{root.stop ? "Stop (Esc)" : Session.busy && !Composer.shell ? (Preferences.send-key == SendKey.ctrl-enter ? "Queue follow-up (Ctrl+Enter)" : "Queue follow-up (Enter)") : (Preferences.send-key == SendKey.ctrl-enter ? "Send (Ctrl+Enter)" : "Send (Enter)")}");
         }
     }
     KeyPress {
@@ -1418,7 +1751,7 @@ component EditArea inherits Rectangle {
                 x: 0;
                 y: 0;
                 width: scroll.width;
-                text: "Message";
+                text: Session.busy && !Composer.shell ? "Queue a follow-up message…" : "Message";
                 overflow: elide;
                 color: Theme.text-faint;
                 // Only drawn: the entry itself tells assistive technology.
@@ -1515,9 +1848,12 @@ component EditArea inherits Rectangle {
                         root.sent();
                         return accept;
                     }
-                    // Up on the first line brings the session's earlier prompts back, one by
-                    // one; Down on the last goes forward again, and past the newest, back to
-                    // what was being written.
+                    // Up on an empty composer opens inline edit on the newest editable queued
+                    // message; otherwise Up on the first line recalls earlier prompts.
+                    if event.text == Key.UpArrow && !event.modifiers.shift && Composer.draft == "" && !Composer.recalling && Composer.commands.length == 0 && Composer.queued.length > 0 && Composer.queued[Composer.queued.length - 1].can-edit {
+                        Composer.edit-last-queued();
+                        return accept;
+                    }
                     if event.text == Key.UpArrow && !event.modifiers.shift && Composer.can-recall-older && root.caret-y < 0.5 * root.line {
                         Composer.recall-older();
                         return accept;
@@ -1578,6 +1914,11 @@ component EditArea inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("@lucide/sparkle.svg");
                 selected(index) => { Session.choose-model(index); }
+            }
+            if root.stretched && Composer.queued.length > 0: Small {
+                text: "\{Composer.queued.length} queued";
+                color: Theme.warning-text;
+                vertical-alignment: center;
             }
             if Session.busy: LiveDot {
                 state: Prompt.kind != PromptKind.none ? LiveState.waiting : LiveState.busy;
@@ -2495,15 +2836,40 @@ export component AppWindow inherits Window {
     property <bool> compact-side;
     property <bool> compact-menus;
     property <length> side-preferred: Theme.side-panel;
+    property <length> side-chosen: 0px;
+    property <length> side-max: Theme.side-panel;
+    property <length> side-width: self.side-chosen > 0px
+        ? clamp(self.side-chosen, 18rem, self.side-max)
+        : self.side-preferred;
     property <length> rem-unit: 1rem;
+    property <Appearance> appearance-mode: Theme.appearance;
+    function sync-palette() {
+        if Theme.appearance == Appearance.dark {
+            Palette.color-scheme = ColorScheme.dark;
+        } else if Theme.appearance == Appearance.light {
+            Palette.color-scheme = ColorScheme.light;
+        } else {
+            Palette.color-scheme = ColorScheme.unknown;
+            // On desktops without a colour-scheme portal (Palette stays unknown),
+            // Theme.dark defaults to dark; match Fluent's scrollbars to it.
+            if Palette.color-scheme == ColorScheme.unknown {
+                Palette.color-scheme = ColorScheme.dark;
+            }
+        }
+    }
     function update-breakpoints() {
         self.narrow = self.width < 58rem;
         self.tight = self.width < 40rem;
         self.compact-side = self.width < 42rem;
         self.compact-menus = self.width < 46rem;
         self.side-preferred = min(Theme.side-panel, self.width * 42%);
+        self.side-max = max(18rem, self.width - 24rem);
     }
-    init => { self.update-breakpoints(); }
+    init => {
+        self.update-breakpoints();
+        self.sync-palette();
+    }
+    changed appearance-mode => { self.sync-palette(); }
     changed width => { self.update-breakpoints(); }
     changed rem-unit => { self.update-breakpoints(); }
     property <bool> modal-open: Preferences.open || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog || Sessions.cleanup-dialog || Sessions.delete-title != "";
@@ -2622,7 +2988,7 @@ export component AppWindow inherits Window {
                     TextSelection.copy();
                     return accept;
                 }
-                if event.text == Key.Escape && composer.preedit-text == "" && !root.tall-preedit && !root.side-preedit && !root.switcher-preedit && !Changes.editing-comment && !Transcript.editing-prompt {
+                if event.text == Key.Escape && composer.preedit-text == "" && !root.tall-preedit && !root.side-preedit && !root.switcher-preedit && !Changes.editing-comment && !Composer.editing-queued {
                     TextSelection.clear();
                     return accept;
                 }
@@ -2673,6 +3039,10 @@ export component AppWindow inherits Window {
                 }
                 if Theme.picker-open {
                     Theme.picker-open = false;
+                    return accept;
+                }
+                if Nav.view == PlaceView.session && Composer.editing-queued {
+                    Composer.cancel-edit-queued();
                     return accept;
                 }
                 if Changes.open && !Changes.editing-comment {
@@ -2740,7 +3110,7 @@ export component AppWindow inherits Window {
             }
             // While Claude waits for an answer, an overlay is open, or an IME is composing, Esc
             // must not interrupt a running turn.
-            if Nav.view == PlaceView.session && event.text == Key.Escape && Session.busy && Prompt.kind == PromptKind.none && !Session.needs-trust && !Changes.open && !Changes.editing-comment && !Transcript.editing-prompt && !(Prompt.kind == PromptKind.plan && Prompt.reviewing) && Composer.draft == "" && composer.preedit-text == "" && !root.tall-preedit && !root.side-preedit {
+            if Nav.view == PlaceView.session && event.text == Key.Escape && Session.busy && Prompt.kind == PromptKind.none && !Session.needs-trust && !Changes.open && !Changes.editing-comment && !Composer.editing-queued && !(Prompt.kind == PromptKind.plan && Prompt.reviewing) && Composer.draft == "" && composer.preedit-text == "" && !root.tall-preedit && !root.side-preedit {
                 Session.interrupt();
                 return accept;
             }
@@ -3401,7 +3771,7 @@ export component AppWindow inherits Window {
                 // What Claude asks and the commands matching the draft, in the transcript's
                 // column above the composer. Placed (`x`), so that their width, taken from the
                 // space there is, doesn't size that space in turn.
-                if Prompt.kind != PromptKind.none || Composer.commands.length > 0 || Session.watching || Session.needs-trust || Session.asks-claude-trust || Session.shows-sign-in || Sessions.choosing-sign-in != "": Rectangle {
+                if Prompt.kind != PromptKind.none || Composer.commands.length > 0 || Composer.queued.length > 0 || Session.watching || Session.needs-trust || Session.asks-claude-trust || Session.shows-sign-in || Sessions.choosing-sign-in != "": Rectangle {
                     height: dock.preferred-height;
                     // Centred, as wide as the conversation's column; Claude's questions take the
                     // whole width, where their options have room.
@@ -3419,12 +3789,17 @@ export component AppWindow inherits Window {
                         if Prompt.kind != PromptKind.none: PromptBar {
                             tallest: Prompt.kind == PromptKind.question ? root.questions-tallest : root.prompt-tallest;
                         }
-                        if Composer.commands.length > 0: CommandList { }
                         if Session.watching: WatchBar { }
                         if !Session.watching && Session.needs-trust: TrustBar { }
                         if !Session.watching && !Session.needs-trust && Sessions.choosing-sign-in != "": SignInChoiceBar { }
                         if !Session.watching && !Session.needs-trust && Sessions.choosing-sign-in == "" && Session.shows-sign-in: SignInBar { }
                         if !Session.watching && !Session.needs-trust && Sessions.choosing-sign-in == "" && !Session.shows-sign-in && Session.asks-claude-trust: ClaudeTrustBar { }
+                        if Composer.queued.length > 0: QueuedDock {
+                            tallest: Composer.editing-queued ? min(15rem, root.prompt-tallest) : min(11rem, root.prompt-tallest / 2);
+                            compact-above: Prompt.kind != PromptKind.none || Composer.commands.length > 0;
+                            narrow: root.tight;
+                        }
+                        if Composer.commands.length > 0: CommandList { }
                     }
                 }
                 // The text box, edge to edge (see `EditArea`); a watched session is only read, and
@@ -3453,23 +3828,38 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            if !root.compact-side && (Side.view == SideView.shown || Peek.open): Rectangle {
-                width: 1px;
-                background: Theme.divider;
+            if !root.compact-side && (Side.view == SideView.shown || Peek.open): TouchArea {
+                width: 6px;
+                horizontal-stretch: 0;
+                mouse-cursor: ew-resize;
+                moved => {
+                    if self.pressed {
+                        root.side-chosen = clamp(
+                            root.side-width + self.pressed-x - self.mouse-x,
+                            18rem,
+                            root.side-max,
+                        );
+                    }
+                }
+                double-clicked => {
+                    root.side-chosen = 0px;
+                }
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    width: parent.has-hover || parent.pressed ? 2px : 1px;
+                    height: parent.height;
+                    background: parent.has-hover || parent.pressed ? Theme.accent : Theme.divider;
+                }
             }
             // A subagent followed takes the panel's place while it is open; the side questions
             // wait meanwhile.
             if !root.compact-side && Side.view == SideView.shown && !Peek.open: SidePanel {
-                min-width: 18rem;
-                preferred-width: root.side-preferred;
-                max-width: Theme.side-panel;
+                width: root.side-width;
                 horizontal-stretch: 0;
                 changed has-preedit => { root.side-preedit = self.has-preedit; }
             }
             if !root.compact-side && Peek.open: PeekPanel {
-                min-width: 18rem;
-                preferred-width: root.side-preferred;
-                max-width: Theme.side-panel;
+                width: root.side-width;
                 horizontal-stretch: 0;
             }
         }

@@ -4,6 +4,7 @@
 use crate::chat::Body;
 use crate::decode::Picture;
 use crate::external::wire;
+use crate::ids::PromptId;
 use crate::present::Frontend;
 
 use super::{App, Doing, LimitWait, SentPrompt, SignIn, TrustGate};
@@ -131,11 +132,16 @@ impl<F: Frontend> App<F> {
         }
         let images = std::mem::take(&mut self.attached);
         self.view.render_attached(&self.attached);
-        let prompt = crate::ids::PromptId::new_random();
-        self.chat.user_images(&images);
-        if !text.is_empty() {
-            self.chat.send_user(prompt, text);
-            self.show_recall();
+        let prompt = PromptId::new_random();
+        let queued = self.under_way();
+        if queued {
+            self.chat.queue_user(prompt, text, images.clone());
+        } else {
+            self.chat.user_images(&images);
+            if !text.is_empty() {
+                self.chat.send_user(prompt, text);
+                self.show_recall();
+            }
         }
         self.last_prompt = Some(SentPrompt {
             text: text.to_owned(),
@@ -147,15 +153,16 @@ impl<F: Frontend> App<F> {
         {
             self.status.title = Some(title.to_owned());
         }
-        self.start_turn(prompt, &images, text);
+        self.start_turn(prompt, &images, text, !queued);
     }
 
     /// Hands a prompt to the running process, which starts a turn with it.
     pub(super) fn start_turn(
         &mut self,
-        prompt: crate::ids::PromptId,
+        prompt: PromptId,
         images: &[Picture],
         text: &str,
+        scroll: bool,
     ) {
         // The user goes on themselves, or the wait is over.
         self.status.limit_wait = LimitWait::Idle;
@@ -167,58 +174,112 @@ impl<F: Frontend> App<F> {
         self.start_listening();
         let shell_rows = std::mem::take(&mut self.shell_rows);
         self.write(|process| process.prompt(prompt, &shell_rows, images, text));
-        self.view.scroll_to_end();
+        if scroll {
+            self.view.scroll_to_end();
+        }
     }
 
-    /// Opens inline editing for a queued ACP prompt at `index`.
-    pub(super) fn edit_queued_prompt(&mut self, index: usize) {
+    /// Opens inline editing for a queued ACP prompt.
+    pub(super) fn edit_queued_prompt(&mut self, prompt: PromptId) {
         if self.watch.is_some() || !self.status.capabilities().editable_queue {
             return;
         }
-        self.chat.start_edit_prompt(index);
+        self.chat.start_edit_queued(prompt);
     }
 
-    /// Closes inline editing for a queued ACP prompt without changing it.
-    pub(super) fn cancel_edit_queued_prompt(&mut self) {
-        self.chat.cancel_edit_prompt();
-    }
-
-    /// Sends an edit for a queued ACP prompt at `index`; the transcript updates once the ACP
-    /// adapter confirms it was still queued.
-    pub(super) fn save_queued_prompt(&mut self, index: usize, text: &str) {
+    /// Opens inline editing for the newest editable queued ACP prompt, if any.
+    pub(super) fn edit_last_queued_prompt(&mut self) {
         if self.watch.is_some() || !self.status.capabilities().editable_queue {
-            self.chat.cancel_edit_prompt();
+            return;
+        }
+        if let Some(prompt) = self.chat.last_editable_queued() {
+            self.chat.start_edit_queued(prompt);
+        }
+    }
+
+    /// Closes inline editing for a queued ACP prompt without changing it and returns focus to
+    /// the composer.
+    pub(super) fn cancel_edit_queued_prompt(&mut self) {
+        if self.chat.cancel_edit_queued() {
+            self.view.focus_composer();
+        }
+    }
+
+    /// Sends an edit for a queued ACP prompt; the dock updates once the ACP adapter confirms it
+    /// was still queued.
+    pub(super) fn save_queued_prompt(&mut self, prompt: PromptId, text: &str) {
+        if self.watch.is_some() || !self.status.capabilities().editable_queue {
+            self.cancel_edit_queued_prompt();
             return;
         }
         let trimmed = normalized(text.trim());
         let trimmed = trimmed.as_ref();
         if trimmed.is_empty() {
-            self.cancel_queued_prompt(index);
+            self.cancel_queued_prompt(prompt);
             return;
         }
-        let Some((prompt, current)) = self.chat.editable_prompt(index) else {
-            self.chat.cancel_edit_prompt();
+        let Some(current) = self.chat.editable_queued(prompt) else {
+            self.cancel_edit_queued_prompt();
             return;
         };
         if trimmed == current {
-            self.chat.cancel_edit_prompt();
+            self.cancel_edit_queued_prompt();
             return;
         }
         let updated = trimmed.to_owned();
-        self.chat.cancel_edit_prompt();
+        self.cancel_edit_queued_prompt();
         self.write(|process| process.edit_queued(prompt, updated));
     }
 
-    /// Cancels a queued ACP prompt at `index` before the agent picks it up.
-    pub(super) fn cancel_queued_prompt(&mut self, index: usize) {
-        if self.watch.is_some() || !self.status.capabilities().editable_queue {
+    /// Cancels a queued ACP prompt before the agent picks it up, or dismisses a not-sent item.
+    pub(super) fn cancel_queued_prompt(&mut self, prompt: PromptId) {
+        if self.watch.is_some() {
             return;
         }
-        let Some((prompt, _)) = self.chat.editable_prompt(index) else {
+        let was_editing = self.chat.editing_queued == Some(prompt);
+        let is_pending = self.chat.editable_queued(prompt).is_some();
+        if is_pending && !self.status.capabilities().editable_queue {
+            return;
+        }
+        let send_cancel = self.chat.begin_cancel_queued(prompt);
+        if was_editing {
+            self.view.focus_composer();
+        }
+        if send_cancel {
+            self.write(|process| process.cancel_queued(prompt));
+        }
+    }
+
+    /// Moves a not-sent prompt (or a cancellable ACP queued prompt) and its attached images back
+    /// into the composer draft.
+    pub(super) fn restore_queued_prompt(&mut self, prompt: PromptId) {
+        if self.watch.is_some() {
+            return;
+        }
+        let is_pending = self.chat.editable_queued(prompt).is_some();
+        if is_pending && !self.status.capabilities().editable_queue {
+            return;
+        }
+        let Some((text, images, send_cancel)) = self.chat.take_for_restore(prompt) else {
             return;
         };
-        self.chat.cancel_edit_prompt();
-        self.write(|process| process.cancel_queued(prompt));
+        if !images.is_empty() {
+            self.attached.extend(images);
+            self.view.render_attached(&self.attached);
+        }
+        if !text.is_empty() {
+            let draft = self.view.draft();
+            let merged = if draft.trim().is_empty() {
+                text
+            } else {
+                format!("{draft}\n{text}")
+            };
+            self.put_draft(&merged);
+        }
+        self.view.focus_composer();
+        if send_cancel {
+            self.write(|process| process.cancel_queued(prompt));
+        }
     }
 
     /// Runs a `!` command, as in the terminal. Claude Code runs it beside the conversation and

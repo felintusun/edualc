@@ -3,14 +3,16 @@
 
 use dioxus::prelude::*;
 use edualc_core::app::Action;
+use edualc_core::ids::PromptId;
 use edualc_core::present::Image;
 use edualc_core::present::model::{
-    Activity, ComposerSize, LiveState, MenuItem, PermissionKind, PromptKind, SendKey,
+    Activity, ComposerSize, LiveState, MenuItem, PermissionKind, PromptKind, QueuedItem,
+    QueuedState, SendKey,
 };
 
 use crate::web::View;
 use crate::web::view::image_url;
-use crate::web::widgets::{Icon, IconButton, Lucide, Meter};
+use crate::web::widgets::{Button, Icon, IconButton, Lucide, Meter, take_focus};
 
 /// The last request for the composer to take the focus that a composer took. One just made
 /// takes a request it missed (a session come to from a page, a folder just trusted), as the
@@ -71,6 +73,269 @@ fn whole_pixels(height: f64) -> u16 {
 }
 
 /// Slash commands matching the draft; Up and Down in the text box choose one, Tab takes it,
+/// Announces queued-message transitions to assistive technology without flooding live output.
+#[component]
+pub fn QueuedAnnouncer() -> Element {
+    let view = use_context::<View>();
+    let mut previous = use_signal(Vec::<(String, QueuedState)>::new);
+    let mut message = use_signal(String::new);
+    let current = use_memo(move || {
+        view.composer
+            .read()
+            .queued
+            .iter()
+            .map(|item| (item.id.clone(), item.state))
+            .collect::<Vec<_>>()
+    });
+    use_effect(move || {
+        let now = current();
+        let before = previous.peek().clone();
+        if now == before {
+            return;
+        }
+        let agent = view.session.peek().agent_name.clone();
+        let announcement = if now.len() > before.len() {
+            if now.len() == 1 {
+                "Message queued".to_owned()
+            } else {
+                format!("Message queued, {} waiting", now.len())
+            }
+        } else if now.len() < before.len() {
+            format!("Queued message moved out of queue for {agent}")
+        } else if now.iter().any(|(_, state)| *state == QueuedState::NotSent)
+            && !before
+                .iter()
+                .any(|(_, state)| *state == QueuedState::NotSent)
+        {
+            "Queued message was not sent".to_owned()
+        } else {
+            String::new()
+        };
+        if !announcement.is_empty() {
+            message.set(announcement);
+        }
+        previous.set(now);
+    });
+    rsx! {
+        div {
+            class: "sr-only",
+            role: "status",
+            "aria-live": "polite",
+            "aria-atomic": "true",
+            "{message}"
+        }
+    }
+}
+
+/// Messages queued while a turn is running, pinned above the composer until picked up.
+#[component]
+pub fn QueuedDock() -> Element {
+    let view = use_context::<View>();
+    let mut expanded_under_prompt = use_signal(|| false);
+    let composer = view.composer.read();
+    let session = view.session.read();
+    let prompt_open = view.prompt.read().kind != PromptKind::None;
+    let compact_above = prompt_open || !composer.commands.is_empty();
+    let collapsed = compact_above && !expanded_under_prompt() && !composer.editing_queued;
+    let count = composer.queued.len();
+    let program = session.program.clone();
+    let draft_empty = view.draft.read().is_empty();
+    let send_key = view.preferences.read().send_key;
+    rsx! {
+        section { class: "queued-dock", "aria-label": "Queued messages",
+            if collapsed {
+                button {
+                    class: "queued-dock-toggle",
+                    onclick: move |_| expanded_under_prompt.set(true),
+                    Icon { icon: Lucide::Clock, class: "small queued" }
+                    span { class: "queued-toggle-text",
+                        if count == 1 {
+                            "1 queued — sends after this turn"
+                        } else {
+                            "{count} queued — sends after this turn"
+                        }
+                    }
+                    Icon { icon: Lucide::ChevronDown, class: "small" }
+                }
+            } else {
+                if count > 1 || compact_above {
+                    div { class: "queued-dock-header",
+                        Icon { icon: Lucide::Clock, class: "small queued" }
+                        span { class: "queued-dock-heading",
+                            if count == 1 { "Queued" } else { "Queued · {count}" }
+                        }
+                        if compact_above {
+                            IconButton {
+                                icon: Lucide::ChevronUp,
+                                label: "Collapse queued messages",
+                                class: "tiny",
+                                onclick: move |_| expanded_under_prompt.set(false),
+                            }
+                        }
+                    }
+                }
+                div { class: "queued-dock-list", role: "list",
+                    for (index, item) in composer.queued.iter().cloned().enumerate() {
+                        QueuedDockRow {
+                            key: "{item.id}",
+                            item,
+                            program: program.clone(),
+                            hint_edit: draft_empty && index + 1 == count,
+                            send_key,
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn QueuedDockRow(item: QueuedItem, program: String, hint_edit: bool, send_key: SendKey) -> Element {
+    let view = use_context::<View>();
+    let mut draft = use_signal(|| item.edit_text.clone());
+    let editing = item.editing;
+    let edit_text = item.edit_text.clone();
+    use_effect(move || {
+        if editing {
+            draft.set(edit_text.clone());
+        }
+    });
+    let prompt_id = item.id.clone();
+    let save_action = move |text: String| {
+        if let Ok(id) = prompt_id.parse::<PromptId>() {
+            view.act(Action::SaveQueuedPrompt(id, text));
+        }
+    };
+    let status_class = match item.state {
+        QueuedState::Sending => "sending",
+        QueuedState::Queued => "queued",
+        QueuedState::NotSent => "not-sent",
+    };
+    let status_icon = match item.state {
+        QueuedState::NotSent => Lucide::CircleExclamationPoint,
+        QueuedState::Sending | QueuedState::Queued => Lucide::Clock,
+    };
+    let status_text = match item.state {
+        QueuedState::NotSent => "Not sent".to_owned(),
+        QueuedState::Sending => "Sending…".to_owned(),
+        QueuedState::Queued if item.can_edit => "Queued".to_owned(),
+        QueuedState::Queued => format!("Queued in {program}"),
+    };
+    let preview = if !item.text.is_empty() {
+        item.text.clone()
+    } else if item.images == 1 {
+        "1 image".to_owned()
+    } else {
+        format!("{} images", item.images)
+    };
+    let save_hint = match send_key {
+        SendKey::CtrlEnter => "Ctrl+Enter to save, Esc to cancel",
+        SendKey::Enter => "Enter to save, Esc to cancel",
+    };
+    let edit_id = item.id.clone();
+    let restore_id = item.id.clone();
+    let cancel_id = item.id.clone();
+    let cancel_label = if item.state == QueuedState::NotSent {
+        "Dismiss"
+    } else {
+        "Cancel queued message"
+    };
+    let save_on_key = save_action.clone();
+    rsx! {
+        div { class: "queued-row", role: "listitem",
+            if item.editing {
+                div { class: "queued-editor",
+                    textarea {
+                        value: "{draft}",
+                        aria_label: "Edit queued message",
+                        onmounted: take_focus,
+                        oninput: move |event| draft.set(event.value()),
+                        onkeydown: move |event: KeyboardEvent| {
+                            if event.is_composing() {
+                                return;
+                            }
+                            if event.key() == Key::Escape {
+                                event.prevent_default();
+                                event.stop_propagation();
+                                view.act(Action::CancelEditQueuedPrompt);
+                            } else if event.key() == Key::Enter
+                                && (event.modifiers().ctrl()
+                                    || (!event.modifiers().shift() && send_key == SendKey::Enter))
+                            {
+                                event.prevent_default();
+                                save_on_key(draft.read().clone());
+                            }
+                        },
+                    }
+                    div { class: "queued-editor-actions",
+                        span { class: "queued-editor-hint", "{save_hint}" }
+                        Button {
+                            onclick: move |_| view.act(Action::CancelEditQueuedPrompt),
+                            "Cancel"
+                        }
+                        Button {
+                            primary: true,
+                            onclick: move |_| save_action(draft.read().clone()),
+                            "Save"
+                        }
+                    }
+                }
+            } else {
+                div { class: "queued-row-line",
+                    Icon { icon: status_icon, class: "small {status_class}" }
+                    span { class: "queued-status {status_class}", "{status_text}" }
+                    span { class: "queued-preview", "{preview}" }
+                    if !item.text.is_empty() && item.images > 0 {
+                        span { class: "queued-images",
+                            if item.images == 1 { "+ 1 image" } else { "+ {item.images} images" }
+                        }
+                    }
+                    if hint_edit && item.can_edit {
+                        span { class: "queued-hint", "↑ edit" }
+                    }
+                    if item.can_edit {
+                        IconButton {
+                            icon: Lucide::Pencil,
+                            label: "Edit queued message",
+                            class: "tiny",
+                            onclick: move |_| {
+                                if let Ok(id) = edit_id.parse::<PromptId>() {
+                                    view.act(Action::EditQueuedPrompt(id));
+                                }
+                            },
+                        }
+                    }
+                    if item.can_restore {
+                        IconButton {
+                            icon: Lucide::CornerDownLeft,
+                            label: "Move back to message box",
+                            class: "tiny",
+                            onclick: move |_| {
+                                if let Ok(id) = restore_id.parse::<PromptId>() {
+                                    view.act(Action::RestoreQueuedPrompt(id));
+                                }
+                            },
+                        }
+                    }
+                    if item.can_cancel {
+                        IconButton {
+                            icon: Lucide::X,
+                            label: cancel_label,
+                            class: "tiny",
+                            onclick: move |_| {
+                                if let Ok(id) = cancel_id.parse::<PromptId>() {
+                                    view.act(Action::CancelQueuedPrompt(id));
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Enter runs it. A click takes it too. The text box keeps the focus: the list is told to
 /// assistive technology as what it completes from.
 #[component]
@@ -267,11 +532,21 @@ pub fn Composer() -> Element {
     };
     let send_title = if stop {
         "Stop (Esc)"
+    } else if session.busy && !composer.shell {
+        match send_key {
+            SendKey::CtrlEnter => "Queue follow-up (Ctrl+Enter)",
+            SendKey::Enter => "Queue follow-up (Enter)",
+        }
     } else {
         match send_key {
             SendKey::CtrlEnter => "Send (Ctrl+Enter)",
             SendKey::Enter => "Send (Enter)",
         }
+    };
+    let placeholder = if session.busy && !composer.shell {
+        "Queue a follow-up message…"
+    } else {
+        "Message"
     };
     let (mode_icon, mode_tint) = mode_look(session.mode);
     let (shell_label, shell_tint) = if composer.shell {
@@ -317,6 +592,21 @@ pub fn Composer() -> Element {
                 SendKey::CtrlEnter => send_draft(),
                 SendKey::Enter => dom::break_line(),
             }
+            return;
+        }
+        if commands == 0
+            && key == Key::ArrowUp
+            && !modifiers.shift()
+            && draft.peek().is_empty()
+            && view
+                .composer
+                .peek()
+                .queued
+                .last()
+                .is_some_and(|item| item.can_edit)
+        {
+            event.prevent_default();
+            view.act(Action::EditLastQueuedPrompt);
             return;
         }
         if commands > 0 && key == Key::ArrowUp {
@@ -523,7 +813,7 @@ pub fn Composer() -> Element {
                     }
                     // Only drawn: the text box itself tells assistive technology.
                     if text.is_empty() {
-                        div { class: "composer-placeholder", "aria-hidden": "true", "Message" }
+                        div { class: "composer-placeholder", "aria-hidden": "true", "{placeholder}" }
                     }
                     // What the command in the draft takes, after it (the draft is one line then).
                     if hint_shown {
@@ -538,7 +828,7 @@ pub fn Composer() -> Element {
                         class: "composer-input",
                         rows: "1",
                         "aria-label": "Message to {agent}",
-                        "aria-placeholder": "Message",
+                        "aria-placeholder": placeholder,
                         "aria-autocomplete": "list",
                         "aria-controls": (commands > 0).then_some(COMMANDS),
                         "aria-activedescendant": active_command,

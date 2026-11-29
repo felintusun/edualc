@@ -121,6 +121,40 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     composer.on_toggle_shell(actions.on(|| Action::ToggleShell));
     composer.on_recall_older(actions.on(|| Action::RecallOlder));
     composer.on_recall_newer(actions.on(|| Action::RecallNewer));
+    composer.on_edit_queued({
+        let actions = actions.clone();
+        move |id| {
+            if let Ok(prompt) = id.parse::<edualc_core::ids::PromptId>() {
+                actions.send(Action::EditQueuedPrompt(prompt));
+            }
+        }
+    });
+    composer.on_edit_last_queued(actions.on(|| Action::EditLastQueuedPrompt));
+    composer.on_save_queued({
+        let actions = actions.clone();
+        move |id, text| {
+            if let Ok(prompt) = id.parse::<edualc_core::ids::PromptId>() {
+                actions.send(Action::SaveQueuedPrompt(prompt, String::from(text)));
+            }
+        }
+    });
+    composer.on_cancel_edit_queued(actions.on(|| Action::CancelEditQueuedPrompt));
+    composer.on_cancel_queued({
+        let actions = actions.clone();
+        move |id| {
+            if let Ok(prompt) = id.parse::<edualc_core::ids::PromptId>() {
+                actions.send(Action::CancelQueuedPrompt(prompt));
+            }
+        }
+    });
+    composer.on_restore_queued({
+        let actions = actions.clone();
+        move |id| {
+            if let Ok(prompt) = id.parse::<edualc_core::ids::PromptId>() {
+                actions.send(Action::RestoreQueuedPrompt(prompt));
+            }
+        }
+    });
 
     let session = window.global::<Session>();
     session.on_interrupt(actions.on(|| Action::Interrupt));
@@ -502,17 +536,6 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     transcript.on_toggle(actions.on_index(Action::Toggle));
     transcript.on_toggle_group(actions.on_index(Action::ToggleRun));
     transcript.on_copy_entry(actions.on_index(Action::CopyEntry));
-    transcript.on_edit_queued(actions.on_index(Action::EditQueuedPrompt));
-    transcript.on_save_queued({
-        let actions = actions.clone();
-        move |index, text| {
-            if let Ok(index) = usize::try_from(index) {
-                actions.send(Action::SaveQueuedPrompt(index, String::from(text)));
-            }
-        }
-    });
-    transcript.on_cancel_edit_queued(actions.on(|| Action::CancelEditQueuedPrompt));
-    transcript.on_cancel_queued(actions.on_index(Action::CancelQueuedPrompt));
 
     let prompt = window.global::<Prompt>();
     prompt.on_allow(actions.on_request(Action::Allow));

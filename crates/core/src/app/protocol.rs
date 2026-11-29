@@ -77,7 +77,9 @@ impl<F: Frontend> App<F> {
             Output::Failed(failure) => {
                 self.process = None;
                 self.forget_process();
-                self.chat.cancel_waiting_prompts();
+                if self.chat.cancel_waiting_prompts() {
+                    self.view.focus_composer();
+                }
                 self.chat.error(failure.to_string());
             }
             Output::TurnChanged(summary) => {
@@ -86,7 +88,9 @@ impl<F: Frontend> App<F> {
                 self.turn_changed();
             }
             Output::Ended(code) => {
-                self.chat.cancel_waiting_prompts();
+                if self.chat.cancel_waiting_prompts() {
+                    self.view.focus_composer();
+                }
                 self.ended(code);
             }
         }
@@ -237,7 +241,13 @@ impl<F: Frontend> App<F> {
             agent::Event::CommandLifecycle { prompt, state } => {
                 let under_way = self.status.turns.under_way();
                 self.status.turns.told(prompt, state);
-                self.chat.prompt_lifecycle(prompt, state);
+                let effect = self.chat.prompt_lifecycle(prompt, state);
+                if effect.promoted {
+                    self.show_recall();
+                }
+                if effect.editor_closed {
+                    self.view.focus_composer();
+                }
                 // Prompts an interrupt or cancel dropped before a turn took them in end without a result.
                 if under_way && !self.status.turns.under_way() {
                     self.status.doing = Doing::Nothing;
@@ -245,7 +255,7 @@ impl<F: Frontend> App<F> {
                 }
             }
             agent::Event::PromptEdited { prompt, text } => {
-                if self.chat.update_queued_prompt(prompt, text).is_some() {
+                if self.chat.update_queued_prompt(prompt, text) {
                     self.show_recall();
                 }
             }
@@ -400,7 +410,13 @@ impl<F: Frontend> App<F> {
 
     fn result(&mut self, result: &TurnResult) {
         for prompt in self.status.turns.result() {
-            self.chat.mark_prompt_seen(prompt);
+            let effect = self.chat.mark_prompt_seen(prompt);
+            if effect.promoted {
+                self.show_recall();
+            }
+            if effect.editor_closed {
+                self.view.focus_composer();
+            }
         }
         self.redraw.tasks |= self.status.tasks.end_turn();
         if let Some(cost) = result.total_cost_usd {

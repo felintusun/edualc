@@ -1,7 +1,7 @@
 /* What Claude asks, above the composer (ui/app.slint's PromptBar), and the review of its plan
    (ui/plan.slint). */
 
-/* At most half the window: the conversation stays in view. Claude's questions scroll within it. */
+/* At most half the window: the conversation stays in view. Long tool requests and questions scroll within it. */
 .prompt {
     display: flex; flex-direction: column; gap: var(--space-s); max-height: 50vh; min-height: 0;
     padding: var(--space-m); box-sizing: border-box;
@@ -12,15 +12,18 @@
 .prompt-title { flex: 1; min-width: 0; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .prompt-note { font-size: var(--small); color: var(--text-tertiary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .prompt-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
-.prompt-part { display: flex; flex-direction: column; gap: var(--space-s); min-height: 0; }
+.prompt-part { display: flex; flex-direction: column; gap: var(--space-s); flex: 0 1 auto; min-height: 0; }
 
-/* A tool's request: what it would do, as code or as words. */
+/* A tool's request: what it would do, as code or as words, scrolling within the prompt's cap. */
 .prompt-summary {
+    flex: 0 1 auto; min-height: 0; overflow-y: auto;
     background: var(--code); border-radius: var(--radius-m); padding: var(--space-m);
     color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .prompt-summary.code { font-family: var(--mono); font-size: var(--code-size); }
 .prompt-summary.prose { font-family: var(--sans); }
+.prompt-detail { flex: none; max-height: 4.5rem; overflow-y: auto; }
+.prompt-part:not(:has(.prompt-summary)) > .prompt-detail { flex: 0 1 auto; min-height: 0; max-height: none; }
 
 /* The buttons: in a row, which wraps where it hasn't room, except a tool's, whose long
    "Always allow" gives way instead (said in full on hover). */

@@ -92,6 +92,17 @@ impl ToSlint for present::DeliveryState {
     }
 }
 
+impl ToSlint for present::QueuedState {
+    type Slint = slint_ui::QueuedState;
+    fn to_slint(&self, _: &Drawing) -> Self::Slint {
+        match self {
+            Self::Sending => slint_ui::QueuedState::Sending,
+            Self::Queued => slint_ui::QueuedState::Queued,
+            Self::NotSent => slint_ui::QueuedState::NotSent,
+        }
+    }
+}
+
 impl ToSlint for present::DiffKind {
     type Slint = slint_ui::DiffKind;
     fn to_slint(&self, _: &Drawing) -> Self::Slint {
@@ -481,6 +492,23 @@ impl ToSlint for present::ShownImage {
     }
 }
 
+impl ToSlint for present::QueuedItem {
+    type Slint = slint_ui::QueuedItem;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::QueuedItem {
+            id: self.id.to_slint(images),
+            text: self.text.to_slint(images),
+            images: self.images.to_slint(images),
+            state: self.state.to_slint(images),
+            can_edit: self.can_edit.to_slint(images),
+            can_cancel: self.can_cancel.to_slint(images),
+            can_restore: self.can_restore.to_slint(images),
+            editing: self.editing.to_slint(images),
+            edit_text: self.edit_text.to_slint(images),
+        }
+    }
+}
+
 impl ToSlint for present::DiffLine {
     type Slint = slint_ui::DiffLine;
     fn to_slint(&self, images: &Drawing) -> Self::Slint {
@@ -521,9 +549,6 @@ impl ToSlint for present::Entry {
             hidden: self.hidden.to_slint(images),
             changed: self.changed.to_slint(images),
             delivery: self.delivery.to_slint(images),
-            can_edit: self.can_edit.to_slint(images),
-            editing: self.editing.to_slint(images),
-            edit_text: self.edit_text.to_slint(images),
         }
     }
     fn sync(&self, old: &Self, shown: Self::Slint, images: &Drawing) -> Self::Slint {
@@ -1118,6 +1143,18 @@ pub(super) fn apply_composer(
     if old.is_none_or(|old| old.shell != new.shell) {
         global.set_shell(new.shell.to_slint(images));
     }
+    match old {
+        Some(old) if old.queued != new.queued => {
+            if let Some(model) = resync(&global.get_queued(), &old.queued, &new.queued, images) {
+                global.set_queued(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_queued(new.queued.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.editing_queued != new.editing_queued) {
+        global.set_editing_queued(new.editing_queued.to_slint(images));
+    }
 }
 
 /// Brings the `Sessions` global in line with `new`, setting what differs from `old` (all,
@@ -1212,9 +1249,6 @@ pub(super) fn apply_transcript(
     }
     if old.is_none_or(|old| old.asked_row != new.asked_row) {
         global.set_asked_row(new.asked_row.to_slint(images));
-    }
-    if old.is_none_or(|old| old.editing_prompt != new.editing_prompt) {
-        global.set_editing_prompt(new.editing_prompt.to_slint(images));
     }
 }
 
