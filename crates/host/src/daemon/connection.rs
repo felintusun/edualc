@@ -23,6 +23,7 @@ pub(super) struct Shared {
     pub(super) hub: mpsc::Sender<ToHub>,
     pub(super) keeper: mpsc::Sender<snapshots::Job>,
     pub(super) settings_keeper: mpsc::Sender<files::SettingsChange>,
+    pub(super) defaults_keeper: mpsc::Sender<files::DefaultChange>,
     pub(super) catalog: files::Catalog,
     pub(super) claude: ClaudeHome,
 }
@@ -130,6 +131,12 @@ pub(super) enum Effect {
     Read { request: ActId, read: ipc::Read },
     /// For the settings' keeper.
     ChangeSettings(crate::settings::Change),
+    /// For the keeper of the programs' own defaults, answered to the window.
+    SetProgramDefault {
+        request: ActId,
+        backend: crate::provider::Backend,
+        change: ipc::ProgramDefaultChange,
+    },
     /// For the window's watches.
     Watch(files::Order),
     /// For the changes' keeper.
@@ -229,6 +236,7 @@ impl Connection {
             hub,
             keeper,
             settings_keeper,
+            defaults_keeper,
             catalog,
             claude,
         } = shared;
@@ -270,6 +278,22 @@ impl Connection {
                                 ),
                             )
                             .await;
+                        }
+                    }
+                    Effect::SetProgramDefault {
+                        request,
+                        backend,
+                        change,
+                    } => {
+                        let change = files::DefaultChange {
+                            backend,
+                            change,
+                            request,
+                            outbox: outbox.clone(),
+                        };
+                        if defaults_keeper.send(change).await.is_err() {
+                            let result = Err(ipc::ActFailure::Crashed);
+                            tell(&outbox, FromDaemon::Done { request, result }).await;
                         }
                     }
                     Effect::Watch(order) => {
@@ -429,6 +453,14 @@ impl Connection {
                 backend,
                 session,
             })],
+            ToDaemon::Act {
+                request,
+                act: Act::SetProgramDefault { backend, change },
+            } => vec![Effect::SetProgramDefault {
+                request,
+                backend,
+                change,
+            }],
             ToDaemon::Act { request, act } => vec![Effect::Act { request, act }],
             ToDaemon::ShutDown => vec![Effect::Hub(Ask::ShutDown)],
             ToDaemon::Read { request, read } => vec![Effect::Read { request, read }],

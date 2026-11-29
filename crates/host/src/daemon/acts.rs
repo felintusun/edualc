@@ -72,21 +72,6 @@ pub(super) async fn act_for(
             });
             tell(&outbox, FromDaemon::Created { request, result }).await;
         }
-        Act::SetProgramDefault { backend, change } => {
-            let saved = tokio::task::spawn_blocking(move || {
-                files::write_program_default(&claude, backend, change)
-            })
-            .await;
-            let result = match saved {
-                Ok(Ok(())) => Ok(()),
-                Ok(Err(error)) => Err(ActFailure::ProgramDefault(error.to_string())),
-                Err(error) => {
-                    tracing::error!(%error, "saving a program default failed");
-                    Err(ActFailure::Crashed)
-                }
-            };
-            tell(&outbox, FromDaemon::Done { request, result }).await;
-        }
         Act::CheckTrust { folder } => {
             // We read what the folder would run only for one that isn't trusted: it is asked
             // about.
@@ -109,11 +94,12 @@ pub(super) async fn act_for(
             });
             tell(&outbox, FromDaemon::Trusted { request, trust }).await;
         }
-        // For the changes' keeper, which a window's connection hands them to, and the hub,
-        // which knows the sessions the daemon hosts.
+        // For the keepers a window's connection hands them to, and the hub, which knows the
+        // sessions the daemon hosts.
         Act::ChangesLooked { .. }
         | Act::MarkReviewed { .. }
         | Act::UnmarkReviewed { .. }
+        | Act::SetProgramDefault { .. }
         | Act::DeleteSession { .. } => {}
     }
 }

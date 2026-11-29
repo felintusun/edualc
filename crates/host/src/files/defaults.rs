@@ -7,13 +7,16 @@ use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::Command;
+use tokio::sync::mpsc;
 
 use crate::app::PermissionMode;
 use crate::external::acp::{AgyUserSettings, OpencodeAgentInfo, OpencodeUserSettings};
 use crate::external::claude_files::ClaudeUserSettings;
 use crate::external::wire::{ControlRequest, ControlResponse, Initialized, Input, Message};
 use crate::ids::RequestId;
-use crate::ipc::{DefaultOption, ProgramDefaultChange, ProgramDefaults};
+use crate::ipc::{
+    ActFailure, ActId, DefaultOption, FromDaemon, ProgramDefaultChange, ProgramDefaults,
+};
 use crate::provider::Backend;
 use crate::sessions::ClaudeHome;
 
@@ -174,8 +177,49 @@ pub(crate) async fn read_program_defaults(claude: ClaudeHome, backend: Backend) 
     }
 }
 
+/// A change to a program's own default, and the window to tell once it is written.
+#[derive(Debug)]
+pub struct DefaultChange {
+    pub backend: Backend,
+    pub change: ProgramDefaultChange,
+    pub request: ActId,
+    pub outbox: mpsc::Sender<FromDaemon>,
+}
+
+/// Writes the programs' defaults as their one writer, a change at a time: each reads the file,
+/// changes it and writes it back, so two at once could lose one.
+pub async fn keep_program_defaults(claude: ClaudeHome, mut changes: mpsc::Receiver<DefaultChange>) {
+    while let Some(DefaultChange {
+        backend,
+        change,
+        request,
+        outbox,
+    }) = changes.recv().await
+    {
+        let claude = claude.clone();
+        let saved =
+            tokio::task::spawn_blocking(move || write_program_default(&claude, backend, change))
+                .await;
+        let result = match saved {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(ActFailure::ProgramDefault(error.to_string())),
+            Err(error) => {
+                tracing::error!(%error, "saving a program default failed");
+                Err(ActFailure::Crashed)
+            }
+        };
+        if outbox
+            .send(FromDaemon::Done { request, result })
+            .await
+            .is_err()
+        {
+            tracing::debug!("the window that changed a program default went away");
+        }
+    }
+}
+
 /// Writes `change` to `backend`'s own settings file, keeping all other keys intact.
-pub(crate) fn write_program_default(
+fn write_program_default(
     claude: &ClaudeHome,
     backend: Backend,
     change: ProgramDefaultChange,
@@ -727,6 +771,55 @@ mod tests {
         let raw = std::fs::read_to_string(&path).expect("raw");
         assert!(raw.contains("\"Bash(ls)\""), "{raw}");
         assert!(!raw.contains("defaultMode"), "{raw}");
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[tokio::test]
+    async fn changes_sent_together_all_land_and_are_each_answered() {
+        let dir = scratch("keeper");
+        let (changes, taken) = mpsc::channel(8);
+        let keeper = tokio::spawn(keep_program_defaults(
+            ClaudeHome::moved_to(dir.clone()),
+            taken,
+        ));
+        let (outbox, mut told) = mpsc::channel(8);
+        let first = ActId::default().next();
+        let second = first.next();
+        for (request, change) in [
+            (
+                first,
+                ProgramDefaultChange::Model(Some("sonnet".to_owned())),
+            ),
+            (
+                second,
+                ProgramDefaultChange::Mode(Some("acceptEdits".to_owned())),
+            ),
+        ] {
+            changes
+                .send(DefaultChange {
+                    backend: Backend::Claude,
+                    change,
+                    request,
+                    outbox: outbox.clone(),
+                })
+                .await
+                .expect("the keeper listens");
+        }
+        drop(changes);
+        keeper.await.expect("the keeper ends");
+        for request in [first, second] {
+            assert_eq!(
+                told.recv().await,
+                Some(FromDaemon::Done {
+                    request,
+                    result: Ok(())
+                })
+            );
+        }
+        assert_eq!(
+            read_claude_saved(&dir.join("settings.json")).expect("read"),
+            (Some("sonnet".to_owned()), Some("acceptEdits".to_owned()))
+        );
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 

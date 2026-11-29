@@ -153,10 +153,16 @@ async fn serve(
     ));
     let (settings_keeper, settings_changes) = mpsc::channel(QUEUE);
     tokio::spawn(files::keep_settings(settings_changes));
+    let (defaults_keeper, default_changes) = mpsc::channel(QUEUE);
+    tokio::spawn(files::keep_program_defaults(
+        claude.clone(),
+        default_changes,
+    ));
     let shared = Shared {
         hub,
         keeper,
         settings_keeper,
+        defaults_keeper,
         catalog,
         claude,
     };
@@ -279,10 +285,12 @@ mod tests {
         let (hub, _hub_requests) = mpsc::channel(8);
         let (settings_keeper, _settings_changes) = mpsc::channel(8);
         let (catalog, _catalog_queries) = mpsc::channel(8);
+        let (defaults_keeper, _default_changes) = mpsc::channel(8);
         let shared = Shared {
             hub,
             keeper: no_keeper(),
             settings_keeper,
+            defaults_keeper,
             catalog,
             claude: ClaudeHome::moved_to(PathBuf::from("/nowhere")),
         };
