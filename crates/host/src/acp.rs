@@ -587,7 +587,7 @@ impl Out {
                 spawn_in_daemon(&claude, &default_cwd, caller, input)
             })
             .await
-            .unwrap_or_else(|error| Err(SpawnSessionError::Task(error.to_string())));
+            .unwrap_or_else(|error| Err(SpawnSessionError::Task(error)));
             let (told, spawned_peer) = match answer {
                 Ok((program, cwd, spawned)) => {
                     let peer = spawned.name.clone();
@@ -726,7 +726,7 @@ enum SpawnSessionError {
     #[error("edualc's daemon ended before starting the session")]
     Closed,
     #[error("edualc failed while starting the session: {0}")]
-    Task(String),
+    Task(#[source] tokio::task::JoinError),
 }
 
 /// Connects to the running daemon and asks it to start a detached session within the caller's

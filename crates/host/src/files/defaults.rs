@@ -55,6 +55,44 @@ pub(crate) enum ProgramDefaultError {
     },
 }
 
+/// Why a program didn't list the models or modes it offers.
+#[derive(Debug, thiserror::Error)]
+enum ProbeError {
+    #[error("Couldn't start {}: {source}", backend.program())]
+    Start {
+        backend: Backend,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{}'s input or output wasn't piped.", backend.program())]
+    Pipes { backend: Backend },
+    #[error("Couldn't ask {}: {source}", backend.program())]
+    Ask {
+        backend: Backend,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("Couldn't write the request for {}: {source}", backend.program())]
+    Encode {
+        backend: Backend,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("{} didn't answer in time.", backend.program())]
+    TimedOut { backend: Backend },
+    #[error("{} closed before answering.", backend.program())]
+    Closed { backend: Backend },
+    /// The program's own words for why it failed.
+    #[error("{} failed: {said}", backend.program())]
+    Failed { backend: Backend, said: String },
+    #[error("Couldn't read {}'s answer: {source}", backend.program())]
+    Unreadable {
+        backend: Backend,
+        #[source]
+        source: serde_json::Error,
+    },
+}
+
 /// Reads `backend`'s own default model and mode from its settings file and asks the program for
 /// the choices it offers.
 pub(crate) async fn read_program_defaults(claude: ClaudeHome, backend: Backend) -> ProgramDefaults {
@@ -88,7 +126,7 @@ pub(crate) async fn read_program_defaults(claude: ClaudeHome, backend: Backend) 
             let models = match probe_claude_models().await {
                 Ok(models) => models,
                 Err(error) => {
-                    notes.push(error);
+                    notes.push(error.to_string());
                     Vec::new()
                 }
             };
@@ -98,7 +136,7 @@ pub(crate) async fn read_program_defaults(claude: ClaudeHome, backend: Backend) 
             let models = match probe_agy_models().await {
                 Ok(models) => models,
                 Err(error) => {
-                    notes.push(error);
+                    notes.push(error.to_string());
                     Vec::new()
                 }
             };
@@ -110,14 +148,14 @@ pub(crate) async fn read_program_defaults(claude: ClaudeHome, backend: Backend) 
             let models = match models_res {
                 Ok(models) => models,
                 Err(error) => {
-                    notes.push(error);
+                    notes.push(error.to_string());
                     Vec::new()
                 }
             };
             let modes = match modes_res {
                 Ok(modes) => modes,
                 Err(error) => {
-                    notes.push(error);
+                    notes.push(error.to_string());
                     Vec::new()
                 }
             };
@@ -424,7 +462,8 @@ fn agy_modes() -> Vec<DefaultOption> {
 }
 
 /// Asks Claude Code for its available models through `initialize` without starting a turn.
-async fn probe_claude_models() -> Result<Vec<DefaultOption>, String> {
+async fn probe_claude_models() -> Result<Vec<DefaultOption>, ProbeError> {
+    const BACKEND: Backend = Backend::Claude;
     let mut command = Command::new(crate::claude::program());
     command.args([
         "-p",
@@ -445,17 +484,13 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("Couldn't start Claude Code: {error}"))?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| "Claude Code's input wasn't piped.".to_owned())?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "Claude Code's output wasn't piped.".to_owned())?;
+    let mut child = command.spawn().map_err(|source| ProbeError::Start {
+        backend: BACKEND,
+        source,
+    })?;
+    let pipes = || ProbeError::Pipes { backend: BACKEND };
+    let mut stdin = child.stdin.take().ok_or_else(pipes)?;
+    let stdout = child.stdout.take().ok_or_else(pipes)?;
     let init_id = RequestId::local(crate::ids::RequestKind::DefaultsInit, 0);
     let init = Input::ControlRequest {
         request_id: init_id.clone(),
@@ -463,12 +498,17 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, String> {
             per_task_stop_affordance: false,
         },
     };
-    let line = serde_json::to_string(&init)
-        .map_err(|error| format!("Couldn't encode initialize request: {error}"))?;
+    let line = serde_json::to_string(&init).map_err(|source| ProbeError::Encode {
+        backend: BACKEND,
+        source,
+    })?;
     stdin
         .write_all(format!("{line}\n").as_bytes())
         .await
-        .map_err(|error| format!("Couldn't ask Claude Code: {error}"))?;
+        .map_err(|source| ProbeError::Ask {
+            backend: BACKEND,
+            source,
+        })?;
     if let Err(error) = stdin.flush().await {
         tracing::debug!(%error, "flushing claude model probe failed");
     }
@@ -487,8 +527,13 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, String> {
                             response,
                         },
                 } if request_id == init_id => {
-                    let initialized: Initialized = serde_json::from_value(response)
-                        .map_err(|error| format!("Couldn't read Claude Code's models: {error}"))?;
+                    let initialized: Initialized =
+                        serde_json::from_value(response).map_err(|source| {
+                            ProbeError::Unreadable {
+                                backend: BACKEND,
+                                source,
+                            }
+                        })?;
                     let options = initialized
                         .models
                         .into_iter()
@@ -508,7 +553,10 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, String> {
                 Message::ControlResponse {
                     response: ControlResponse::Error { request_id, error },
                 } if request_id == init_id => {
-                    return Err(error);
+                    return Err(ProbeError::Failed {
+                        backend: BACKEND,
+                        said: error,
+                    });
                 }
                 Message::StreamEvent { .. }
                 | Message::Assistant { .. }
@@ -523,7 +571,7 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, String> {
                 | Message::Other => {}
             }
         }
-        Err("Claude Code closed before listing its models.".to_owned())
+        Err(ProbeError::Closed { backend: BACKEND })
     })
     .await;
     drop(stdin);
@@ -532,12 +580,13 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, String> {
     }
     match outcome {
         Ok(result) => result,
-        Err(_) => Err("Claude Code didn't list its models in time.".to_owned()),
+        Err(_late) => Err(ProbeError::TimedOut { backend: BACKEND }),
     }
 }
 
-async fn run_cli(program: &str, args: &[&str]) -> Result<String, String> {
-    let mut command = Command::new(program);
+/// Runs `backend`'s program with `args`, and returns what it printed.
+async fn run_cli(backend: Backend, args: &[&str]) -> Result<String, ProbeError> {
+    let mut command = Command::new(<&'static str>::from(backend));
     command
         .args(args)
         .current_dir(std::env::temp_dir())
@@ -547,18 +596,21 @@ async fn run_cli(program: &str, args: &[&str]) -> Result<String, String> {
         .kill_on_drop(true);
     let output = tokio::time::timeout(PROBE_WAIT, command.output())
         .await
-        .map_err(|_elapsed| format!("{program} didn't answer in time."))?
-        .map_err(|error| format!("Couldn't run {program}: {error}"))?;
+        .map_err(|_late| ProbeError::TimedOut { backend })?
+        .map_err(|source| ProbeError::Start { backend, source })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let first = stderr.lines().next().unwrap_or("non-zero exit").trim();
-        return Err(format!("{program} failed: {first}"));
+        let said = match stderr.lines().map(str::trim).find(|line| !line.is_empty()) {
+            Some(line) => line.to_owned(),
+            None => format!("it exited with {}", output.status),
+        };
+        return Err(ProbeError::Failed { backend, said });
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-async fn probe_agy_models() -> Result<Vec<DefaultOption>, String> {
-    let stdout = run_cli("agy", &["models"]).await?;
+async fn probe_agy_models() -> Result<Vec<DefaultOption>, ProbeError> {
+    let stdout = run_cli(Backend::Agy, &["models"]).await?;
     Ok(parse_agy_models(&stdout))
 }
 
@@ -582,8 +634,8 @@ fn parse_agy_models(stdout: &str) -> Vec<DefaultOption> {
         .collect()
 }
 
-async fn probe_opencode_models() -> Result<Vec<DefaultOption>, String> {
-    let stdout = run_cli("opencode", &["models"]).await?;
+async fn probe_opencode_models() -> Result<Vec<DefaultOption>, ProbeError> {
+    let stdout = run_cli(Backend::Opencode, &["models"]).await?;
     Ok(parse_opencode_models(&stdout))
 }
 
@@ -600,14 +652,17 @@ fn parse_opencode_models(stdout: &str) -> Vec<DefaultOption> {
         .collect()
 }
 
-async fn probe_opencode_agents() -> Result<Vec<DefaultOption>, String> {
-    let stdout = run_cli("opencode", &["debug", "agents"]).await?;
+async fn probe_opencode_agents() -> Result<Vec<DefaultOption>, ProbeError> {
+    let stdout = run_cli(Backend::Opencode, &["debug", "agents"]).await?;
     parse_opencode_agents(&stdout)
 }
 
-fn parse_opencode_agents(stdout: &str) -> Result<Vec<DefaultOption>, String> {
-    let agents: Vec<OpencodeAgentInfo> = serde_json::from_str(stdout)
-        .map_err(|error| format!("Couldn't read opencode's agents: {error}"))?;
+fn parse_opencode_agents(stdout: &str) -> Result<Vec<DefaultOption>, ProbeError> {
+    let agents: Vec<OpencodeAgentInfo> =
+        serde_json::from_str(stdout).map_err(|source| ProbeError::Unreadable {
+            backend: Backend::Opencode,
+            source,
+        })?;
     Ok(agents
         .into_iter()
         .filter(|agent| agent.mode == "primary" && !agent.hidden && !agent.id.is_empty())
