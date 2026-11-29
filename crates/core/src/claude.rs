@@ -199,6 +199,8 @@ mod tests {
             | agent::Output::Failed(_)
             | agent::Output::Event(_)
             | agent::Output::TurnChanged(_)
+            | agent::Output::Waking { .. }
+            | agent::Output::Woke { .. }
             | agent::Output::Ended(_)) => panic!("{line} read as {other:?}"),
         };
         assert_eq!(

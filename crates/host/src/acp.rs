@@ -886,7 +886,9 @@ fn spawn_in_daemon(
             | FromDaemon::ApiKeyStored { .. }
             | FromDaemon::Created { .. }
             | FromDaemon::TurnChanged { .. }
-            | FromDaemon::Spawned { .. } => {}
+            | FromDaemon::Spawned { .. }
+            | FromDaemon::Waking { .. }
+            | FromDaemon::Woke { .. } => {}
         }
     }
 }

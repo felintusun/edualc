@@ -1,10 +1,14 @@
 //! The plan's usage limits as time passes: asked for again when a limit starts over, and a turn
-//! the limit stopped continued then, as Claude Code's terminal does.
+//! the limit stopped continued then, as Claude Code's terminal does. The daemon holds that
+//! wait as the session's wake, so the turn goes on with no window to start it.
 
 use jiff::{SignedDuration, Timestamp};
+use web_time::SystemTime;
 
-use super::{App, Event, LimitWait, Request};
+use super::{App, Doing, Event, LimitWait, Request};
 use crate::external::wire::{ControlRequest, UsageReport};
+use crate::ids::PromptId;
+use crate::ipc::WakeReason;
 use crate::present::Frontend;
 
 /// What Claude Code's terminal sends, unseen, once the limit has reset (Claude Code 2.1.x).
@@ -41,15 +45,22 @@ impl<F: Frontend> App<F> {
     }
 
     /// Claude Code told the plan's limits, or couldn't: a turn waiting to hear when the limit
-    /// resets goes on then.
+    /// resets goes on then, by the daemon's wake.
     pub(super) fn limits_reported(&mut self, report: Option<&UsageReport>) {
         if self.status.limit_wait == LimitWait::Asking {
             match report.and_then(reset_of_reached) {
-                Some(at) => {
-                    let at = at.max(Timestamp::now() + AFTER_RESET);
+                Some(reset) => {
+                    let at = (reset + AFTER_RESET).max(Timestamp::now() + AFTER_RESET);
+                    self.write(|process| {
+                        process.wake(Some((
+                            system_time(at),
+                            CONTINUE_PROMPT,
+                            WakeReason::UsageLimit,
+                        )))
+                    });
                     self.status.limit_wait = LimitWait::Until(at);
                     self.chat.info(format!(
-                        "Continues when the limit resets ({}). Esc cancels.",
+                        "Continues when the limit resets ({}), with the window closed too. Esc cancels.",
                         crate::present::clock(at)
                     ));
                 }
@@ -69,26 +80,42 @@ impl<F: Frontend> App<F> {
     /// Stops waiting for the limit to reset, as you don't want the turn to go on by itself.
     pub(super) fn cancel_limit_wait(&mut self) {
         self.status.limit_wait = LimitWait::Idle;
+        self.write(|process| process.wake(None));
         self.chat.info("Won't continue on its own.");
         self.view.scroll_to_end();
-        self.set_limit_reset();
     }
 
-    /// Sets the timer for the next time a limit starts over: the bars' or the one a turn
-    /// waits for.
+    /// Shows the wait of a session the daemon is to wake, as a window attaches to it.
+    pub(super) fn waking(&mut self, at: SystemTime, why: WakeReason) {
+        match why {
+            WakeReason::UsageLimit => self.status.limit_wait = LimitWait::Until(timestamp(at)),
+        }
+    }
+
+    /// Counts the turn the daemon's wake started with `prompt`, as the window's own prompt
+    /// would. The conversation shows that it went on, not the prompt.
+    pub(super) fn woke(&mut self, why: WakeReason, prompt: PromptId) {
+        match why {
+            WakeReason::UsageLimit => {
+                self.status.limit_wait = LimitWait::Idle;
+                self.chat.info("Limit reset. Continuing.");
+            }
+        }
+        self.status.turns.sent(prompt);
+        self.status.doing = Doing::Starting;
+        self.start_listening();
+        self.view.scroll_to_end();
+    }
+
+    /// Sets the timer for the next time one of the bars' limits starts over.
     pub(super) fn set_limit_reset(&mut self) {
         let now = Timestamp::now();
         let limits = self.status.plan_limits().unwrap_or_default();
-        let waited = match self.status.limit_wait {
-            LimitWait::Until(at) => Some(at),
-            LimitWait::Idle | LimitWait::Asking => None,
-        };
         let next = [limits.five_hour, limits.seven_day]
             .into_iter()
             .flatten()
             .filter_map(|limit| limit.resets_at)
             .map(|at| at + AFTER_RESET)
-            .chain(waited)
             .filter(|at| *at > now)
             .min();
         self.limit_reset.stop();
@@ -100,35 +127,28 @@ impl<F: Frontend> App<F> {
             .start(wait, self.events.clone(), || Event::LimitReset);
     }
 
-    /// Asks for the bars again once a limit resets, and lets a turn that waited for it go on.
-    /// The timer fires once and is set again for the next reset.
+    /// Asks for the bars again once a limit resets. The timer fires once and is set again for
+    /// the next reset.
     pub(super) fn limit_reset(&mut self) {
         self.limit_reset.stop();
-        if let LimitWait::Until(at) = self.status.limit_wait
-            && at <= Timestamp::now()
-        {
-            self.continue_after_limit();
-        }
         if !self.ask_limits() {
             self.set_limit_reset();
         }
     }
+}
 
-    /// Sends what Claude Code's terminal sends once the limit has reset. The conversation shows
-    /// that it went on, not the prompt.
-    fn continue_after_limit(&mut self) {
-        self.status.limit_wait = LimitWait::Idle;
-        if self.watch.is_some() || !self.ensure_process() {
-            return;
-        }
-        self.chat.info("Limit reset. Continuing.");
-        self.start_turn(
-            crate::ids::PromptId::new_random(),
-            &[],
-            CONTINUE_PROMPT,
-            true,
-        );
-    }
+fn system_time(at: Timestamp) -> SystemTime {
+    let since =
+        std::time::Duration::try_from(at.duration_since(Timestamp::UNIX_EPOCH)).unwrap_or_default();
+    SystemTime::UNIX_EPOCH + since
+}
+
+pub(super) fn timestamp(at: SystemTime) -> Timestamp {
+    at.duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .and_then(|since| SignedDuration::try_from(since).ok())
+        .and_then(|since| Timestamp::from_duration(since).ok())
+        .unwrap_or(Timestamp::UNIX_EPOCH)
 }
 
 /// When the reached limits of the plan reset: the latest, as the turn needs all of them;

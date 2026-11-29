@@ -197,6 +197,10 @@ pub(super) enum Ask {
         key: Generation,
         session: SessionId,
     },
+    Wake {
+        key: Generation,
+        wake: Option<ipc::Wake>,
+    },
     /// Every session ends, and then the daemon.
     ShutDown,
 }
@@ -423,8 +427,13 @@ impl Connection {
             ToDaemon::Identify { key, session } if self.keys.contains_key(&key) => {
                 vec![Effect::Hub(Ask::Identify { key, session })]
             }
+            ToDaemon::Wake { key, wake } if self.keys.contains_key(&key) => {
+                vec![Effect::Hub(Ask::Wake { key, wake })]
+            }
             // A second hello, or a key not in use.
-            ToDaemon::Hello { .. } | ToDaemon::Identify { .. } => Vec::new(),
+            ToDaemon::Hello { .. } | ToDaemon::Identify { .. } | ToDaemon::Wake { .. } => {
+                Vec::new()
+            }
             ToDaemon::Act {
                 act: Act::ChangesLooked { session },
                 ..

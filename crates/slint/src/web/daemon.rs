@@ -47,7 +47,8 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
             | ToDaemon::ShutDown
             | ToDaemon::ChangeSettings(_)
             | ToDaemon::Watch { .. }
-            | ToDaemon::Unwatch(_) => {}
+            | ToDaemon::Unwatch(_)
+            | ToDaemon::Wake { .. } => {}
         }
     }
 }

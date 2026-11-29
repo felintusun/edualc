@@ -116,6 +116,8 @@ impl Driver {
                 Output::Started { .. }
                 | Output::Failed(_)
                 | Output::TurnChanged(_)
+                | Output::Waking { .. }
+                | Output::Woke { .. }
                 | Output::Ended(_) => Decoded::Log(String::new()),
             },
         }

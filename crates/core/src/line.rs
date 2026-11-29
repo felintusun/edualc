@@ -115,7 +115,9 @@ impl Connected {
                     | FromDaemon::Created { .. }
                     | FromDaemon::TurnChanged { .. }
                     | FromDaemon::Spawned { .. }
-                    | FromDaemon::HostedPeek { .. }) => early.push(message),
+                    | FromDaemon::HostedPeek { .. }
+                    | FromDaemon::Waking { .. }
+                    | FromDaemon::Woke { .. }) => early.push(message),
                 }
             }
         };

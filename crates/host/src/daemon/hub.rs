@@ -93,6 +93,7 @@ pub(super) enum Step {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Order {
     Line(String),
+    Wake(Option<crate::ipc::Wake>),
     Attach {
         key: Generation,
     },
@@ -262,6 +263,7 @@ impl Hub {
                     Step::Tell { id, command } => {
                         let command = match command {
                             Order::Line(line) => Command::Line(line),
+                            Order::Wake(wake) => Command::Wake(wake),
                             Order::Detach => Command::Detach,
                             Order::Answer {
                                 request_id,
@@ -393,6 +395,13 @@ impl Hub {
                 Some(id) => vec![Step::Tell {
                     id,
                     command: Order::Line(line),
+                }],
+                None => Vec::new(),
+            },
+            Ask::Wake { key, wake } => match self.shown_as(window, key) {
+                Some(id) => vec![Step::Tell {
+                    id,
+                    command: Order::Wake(wake),
                 }],
                 None => Vec::new(),
             },

@@ -150,7 +150,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 61;
+pub const PROTOCOL: u32 = 62;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -294,6 +294,36 @@ pub enum ToDaemon {
         target: Target,
     },
     Unwatch(Watched),
+    /// Sets the wake of the session shown under `key`, or clears it with `None`: the daemon
+    /// writes its line to the session once its time has come, whether a window shows the
+    /// session then or not. A prompt written to the session clears it.
+    Wake {
+        key: Generation,
+        wake: Option<Wake>,
+    },
+}
+
+/// A line the daemon writes to a session at a time: the session goes on by itself, without a
+/// window to start it. One per session; a later one replaces it.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wake {
+    /// By the wall clock, which goes on while the machine sleeps: a wake due during sleep comes
+    /// soon after it.
+    #[cfg_attr(test, generator(crate::ipc::generate::system_time()))]
+    pub at: SystemTime,
+    /// An encoded [`crate::agent::Command::Prompt`], as a window sends one.
+    pub line: String,
+    pub why: WakeReason,
+}
+
+/// What a wake is for, which a window shows while it waits and says once it came.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WakeReason {
+    /// The plan's usage limit stopped a turn: it goes on once the limit resets.
+    UsageLimit,
 }
 
 /// A watch, named by the window that asked for it.
@@ -671,6 +701,20 @@ pub enum FromDaemon {
         request: ActId,
         hosted: HostedId,
         steps: Vec<HostedStep>,
+    },
+    /// The session shown under `key` has a wake set, told to a window as it attaches.
+    Waking {
+        key: Generation,
+        #[cfg_attr(test, generator(crate::ipc::generate::system_time()))]
+        at: SystemTime,
+        why: WakeReason,
+    },
+    /// The session shown under `key` woke: its wake's line, the prompt `prompt`, was written,
+    /// which started a turn.
+    Woke {
+        key: Generation,
+        why: WakeReason,
+        prompt: crate::ids::PromptId,
     },
 }
 

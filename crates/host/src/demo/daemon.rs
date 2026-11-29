@@ -67,7 +67,8 @@ pub async fn run(line: Line) {
             | ToDaemon::Watch { .. }
             | ToDaemon::Unwatch(_)
             | ToDaemon::Detach { .. }
-            | ToDaemon::Identify { .. } => {}
+            | ToDaemon::Identify { .. }
+            | ToDaemon::Wake { .. } => {}
         }
     }
 }

@@ -87,6 +87,8 @@ impl<F: Frontend> App<F> {
                 self.chat.turn_changed(summary);
                 self.turn_changed();
             }
+            Output::Waking { at, why } => self.waking(at, why),
+            Output::Woke { why, prompt } => self.woke(why, prompt),
             Output::Ended(code) => {
                 if self.chat.cancel_waiting_prompts() {
                     self.view.focus_composer();

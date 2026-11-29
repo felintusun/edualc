@@ -1087,6 +1087,8 @@ mod tests {
             | crate::agent::Output::Unreadable { .. }
             | crate::agent::Output::Log(_)
             | crate::agent::Output::TurnChanged(_)
+            | crate::agent::Output::Waking { .. }
+            | crate::agent::Output::Woke { .. }
             | crate::agent::Output::Ended(_) => Vec::new(),
         };
         let line = r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[

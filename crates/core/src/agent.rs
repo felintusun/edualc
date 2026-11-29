@@ -161,6 +161,16 @@ pub enum Output {
     Log(String),
     /// A turn ended, having changed these files in its folder.
     TurnChanged(crate::changes::Summary),
+    /// The daemon holds a wake for it, to go on at `at` (see [`crate::ipc::Wake`]).
+    Waking {
+        at: web_time::SystemTime,
+        why: crate::ipc::WakeReason,
+    },
+    /// The daemon wrote its wake's line, the prompt `prompt`, which started a turn.
+    Woke {
+        why: crate::ipc::WakeReason,
+        prompt: PromptId,
+    },
     /// The process ended, with its exit code if it exited on its own.
     Ended(Option<i32>),
 }
@@ -343,6 +353,37 @@ impl Agent {
                 error: error.to_owned(),
             },
         })
+    }
+
+    /// Has the daemon send `text` as a prompt at `at` (see [`crate::ipc::Wake`]), whether this
+    /// window still shows the session then or not; `None` takes back a wake already set.
+    pub fn wake(
+        &self,
+        wake: Option<(web_time::SystemTime, &str, crate::ipc::WakeReason)>,
+    ) -> Result<(), Error> {
+        let wake = match wake {
+            Some((at, text, why)) => Some(crate::ipc::Wake {
+                at,
+                line: Command::Prompt {
+                    id: PromptId::new_random(),
+                    shell: Vec::new(),
+                    images: Vec::new(),
+                    text: text.to_owned(),
+                }
+                .encode()
+                .map_err(Error::Encode)?,
+                why,
+            }),
+            None => None,
+        };
+        link::send(
+            &self.link,
+            ToDaemon::Wake {
+                key: self.key,
+                wake,
+            },
+        )
+        .map_err(|_lost| Error::Lost)
     }
 
     pub fn pid(&self) -> Option<u32> {
