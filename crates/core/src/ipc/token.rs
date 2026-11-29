@@ -1,6 +1,7 @@
 //! The token a line shows to be let in: cleared from memory as it goes, never shown by `Debug`
 //! or `Display`, and compared in constant time.
 
+use hmac::{Hmac, KeyInit as _, Mac as _};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -9,8 +10,6 @@ use super::pairing::Fingerprint;
 
 /// Domain separator for WebSocket line authentication proofs.
 const AUTH_DOMAIN: &[u8] = b"edualc.line.auth.v1\0";
-/// SHA-256 block size in bytes (RFC 2104).
-const HMAC_BLOCK: usize = 64;
 
 /// A token.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -77,9 +76,12 @@ impl std::fmt::Debug for AuthMac {
     }
 }
 
-/// What a line says first, and nothing else until edualcd has let it in: the protocol version and
-/// an HMAC-SHA256 proof binding the token to the negotiated protocol and server certificate
-/// fingerprint, in a frame of its own so neither the token nor proof appears in any address.
+/// What a line says first, and nothing else until edualcd has let it in: the protocol, and an
+/// HMAC-SHA256 under the token of the protocol and the server certificate's fingerprint, in a
+/// frame of its own so that neither is in any address.
+///
+/// The proof is the same on every line to the same server and protocol: whoever sees one can
+/// show it again, so it is kept as secret as the token.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Auth {
@@ -136,40 +138,11 @@ fn auth_transcript(protocol: u32, fingerprint: Option<Fingerprint>) -> Vec<u8> {
     message
 }
 
-/// Computes RFC 2104 HMAC-SHA256, zeroizing the derived key pads on drop.
+/// Returns the HMAC-SHA256 of `message` under `key`.
 fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
-    let mut key_block = Zeroizing::new([0u8; HMAC_BLOCK]);
-    if key.len() > HMAC_BLOCK {
-        let digest = Sha256::digest(key);
-        for (slot, &byte) in key_block.iter_mut().zip(digest.iter()) {
-            *slot = byte;
-        }
-    } else {
-        for (slot, &byte) in key_block.iter_mut().zip(key.iter()) {
-            *slot = byte;
-        }
-    }
-
-    let mut inner_pad = Zeroizing::new([0x36u8; HMAC_BLOCK]);
-    let mut outer_pad = Zeroizing::new([0x5cu8; HMAC_BLOCK]);
-    for ((inner, outer), &key_byte) in inner_pad
-        .iter_mut()
-        .zip(outer_pad.iter_mut())
-        .zip(key_block.iter())
-    {
-        *inner ^= key_byte;
-        *outer ^= key_byte;
-    }
-
-    let mut inner_hasher = Sha256::new();
-    inner_hasher.update(inner_pad.as_slice());
-    inner_hasher.update(message);
-    let inner_digest = inner_hasher.finalize();
-
-    let mut outer_hasher = Sha256::new();
-    outer_hasher.update(outer_pad.as_slice());
-    outer_hasher.update(inner_digest);
-    outer_hasher.finalize().into()
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes a key of any length");
+    mac.update(message);
+    mac.finalize().into_bytes().into()
 }
 
 #[cfg(test)]

@@ -49,6 +49,8 @@ rcgen = { version = "0.14", default-features = false, features = ["crypto", "rin
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake", "__rustls-tls"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 sha2 = "0.11"
+# The proof a network line shows of its token (`ipc::Auth`).
+hmac = "0.13"
 # Tokens compared in constant time.
 subtle = "2.6"
 # The network line's TLS (rustls, with ring): edualcd's own certificate, pinned by its SHA-256.

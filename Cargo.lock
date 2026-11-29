@@ -2808,6 +2808,7 @@ dependencies = [
  "dirs 7.0.0",
  "futures-util",
  "gloo-timers 0.4.0",
+ "hmac",
  "image",
  "indexmap",
  "jiff",

@@ -45,9 +45,12 @@ with, by its SHA-256, whatever it names or is signed by.
 The token lets whoever holds it run Claude Code as you, so it is kept like an SSH key:
 
 - it's held in memory that is cleared when it goes, and logs never show it;
-- it's compared in constant time;
-- it's never in an address, since proxies and servers log those. A connection shows it in its
-  first frame, of at most 1 KiB and within 5 seconds, or is closed with nothing else read.
+- it isn't sent over a connection. A connection shows, in its first frame, an HMAC-SHA256 under
+  the token of the protocol and the certificate's SHA-256, of at most 1 KiB and within 5
+  seconds, or is closed with nothing else read;
+- that proof is compared in constant time, and is never in an address, since proxies and
+  servers log those. It is the same on every connection to the same daemon, so it is as secret
+  as the token.
 
 A connection that speaks another protocol is refused before the WebSocket opens. A connection is
 pinged every 15 seconds and dropped after 45 seconds in which nothing came from it.
