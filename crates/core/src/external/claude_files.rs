@@ -296,28 +296,20 @@ impl InboxMessage {
     }
 }
 
-/// `~/.claude/settings.json`, keeping keys edualc doesn't edit.
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// What edualc reads of `~/.claude/settings.json`: the default model and mode.
+#[derive(Debug, Default, Deserialize)]
 pub struct ClaudeUserSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub permissions: Option<ClaudeUserPermissions>,
-    #[serde(flatten)]
-    pub rest: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The `permissions` object of `~/.claude/settings.json`.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct ClaudeUserPermissions {
-    #[serde(
-        default,
-        rename = "defaultMode",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, rename = "defaultMode")]
     pub default_mode: Option<String>,
-    #[serde(flatten)]
-    pub rest: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]

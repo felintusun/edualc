@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use jsonc_parser::ParseOptions;
+use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
@@ -44,12 +46,10 @@ pub(crate) enum ProgramDefaultError {
     Parse {
         path: PathBuf,
         #[source]
-        source: serde_json::Error,
+        source: jsonc_parser::errors::ParseError,
     },
-    #[error("{0} contains comments; edit it by hand so they aren't lost")]
-    CommentsInJsonc(PathBuf),
-    #[error("couldn't encode settings: {0}")]
-    Encode(#[source] serde_json::Error),
+    #[error("{0} holds something other than an object where a setting goes")]
+    NotAnObject(PathBuf),
     #[error("couldn't write {path}: {source}")]
     Write {
         path: PathBuf,
@@ -287,9 +287,89 @@ fn read_text(path: &Path) -> Result<Option<String>, ProgramDefaultError> {
     }
 }
 
-fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), ProgramDefaultError> {
-    let mut encoded = serde_json::to_string_pretty(value).map_err(ProgramDefaultError::Encode)?;
-    encoded.push('\n');
+/// Reads the settings file at `path`, comments and all; `None` when there is none, or it is
+/// empty.
+fn read_settings<T: serde::de::DeserializeOwned>(
+    path: &Path,
+) -> Result<Option<T>, ProgramDefaultError> {
+    let Some(text) = read_text(path)? else {
+        return Ok(None);
+    };
+    jsonc_parser::parse_to_serde_value::<Option<T>>(&text, &ParseOptions::default()).map_err(
+        |source| ProgramDefaultError::Parse {
+            path: path.to_path_buf(),
+            source,
+        },
+    )
+}
+
+/// Sets the text at `keys` in the settings file at `path`, or removes it for `None`, leaving the
+/// rest of the file as it was written: its order, formatting and comments. An object left empty
+/// by a removal goes too.
+fn edit_settings(
+    path: &Path,
+    keys: &[&str],
+    value: Option<&str>,
+) -> Result<(), ProgramDefaultError> {
+    let text = read_text(path)?.unwrap_or_default();
+    let root = CstRootNode::parse(&text, &ParseOptions::default()).map_err(|source| {
+        ProgramDefaultError::Parse {
+            path: path.to_path_buf(),
+            source,
+        }
+    })?;
+    let not_an_object = || ProgramDefaultError::NotAnObject(path.to_path_buf());
+    let object = root.object_value_or_create().ok_or_else(not_an_object)?;
+    match value {
+        Some(value) => {
+            let Some((key, parents)) = keys.split_last() else {
+                return Ok(());
+            };
+            let mut object = object;
+            for parent in parents {
+                object = object
+                    .object_value_or_create(parent)
+                    .ok_or_else(not_an_object)?;
+            }
+            let value = CstInputValue::String(value.to_owned());
+            match object.get(key) {
+                Some(prop) => prop.set_value(value),
+                None => drop(object.append(key, value)),
+            }
+        }
+        None => remove_setting(&object, keys),
+    }
+    let mut written = root.to_string();
+    if !written.ends_with('\n') {
+        written.push('\n');
+    }
+    write_text(path, &written)
+}
+
+/// Removes the value at `keys` from `object`, and an object that leaves empty.
+fn remove_setting(object: &CstObject, keys: &[&str]) {
+    match keys {
+        [] => {}
+        [key] => {
+            if let Some(prop) = object.get(key) {
+                prop.remove();
+            }
+        }
+        [parent, rest @ ..] => {
+            let Some(child) = object.object_value(parent) else {
+                return;
+            };
+            remove_setting(&child, rest);
+            if child.properties().is_empty()
+                && let Some(prop) = object.get(parent)
+            {
+                prop.remove();
+            }
+        }
+    }
+}
+
+fn write_text(path: &Path, encoded: &str) -> Result<(), ProgramDefaultError> {
     let parent = path.parent().ok_or(ProgramDefaultError::NoFolder)?;
     let name = path.file_name().ok_or(ProgramDefaultError::NoFolder)?;
     std::fs::create_dir_all(parent).map_err(|source| ProgramDefaultError::Write {
@@ -312,14 +392,7 @@ fn clean(value: Option<String>) -> Option<String> {
 }
 
 fn read_claude_saved(path: &Path) -> Result<(Option<String>, Option<String>), ProgramDefaultError> {
-    let Some(text) = read_text(path)? else {
-        return Ok((None, None));
-    };
-    let settings: ClaudeUserSettings =
-        serde_json::from_str(&text).map_err(|source| ProgramDefaultError::Parse {
-            path: path.to_path_buf(),
-            source,
-        })?;
+    let settings = read_settings::<ClaudeUserSettings>(path)?.unwrap_or_default();
     let mode = settings
         .permissions
         .and_then(|permissions| clean(permissions.default_mode));
@@ -330,73 +403,38 @@ fn write_claude_default(
     path: &Path,
     change: ProgramDefaultChange,
 ) -> Result<(), ProgramDefaultError> {
-    let mut settings = match read_text(path)? {
-        Some(text) => serde_json::from_str::<ClaudeUserSettings>(&text).map_err(|source| {
-            ProgramDefaultError::Parse {
-                path: path.to_path_buf(),
-                source,
-            }
-        })?,
-        None => ClaudeUserSettings::default(),
-    };
     match change {
-        ProgramDefaultChange::Model(model) => settings.model = clean(model),
-        ProgramDefaultChange::Mode(mode) => {
-            let mode = clean(mode);
-            let mut permissions = settings.permissions.unwrap_or_default();
-            permissions.default_mode = mode;
-            settings.permissions =
-                if permissions.default_mode.is_none() && permissions.rest.is_empty() {
-                    None
-                } else {
-                    Some(permissions)
-                };
+        ProgramDefaultChange::Model(model) => {
+            edit_settings(path, &["model"], clean(model).as_deref())
         }
+        ProgramDefaultChange::Mode(mode) => edit_settings(
+            path,
+            &["permissions", "defaultMode"],
+            clean(mode).as_deref(),
+        ),
     }
-    write_json(path, &settings)
 }
 
 fn read_agy_saved(path: &Path) -> Result<(Option<String>, Option<String>), ProgramDefaultError> {
-    let Some(text) = read_text(path)? else {
-        return Ok((None, None));
-    };
-    let settings: AgyUserSettings =
-        serde_json::from_str(&text).map_err(|source| ProgramDefaultError::Parse {
-            path: path.to_path_buf(),
-            source,
-        })?;
+    let settings = read_settings::<AgyUserSettings>(path)?.unwrap_or_default();
     Ok((clean(settings.model), clean(settings.agent_mode)))
 }
 
 fn write_agy_default(path: &Path, change: ProgramDefaultChange) -> Result<(), ProgramDefaultError> {
-    let mut settings = match read_text(path)? {
-        Some(text) => serde_json::from_str::<AgyUserSettings>(&text).map_err(|source| {
-            ProgramDefaultError::Parse {
-                path: path.to_path_buf(),
-                source,
-            }
-        })?,
-        None => AgyUserSettings::default(),
-    };
     match change {
-        ProgramDefaultChange::Model(model) => settings.model = clean(model),
-        ProgramDefaultChange::Mode(mode) => settings.agent_mode = clean(mode),
+        ProgramDefaultChange::Model(model) => {
+            edit_settings(path, &["model"], clean(model).as_deref())
+        }
+        ProgramDefaultChange::Mode(mode) => {
+            edit_settings(path, &["agentMode"], clean(mode).as_deref())
+        }
     }
-    write_json(path, &settings)
 }
 
 fn read_opencode_saved(
     path: &Path,
 ) -> Result<(Option<String>, Option<String>), ProgramDefaultError> {
-    let Some(text) = read_text(path)? else {
-        return Ok((None, None));
-    };
-    let stripped = strip_jsonc_comments(&text);
-    let settings: OpencodeUserSettings =
-        serde_json::from_str(&stripped).map_err(|source| ProgramDefaultError::Parse {
-            path: path.to_path_buf(),
-            source,
-        })?;
+    let settings = read_settings::<OpencodeUserSettings>(path)?.unwrap_or_default();
     Ok((clean(settings.model), clean(settings.default_agent)))
 }
 
@@ -404,75 +442,14 @@ fn write_opencode_default(
     path: &Path,
     change: ProgramDefaultChange,
 ) -> Result<(), ProgramDefaultError> {
-    let mut settings = match read_text(path)? {
-        Some(text) => {
-            if has_jsonc_comments(&text) {
-                return Err(ProgramDefaultError::CommentsInJsonc(path.to_path_buf()));
-            }
-            serde_json::from_str::<OpencodeUserSettings>(&text).map_err(|source| {
-                ProgramDefaultError::Parse {
-                    path: path.to_path_buf(),
-                    source,
-                }
-            })?
-        }
-        None => OpencodeUserSettings::default(),
-    };
     match change {
-        ProgramDefaultChange::Model(model) => settings.model = clean(model),
-        ProgramDefaultChange::Mode(mode) => settings.default_agent = clean(mode),
-    }
-    write_json(path, &settings)
-}
-
-/// Returns whether `text` contains `//` or `/*` JSONC comments outside string literals.
-fn has_jsonc_comments(text: &str) -> bool {
-    strip_jsonc_comments(text) != text
-}
-
-/// Strips `//` line comments and `/* */` block comments outside JSON string literals.
-fn strip_jsonc_comments(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    let mut in_string = false;
-    let mut escaped = false;
-    while let Some(character) = chars.next() {
-        if in_string {
-            out.push(character);
-            if escaped {
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else if character == '"' {
-                in_string = false;
-            }
-            continue;
+        ProgramDefaultChange::Model(model) => {
+            edit_settings(path, &["model"], clean(model).as_deref())
         }
-        if character == '"' {
-            in_string = true;
-            out.push(character);
-        } else if character == '/' && chars.peek() == Some(&'/') {
-            chars.next();
-            for next in chars.by_ref() {
-                if next == '\n' {
-                    out.push('\n');
-                    break;
-                }
-            }
-        } else if character == '/' && chars.peek() == Some(&'*') {
-            chars.next();
-            let mut prev_star = false;
-            for next in chars.by_ref() {
-                if prev_star && next == '/' {
-                    break;
-                }
-                prev_star = next == '*';
-            }
-        } else {
-            out.push(character);
+        ProgramDefaultChange::Mode(mode) => {
+            edit_settings(path, &["default_agent"], clean(mode).as_deref())
         }
     }
-    out
 }
 
 fn claude_modes() -> Vec<DefaultOption> {
@@ -762,7 +739,7 @@ mod tests {
         );
 
         let raw = std::fs::read_to_string(&path).expect("raw");
-        assert!(raw.contains("\"FOO\": \"bar\""), "{raw}");
+        assert!(raw.contains(r#""env":{"FOO":"bar"}"#), "{raw}");
         assert!(raw.contains("\"Bash(ls)\""), "{raw}");
 
         write_claude_default(&path, ProgramDefaultChange::Model(None)).expect("clear model");
@@ -824,6 +801,24 @@ mod tests {
     }
 
     #[test]
+    fn claude_settings_change_only_where_the_key_is() {
+        let dir = scratch("claude-order");
+        let path = dir.join("settings.json");
+        let written = "{\n    \"theme\": \"dark\",\n    \"model\": \"opus\",\n    \"env\": { \"ZED\": \"1\", \"ALPHA\": \"2\" },\n    \"cleanupPeriodDays\": 30\n}\n";
+        std::fs::write(&path, written).expect("write");
+
+        write_claude_default(
+            &path,
+            ProgramDefaultChange::Model(Some("sonnet".to_owned())),
+        )
+        .expect("set model");
+
+        let raw = std::fs::read_to_string(&path).expect("raw");
+        assert_eq!(raw, written.replace("\"opus\"", "\"sonnet\""));
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
     fn agy_settings_preserves_trusted_workspaces() {
         let dir = scratch("agy");
         let path = dir.join("settings.json");
@@ -849,12 +844,12 @@ mod tests {
     }
 
     #[test]
-    fn opencode_jsonc_reads_with_comments_and_refuses_to_clobber_them() {
+    fn opencode_jsonc_keeps_its_comments_when_changed() {
         let dir = scratch("opencode");
         let path = dir.join("opencode.jsonc");
         std::fs::write(
             &path,
-            "// User comment\n{\"$schema\":\"https://opencode.ai/config.json\",\"model\":\"opencode/big-pickle\"}\n",
+            "// User comment\n{\n  \"$schema\": \"https://opencode.ai/config.json\", /* why */\n  \"model\": \"opencode/big-pickle\"\n}\n",
         )
         .expect("write");
 
@@ -862,12 +857,20 @@ mod tests {
             read_opencode_saved(&path).expect("reads commented jsonc"),
             (Some("opencode/big-pickle".to_owned()), None)
         );
-        assert!(matches!(
-            write_opencode_default(&path, ProgramDefaultChange::Mode(Some("plan".to_owned()))),
-            Err(ProgramDefaultError::CommentsInJsonc(_))
-        ));
+        write_opencode_default(&path, ProgramDefaultChange::Mode(Some("plan".to_owned())))
+            .expect("set mode");
+        assert_eq!(
+            read_opencode_saved(&path).expect("read"),
+            (
+                Some("opencode/big-pickle".to_owned()),
+                Some("plan".to_owned())
+            )
+        );
+        let raw = std::fs::read_to_string(&path).expect("raw");
+        assert!(raw.starts_with("// User comment\n"), "{raw}");
+        assert!(raw.contains("/* why */"), "{raw}");
 
-        // Plain JSON inside .jsonc updates cleanly while keeping URLs with `//` intact.
+        // A URL's `//` isn't a comment.
         std::fs::write(
             &path,
             r#"{"$schema":"https://opencode.ai/config.json","compaction":{"auto":false}}"#,

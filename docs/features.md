@@ -389,7 +389,8 @@ The settings are in five tabs:
 - **Programs:** each program's own default model and mode, read from and written to its own
   settings file (`~/.claude/settings.json`, `~/.gemini/antigravity-cli/settings.json`, or
   `~/.config/opencode/opencode.json`), with the available models and modes asked from each program
-  at runtime. Terminal sessions use the same defaults.
+  at runtime. edualc changes only the key you changed and keeps the rest of the file as you wrote
+  it, comments too. Terminal sessions use the same defaults.
 - **Sessions:** whether desktop notifications fire when another session starts waiting for you,
   whether messages from other sessions come in at once or wait until you let each
   new sender in (see [Messages that wait to be let in](#messages-that-wait-to-be-let-in)), and the

@@ -1015,26 +1015,23 @@ pub struct Request {
     pub call: ClientCall,
 }
 
-/// `~/.gemini/antigravity-cli/settings.json`, keeping keys edualc doesn't edit.
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// What edualc reads of `~/.gemini/antigravity-cli/settings.json`: the default model and mode.
+#[derive(Debug, Default, Deserialize)]
 pub struct AgyUserSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub model: Option<String>,
-    #[serde(default, rename = "agentMode", skip_serializing_if = "Option::is_none")]
+    #[serde(default, rename = "agentMode")]
     pub agent_mode: Option<String>,
-    #[serde(flatten)]
-    pub rest: serde_json::Map<String, serde_json::Value>,
 }
 
-/// `~/.config/opencode/opencode.json` or `.jsonc`, keeping keys edualc doesn't edit.
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// What edualc reads of `~/.config/opencode/opencode.json` or `.jsonc`: the default model and
+/// agent.
+#[derive(Debug, Default, Deserialize)]
 pub struct OpencodeUserSettings {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub default_agent: Option<String>,
-    #[serde(flatten)]
-    pub rest: serde_json::Map<String, serde_json::Value>,
 }
 
 /// One agent returned by `opencode debug agents`.
