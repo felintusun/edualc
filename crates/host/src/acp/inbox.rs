@@ -11,10 +11,11 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
+use super::Agent;
 use crate::external::claude_files::{InboxLine, SessionKey, SessionRecord};
 use crate::ids::SessionId;
 use crate::process;
-use crate::sessions::{ClaudeHome, MessagingName};
+use crate::sessions::{ClaudeHome, LiveStatus, MessagingName};
 
 /// The most a peer may post on one connection.
 const POSTED_BYTES: u64 = 1024 * 1024;
@@ -82,10 +83,11 @@ impl Drop for Published {
 }
 
 impl Inbox {
-    /// Opens the inbox of session `id`, working in `cwd`, named `name` for others to message,
-    /// and publishes its record in `claude`.
+    /// Opens the inbox of session `id` for `agent`, working in `cwd`, named `name` for others to
+    /// message, and publishes its record in `claude`.
     pub fn open(
         claude: &ClaudeHome,
+        agent: Agent,
         id: &SessionId,
         cwd: &Path,
         name: &MessagingName,
@@ -136,7 +138,11 @@ impl Inbox {
             proc_start: started,
             messaging_socket_path: socket.clone(),
             started_at: Some(now_ms),
-            version: Some(format!("edualc-agy {}", env!("CARGO_PKG_VERSION"))),
+            version: Some(format!(
+                "edualc-{} {}",
+                agent.program(),
+                env!("CARGO_PKG_VERSION")
+            )),
             peer_protocol: Some(1),
             peer_features: Vec::new(),
             kind: Some("interactive".to_owned()),
@@ -175,6 +181,23 @@ impl Inbox {
         self.record.name = Some(name.to_string());
         self.record.name_since = Some(now_ms);
         self.record.updated_at = Some(now_ms);
+        self.publish()
+    }
+
+    /// Updates the session's live status in its published record when it changes.
+    pub fn set_status(&mut self, status: LiveStatus) -> Result<(), Error> {
+        let label = match status {
+            LiveStatus::Waiting => "waiting",
+            LiveStatus::Busy => "busy",
+            LiveStatus::Idle | LiveStatus::Other => "idle",
+        };
+        if self.record.status.as_deref() == Some(label) {
+            return Ok(());
+        }
+        let now_ms = now_ms();
+        self.record.status = Some(label.to_owned());
+        self.record.updated_at = Some(now_ms);
+        self.record.status_updated_at = Some(now_ms);
         self.publish()
     }
 

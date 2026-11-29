@@ -240,6 +240,8 @@ pub struct LiveRecord {
     /// The process's start time, as `/proc/<pid>/stat` has it: tells a reused pid apart.
     #[serde(rename = "procStart")]
     pub proc_start: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 /// A line posted into a session's inbox, as Claude Code's own sessions post them: the token,

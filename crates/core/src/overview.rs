@@ -188,7 +188,6 @@ pub fn build_with(
                 || "Running session".to_owned(),
                 |live| live.title.clone().unwrap_or_else(|| live.name.clone()),
             );
-            let backend = matching_live.map_or(item.backend, |live| live.backend);
             waiting.push(WaitingItem {
                 opens: SessionRef::of(item),
                 project_path: item.cwd.clone(),
@@ -196,7 +195,7 @@ pub fn build_with(
                 session_title,
                 question: question.clone(),
                 since: Some(*since),
-                program: Program::of(backend, item.sign_in),
+                program: Program::of(item.backend, item.sign_in),
                 attached: item.attached,
                 approval: approval.clone(),
             });
@@ -418,11 +417,7 @@ fn build_card(
             .or_else(|| matching_live.map(|live| live.name.clone()))
             .unwrap_or_else(|| "Running session".to_owned());
         let modified = matching_saved.map_or(project.modified, |saved| saved.modified);
-        let backend = matching_saved
-            .map(|saved| saved.backend)
-            .or_else(|| matching_live.map(|live| live.backend))
-            .unwrap_or(item.backend);
-        let program = Program::of(backend, item.sign_in);
+        let program = Program::of(item.backend, item.sign_in);
         let worktree = matching_live
             .and_then(|live| live.worktree.as_ref().map(|wt| wt.name.clone()))
             .or_else(|| {
@@ -999,5 +994,36 @@ mod tests {
             .map(|c| (c.name.as_str(), c.needs_you, c.running))
             .collect();
         assert_eq!(counts, [("repo-fuzz", 1, 1), ("repo", 0, 0)]);
+    }
+
+    #[test]
+    fn hosted_backend_wins_over_a_live_record_without_a_transcript() {
+        let projects = [project("/code/beep", 100, Vec::new())];
+        let live = [live_session(7, "/code/beep", LiveStatus::Idle)];
+        let hosted = [Hosted {
+            backend: Backend::Agy,
+            ..hosted_session(
+                1,
+                7,
+                "/code/beep",
+                HostedState::Waiting {
+                    question: "Allow agy to run this command?".to_owned(),
+                    since: time(100),
+                    approval: None,
+                },
+            )
+        }];
+        let built = build(&projects, &live, &hosted, None);
+        let session = built
+            .cards
+            .first()
+            .and_then(|card| card.sessions.first())
+            .expect("a running card session");
+        assert_eq!(session.program, Program::Agy);
+        assert_eq!(session.state, Some(LiveStatus::Waiting));
+        assert_eq!(
+            built.waiting.first().map(|item| item.program),
+            Some(Program::Agy)
+        );
     }
 }

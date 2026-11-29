@@ -215,7 +215,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
     let own = Own::make(agent)?;
     let tools = UnixListener::bind(own.tool()).map_err(Error::Folder)?;
     let claude = ClaudeHome::of_user().ok_or(Error::NoClaudeHome)?;
-    let inbox = inbox::Inbox::open(&claude, &id, &cwd, &name)?;
+    let inbox = inbox::Inbox::open(&claude, agent, &id, &cwd, &name)?;
     tracing::info!(inbox = %inbox.socket().display(), %name, "the session's inbox is open");
     let program = on_path(agent.program()).ok_or(Error::NotOnPath(agent))?;
     let mut process = agent
@@ -288,6 +288,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
             }
             translator.tool_told(call, &answer);
             out.answer(call, answer).await;
+            out.sync_status(&translator);
             continue;
         }
         let ControlFlow::Continue(effects) = out.heard(&mut translator, said) else {
@@ -558,6 +559,14 @@ impl Out {
                 Effect::Subagents { conversation } => self.subagents(conversation).await,
                 Effect::Quotas { request } => self.ask_quotas(request),
             }
+        }
+        self.sync_status(translator);
+    }
+
+    /// Publishes the session's current live status in its inbox record when it changes.
+    fn sync_status(&mut self, translator: &Translator) {
+        if let Err(error) = self.inbox.set_status(translator.status()) {
+            tracing::warn!(%error, "couldn't update the session's live status");
         }
     }
 

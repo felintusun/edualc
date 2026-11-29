@@ -193,6 +193,15 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
                     .hosted
                     .iter()
                     .find(|hosted| hosted.session == session.id);
+                // What edualc's daemon hosts has live state and backend straight from the process;
+                // a session record on disk lags or defaults to Claude when there is no Claude
+                // transcript (agy, opencode).
+                let state = hosted.map_or(session.status, |hosted| match hosted.state {
+                    HostedState::Waiting { .. } => LiveStatus::Waiting,
+                    HostedState::Busy => LiveStatus::Busy,
+                    HostedState::Idle => LiveStatus::Idle,
+                });
+                let backend = hosted.map_or(session.backend, |hosted| hosted.backend);
                 Running {
                     id: session.id.clone(),
                     title: session
@@ -201,7 +210,7 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
                         .or_else(|| saved_title(&session.id))
                         .unwrap_or_else(|| session.name.clone()),
                     name: session.name.clone(),
-                    state: session.status,
+                    state,
                     worktree: session
                         .worktree
                         .as_ref()
@@ -209,7 +218,7 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
                     agents: session.agents,
                     shown: listing.shown == Some(&session.id),
                     program: Program::of(
-                        session.backend,
+                        backend,
                         hosted.map_or(SignInWith::Account, |hosted| hosted.sign_in),
                     ),
                     run_by: if hosted.is_some() {
@@ -247,10 +256,7 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
                     .map(|worktree| worktree.name.clone()),
                 agents: 0,
                 shown: listing.shown == Some(id),
-                program: Program::of(
-                    saved.map_or(hosted.backend, |saved| saved.backend),
-                    hosted.sign_in,
-                ),
+                program: Program::of(hosted.backend, hosted.sign_in),
                 run_by: RunBy::Edualc,
             }
         })
@@ -622,6 +628,65 @@ mod tests {
         assert!(programs.contains(&(id(1), Program::Agy, RunBy::Elsewhere)));
         assert!(programs.contains(&(id(2), Program::ClaudeApiKey, RunBy::Edualc)));
         assert!(programs.contains(&(id(3), Program::Claude, RunBy::Elsewhere)));
+    }
+
+    #[test]
+    fn hosted_state_and_backend_win_over_a_stale_live_record() {
+        let live = [
+            live(1, "tight-lemming-beep-1", "/code/beep", Idle),
+            live(2, "bold-otter-beep-2", "/code/beep", Idle),
+        ];
+        let hosted = [
+            Hosted {
+                id: crate::ipc::HostedId::default(),
+                session: id(1),
+                cwd: PathBuf::from("/code/beep"),
+                backend: Backend::Agy,
+                sign_in: SignInWith::Account,
+                attached: false,
+                parent: None,
+                doing: String::new(),
+                steps: 0,
+                state: crate::ipc::HostedState::Busy,
+            },
+            Hosted {
+                id: crate::ipc::HostedId::default(),
+                session: id(2),
+                cwd: PathBuf::from("/code/beep"),
+                backend: Backend::Opencode,
+                sign_in: SignInWith::Account,
+                attached: false,
+                parent: None,
+                doing: String::new(),
+                steps: 0,
+                state: crate::ipc::HostedState::Waiting {
+                    question: "Allow opencode to run this command?".to_owned(),
+                    since: SystemTime::UNIX_EPOCH,
+                    approval: None,
+                },
+            },
+        ];
+        let rows = rows(&Listing {
+            hosted: &hosted,
+            ..listing(None, &live, &[], "")
+        });
+        let found: Vec<(SessionId, LiveStatus, Program)> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Running(running) => Some((running.id.clone(), running.state, running.program)),
+                Row::RunningHeading { .. }
+                | Row::EarlierHeading { .. }
+                | Row::Earlier(_)
+                | Row::OlderToggle { .. } => None,
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (id(2), Waiting, Program::Opencode),
+                (id(1), Busy, Program::Agy),
+            ]
+        );
     }
 
     #[test]

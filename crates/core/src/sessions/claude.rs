@@ -354,9 +354,12 @@ pub fn live(home: &ClaudeHome) -> Vec<LiveSession> {
                     agents: transcript
                         .as_deref()
                         .map_or(0, |transcript| running_agents(transcript, SystemTime::now())),
-                    backend: transcript
+                    backend: record
+                        .version
                         .as_deref()
-                        .map_or(crate::provider::Backend::Claude, backend_of),
+                        .and_then(backend_from_version)
+                        .or_else(|| transcript.as_deref().map(backend_of))
+                        .unwrap_or(crate::provider::Backend::Claude),
                     id: record.session_id,
                     cwd: record.cwd,
                     name: record.name,
@@ -377,6 +380,18 @@ pub fn live(home: &ClaudeHome) -> Vec<LiveSession> {
         (urgency, session.name.clone())
     });
     sessions
+}
+
+/// Returns the ACP backend named in a live session record's `version` field written by
+/// edualc's ACP inbox (`"edualc-agy ..."`, `"edualc-opencode ..."`), if any.
+#[cfg(not(target_arch = "wasm32"))]
+fn backend_from_version(version: &str) -> Option<crate::provider::Backend> {
+    let program = version.strip_prefix("edualc-")?.split_whitespace().next()?;
+    match program {
+        "agy" => Some(crate::provider::Backend::Agy),
+        "opencode" => Some(crate::provider::Backend::Opencode),
+        _ => None,
+    }
 }
 
 /// How long a subagent's transcript may go unwritten and the agent still count as running.
@@ -608,6 +623,19 @@ mod tests {
             .expect("a transcript");
         assert_eq!(saved(&home, &unknown), Saved::Unplaced);
         std::fs::remove_dir_all(&scratch).expect("the scratch folder goes");
+    }
+
+    #[test]
+    fn backend_from_version_identifies_acp_inboxes() {
+        assert_eq!(
+            backend_from_version("edualc-agy 0.1.0"),
+            Some(crate::provider::Backend::Agy)
+        );
+        assert_eq!(
+            backend_from_version("edualc-opencode 0.1.0"),
+            Some(crate::provider::Backend::Opencode)
+        );
+        assert_eq!(backend_from_version("2.1.322"), None);
     }
 
     #[test]

@@ -26,6 +26,7 @@ use crate::external::wire::{
     ResultKind, System, ToolName, TurnResult, Usage, UserContent, UserLine,
 };
 use crate::ids::{MessageId, RequestId, SessionId, ToolUseId};
+use crate::sessions::LiveStatus;
 use crate::settings::PeerMessages;
 
 pub(super) use calls::named;
@@ -262,6 +263,17 @@ impl Translator {
             forms: HashMap::new(),
             last_quotas: None,
             turn_tools: 0,
+        }
+    }
+
+    /// Returns the session's live status for its published record.
+    pub fn status(&self) -> LiveStatus {
+        if !self.permissions.is_empty() || !self.waiting.is_empty() || !self.forms.is_empty() {
+            LiveStatus::Waiting
+        } else if self.busy {
+            LiveStatus::Busy
+        } else {
+            LiveStatus::Idle
         }
     }
 
