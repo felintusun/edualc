@@ -65,6 +65,10 @@ pub struct SessionKey {
 pub struct ClaudeJson {
     #[serde(default)]
     pub projects: HashMap<PathBuf, Project>,
+    /// Whether Claude in Chrome is on in a session that doesn't say. Interactive Claude Code
+    /// follows it; `claude -p` (2.1.329) doesn't, and takes `--chrome` instead.
+    #[serde(default, rename = "claudeInChromeDefaultEnabled")]
+    pub chrome_by_default: bool,
 }
 
 /// A folder in `~/.claude.json`.

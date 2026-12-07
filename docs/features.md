@@ -15,6 +15,10 @@ Claude Code's sandbox for its commands (bubblewrap) and Remote Control work as t
 terminal. Some features need what only one program offers; [agy and opencode](#agy-and-opencode)
 lists what differs.
 
+Claude in Chrome is on in a Claude Code session here when you turned it on by default
+(`claudeInChromeDefaultEnabled` in `.claude.json`), as in the terminal: edualc passes `--chrome`,
+since Claude Code doesn't follow that default in the mode edualc runs it in.
+
 edualc keeps its own parts private. Only you can read its daemon's socket and its state files,
 and it listens on the network only if you ask it to ([remote.md](remote.md)). Images are decoded
 in a separate, locked-down process (see [Images](#images)).

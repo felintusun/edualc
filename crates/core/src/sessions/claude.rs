@@ -62,6 +62,32 @@ impl ClaudeHome {
         &self.global_config
     }
 
+    /// Reads `.claude.json`; `None` where it is missing, isn't that file, or doesn't parse,
+    /// which is logged.
+    pub fn read_global_config(&self) -> Option<crate::external::claude_files::ClaudeJson> {
+        let path = &self.global_config;
+        let small = std::fs::metadata(path).is_ok_and(|metadata| {
+            metadata.is_file() && metadata.len() <= super::GLOBAL_CONFIG_BYTES
+        });
+        if !small {
+            return None;
+        }
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) => {
+                tracing::warn!(%error, "couldn't read ~/.claude.json");
+                return None;
+            }
+        };
+        match serde_json::from_str(&text) {
+            Ok(claude) => Some(claude),
+            Err(error) => {
+                tracing::warn!(%error, "~/.claude.json doesn't parse");
+                None
+            }
+        }
+    }
+
     /// Returns `~/.claude/settings.json` (or `settings.json` in `$CLAUDE_CONFIG_DIR`).
     pub fn user_settings(&self) -> PathBuf {
         self.dir.join("settings.json")
@@ -510,6 +536,32 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn chrome_by_default_is_read_from_claude_json() {
+        let dir = std::env::temp_dir().join(format!("edualc-chrome-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        let home = ClaudeHome::moved_to(dir.clone());
+        let chrome = |text: &str| {
+            std::fs::write(home.global_config(), text).expect("written");
+            home.read_global_config()
+                .map(|claude| claude.chrome_by_default)
+        };
+        // As Claude Code 2.1.329 writes it, beside its other keys.
+        assert_eq!(
+            chrome(
+                r#"{"cachedChromeExtensionInstalled":true,"claudeInChromeDefaultEnabled":true,"projects":{}}"#
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            chrome(r#"{"claudeInChromeDefaultEnabled":false}"#),
+            Some(false)
+        );
+        assert_eq!(chrome(r#"{"projects":{}}"#), Some(false));
+        assert_eq!(chrome("not json"), None);
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
+    }
 
     #[test]
     fn the_browser_demos_transcripts_read_as_transcripts() {

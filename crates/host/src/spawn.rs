@@ -125,6 +125,14 @@ pub fn spawn(launch: &Launch, runtime: &tokio::runtime::Handle) -> Result<Spawne
     }
     let name = MessagingName::of(launch.conversation.id(), &cwd);
     command.arg(format!("--name={name}"));
+    // The terminal's Claude Code turns Claude in Chrome on by `.claude.json`'s default, which
+    // `claude -p` passes over: we say it, so a session here has the browser it has there.
+    if crate::sessions::ClaudeHome::of_user()
+        .and_then(|home| home.read_global_config())
+        .is_some_and(|claude| claude.chrome_by_default)
+    {
+        command.arg("--chrome");
+    }
     if let Some(model) = &launch.model {
         command.arg(format!("--model={}", model_name(model)?));
     }

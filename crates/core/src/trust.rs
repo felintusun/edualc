@@ -11,9 +11,9 @@ use rustix::fs::{Mode, OFlags};
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::external::acp::OpencodeProjectConfig;
-use crate::external::claude_files::{ClaudeJson, Hook, McpJson, ProjectSettings};
+use crate::external::claude_files::{Hook, McpJson, ProjectSettings};
 use crate::ipc::{HookAction, Runs};
-use crate::sessions::{self, ClaudeHome};
+use crate::sessions::ClaudeHome;
 use crate::settings::Settings;
 
 /// The most of a folder's settings file read: one larger isn't one.
@@ -41,32 +41,15 @@ fn within(folder: &Path, trusted: &[PathBuf]) -> bool {
 
 /// Lists the folders whose trust dialog was accepted in the terminal.
 fn accepted_folders(home: &ClaudeHome) -> Vec<PathBuf> {
-    let path = home.global_config();
-    let small = std::fs::metadata(path).is_ok_and(|metadata| {
-        metadata.is_file() && metadata.len() <= sessions::GLOBAL_CONFIG_BYTES
-    });
-    if !small {
-        return Vec::new();
-    }
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => {
-            tracing::warn!(%error, "couldn't read ~/.claude.json; no folder counts as trusted");
-            return Vec::new();
-        }
-    };
-    match serde_json::from_str::<ClaudeJson>(&text) {
-        Ok(claude) => claude
+    // Unread, no folder counts as trusted.
+    home.read_global_config().map_or_else(Vec::new, |claude| {
+        claude
             .projects
             .into_iter()
             .filter(|(_, project)| project.accepted)
             .map(|(folder, _)| folder)
-            .collect(),
-        Err(error) => {
-            tracing::warn!(%error, "~/.claude.json doesn't parse; no folder counts as trusted");
-            Vec::new()
-        }
-    }
+            .collect()
+    })
 }
 
 /// Lists what `folder`'s own configuration would have Claude Code run or set there: hooks,
