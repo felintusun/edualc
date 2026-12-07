@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use super::App;
-use crate::editor::Editor;
+use crate::editor::{Editor, Found};
 use crate::ids::SessionId;
 use crate::present::{Frontend, Seat};
 use crate::settings;
@@ -19,8 +19,8 @@ pub(super) struct Choices {
 impl Choices {
     /// Offers the editors `found`, and the one `kept` in the settings if it isn't among them.
     /// Folders open in the one kept, else in the first found.
-    pub(super) fn of(found: &[Editor], kept: Option<&Editor>) -> Self {
-        let mut offered = found.to_vec();
+    pub(super) fn of(found: &[Found], kept: Option<&Editor>) -> Self {
+        let mut offered: Vec<Editor> = found.iter().map(|found| found.editor.clone()).collect();
         if let Some(kept) = kept
             && !offered.contains(kept)
         {
@@ -54,7 +54,7 @@ impl<F: Frontend> App<F> {
 
     pub(super) fn open_session_in_editor(&mut self, id: &SessionId) {
         if let Some(folder) = self.session_folder(id) {
-            self.open_folder_in_editor(folder);
+            self.open_path_in_editor(folder);
         }
     }
 
@@ -64,13 +64,14 @@ impl<F: Frontend> App<F> {
             None => self.location.cwd().map(std::path::Path::to_path_buf),
         };
         if let Some(folder) = folder {
-            self.open_folder_in_editor(folder);
+            self.open_path_in_editor(folder);
         }
     }
 
-    fn open_folder_in_editor(&mut self, folder: PathBuf) {
+    /// Opens a folder or a file in the editor chosen, if there is one.
+    pub(super) fn open_path_in_editor(&mut self, path: PathBuf) {
         if let Some(editor) = self.editor_choices().chosen().cloned() {
-            self.view.seat(Seat::OpenInEditor { editor, folder });
+            self.view.seat(Seat::OpenInEditor { editor, path });
         }
     }
 }

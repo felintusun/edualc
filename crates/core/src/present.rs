@@ -77,10 +77,10 @@ pub enum Seat {
     FocusWindowOf { pid: u32 },
     /// Opens a session's folder in the desktop's file manager.
     OpenFolder(std::path::PathBuf),
-    /// Starts `editor` on a session's folder.
+    /// Starts `editor` on a folder or a file: a session's folder, `config.toml`.
     OpenInEditor {
         editor: crate::editor::Editor,
-        folder: std::path::PathBuf,
+        path: std::path::PathBuf,
     },
 }
 

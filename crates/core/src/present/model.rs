@@ -404,6 +404,13 @@ pub struct ProgramChoice {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DoctorRow {
+    pub label: String,
+    pub value: String,
+    pub found: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionRow {
     pub kind: SessionRowKind,
     pub id: String,
@@ -840,6 +847,12 @@ pub struct Preferences {
     pub api_key_kept: bool,
     pub api_key_note: String,
     pub new_projects_in: String,
+    pub doctor_loading: bool,
+    pub doctor_daemon: String,
+    pub doctor_programs: Vec<DoctorRow>,
+    pub doctor_editors: Vec<DoctorRow>,
+    pub doctor_files: Vec<DoctorRow>,
+    pub can_open_config: bool,
     pub program_defaults: Vec<ProgramDefaultRow>,
 }
 

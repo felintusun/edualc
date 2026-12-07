@@ -150,7 +150,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 58;
+pub const PROTOCOL: u32 = 59;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -410,6 +410,36 @@ pub enum Read {
     /// Where a session's transcript is kept, and the folder it was started in: `Answer::Saved`.
     /// The Android app asks this to open a session before it knows the folder.
     Saved(SessionId),
+    /// What edualcd finds on its machine, for Settings' Doctor: `Answer::Doctor`.
+    Doctor,
+}
+
+/// What edualcd finds on its machine: itself, the programs, and where the settings are kept.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Doctor {
+    /// The edualcd that runs, or why it can't tell.
+    #[cfg_attr(test, generator(crate::ipc::generate::path_result()))]
+    pub daemon: Result<PathBuf, String>,
+    /// Each program, with where edualcd finds it.
+    pub programs: Vec<FoundProgram>,
+    /// `config.toml`, or why there is no folder for it.
+    #[cfg_attr(test, generator(crate::ipc::generate::path_result()))]
+    pub config: Result<PathBuf, String>,
+    /// `state.json`, or why there is no folder for it.
+    #[cfg_attr(test, generator(crate::ipc::generate::path_result()))]
+    pub state: Result<PathBuf, String>,
+}
+
+/// A program and where it was found; `None` where it wasn't.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FoundProgram {
+    pub backend: crate::provider::Backend,
+    #[cfg_attr(test, generator(crate::ipc::generate::optional_path()))]
+    pub path: Option<PathBuf>,
 }
 
 /// Why a session's changes weren't read: the daemon's words.
@@ -484,6 +514,7 @@ pub enum Answer {
     ProviderUsage(ProviderUsage),
     ProgramDefaults(ProgramDefaults),
     Saved(Saved),
+    Doctor(Doctor),
 }
 
 /// A choice offered for a program's default model or mode.

@@ -157,6 +157,14 @@ export struct ProgramChoice {
     detail: string,
 }
 
+// One thing Settings' Doctor looked for: its name, where it is or why it wasn't found, and
+// whether it was.
+export struct DoctorRow {
+    label: string,
+    value: string,
+    found: bool,
+}
+
 export struct SessionRow {
     kind: SessionRowKind,
     id: string,

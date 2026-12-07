@@ -719,6 +719,24 @@ fn load_at(paths: &Paths) -> Result<Kept, Error> {
     })
 }
 
+/// Returns where `config.toml` is kept.
+///
+/// # Errors
+/// There is no configuration or state folder.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn config_file() -> Result<PathBuf, Error> {
+    Ok(Paths::of_user()?.config)
+}
+
+/// Returns where `state.json` is kept.
+///
+/// # Errors
+/// There is no configuration or state folder.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn state_file() -> Result<PathBuf, Error> {
+    Ok(Paths::of_user()?.state)
+}
+
 /// Reads the kept settings; the defaults if none were kept yet.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load() -> Result<Settings, Error> {

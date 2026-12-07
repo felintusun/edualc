@@ -73,52 +73,32 @@ impl Editor {
             if program.components().count() > 1 {
                 return program.is_file().then(|| program.clone());
             }
-            return find_on(path, program.as_os_str());
+            return crate::on_path::find_in(path, program.as_os_str());
         }
         self.launchers()
             .iter()
-            .find_map(|launcher| find_on(path, std::ffi::OsStr::new(launcher)))
+            .find_map(|launcher| crate::on_path::find_in(path, std::ffi::OsStr::new(launcher)))
     }
 
     /// Returns the known editors on `path`, the value of a `PATH` variable.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn found_on(path: &std::ffi::OsStr) -> Vec<Self> {
+    pub fn found_on(path: &std::ffi::OsStr) -> Vec<Found> {
         Self::KNOWN
             .into_iter()
-            .filter(|editor| editor.program_on(path).is_some())
+            .filter_map(|editor| {
+                editor
+                    .program_on(path)
+                    .map(|program| Found { editor, program })
+            })
             .collect()
     }
 }
 
-/// Returns the first program called `name` in `path`'s folders.
-#[cfg(not(target_arch = "wasm32"))]
-fn find_on(path: &std::ffi::OsStr, name: &std::ffi::OsStr) -> Option<PathBuf> {
-    std::env::split_paths(path).find_map(|folder| runnable_in(&folder, name))
-}
-
-#[cfg(all(unix, not(target_arch = "wasm32")))]
-fn runnable_in(folder: &std::path::Path, name: &std::ffi::OsStr) -> Option<PathBuf> {
-    let candidate = folder.join(name);
-    candidate.is_file().then_some(candidate)
-}
-
-/// Windows finds a program named without its ending by trying the endings in `PATHEXT`; we try
-/// the three editors' launchers have: `subl.exe`, `code.cmd`, an IDE's `idea.bat`.
-#[cfg(windows)]
-fn runnable_in(folder: &std::path::Path, name: &std::ffi::OsStr) -> Option<PathBuf> {
-    let named = folder.join(name);
-    if named.extension().is_some() && named.is_file() {
-        return Some(named);
-    }
-    ["exe", "cmd", "bat"]
-        .into_iter()
-        .map(|ending| {
-            let mut file = named.clone().into_os_string();
-            file.push(".");
-            file.push(ending);
-            PathBuf::from(file)
-        })
-        .find(|candidate| candidate.is_file())
+/// An editor found, and the program that starts it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub editor: Editor,
+    pub program: PathBuf,
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -143,9 +123,18 @@ mod tests {
         #[cfg(unix)]
         let files = ["code", "zeditor", "idea64", "notes.txt"];
         let (folder, path) = folder_with("editors-found", &files);
+        let found = Editor::found_on(&path);
+        let found = found
+            .iter()
+            .map(|found| (found.editor.clone(), found.program.clone()))
+            .collect::<Vec<_>>();
         assert_eq!(
-            Editor::found_on(&path),
-            [Editor::VsCode, Editor::Zed, Editor::Idea]
+            found,
+            [
+                (Editor::VsCode, folder.join(files[0])),
+                (Editor::Zed, folder.join(files[1])),
+                (Editor::Idea, folder.join(files[2])),
+            ]
         );
         std::fs::remove_dir_all(&folder).expect("cleaned up");
     }

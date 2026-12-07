@@ -198,7 +198,8 @@ impl Inbox {
                     | ipc::Answer::Diff(_)
                     | ipc::Answer::ProviderUsage(_)
                     | ipc::Answer::ProgramDefaults(_)
-                    | ipc::Answer::Saved(_)) => other,
+                    | ipc::Answer::Saved(_)
+                    | ipc::Answer::Doctor(_)) => other,
                 };
                 Some(Event::Answered {
                     request,

@@ -4,7 +4,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { FocusArea, HanLanguage, PeerMessages, Program, SendKey, SignInState } from "types.slint";
+import { DoctorRow, FocusArea, HanLanguage, PeerMessages, Program, SendKey, SignInState } from "types.slint";
 import { Focus, Preferences, Session } from "state.slint";
 import { AreaFence, Caption, Field, Icon, IconButton, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 
@@ -62,7 +62,35 @@ component Explanation inherits Small {
 }
 
 // The settings' groups, one shown at a time.
-enum SettingsTab { input, programs, sessions, account, daemon }
+enum SettingsTab { input, programs, sessions, account, daemon, doctor }
+
+// What the Doctor found of one thing: its name, and where it is or why it wasn't found.
+component DoctorLine inherits HorizontalLayout {
+    in property <DoctorRow> entry;
+    spacing: Theme.space-s;
+    accessible-role: text;
+    accessible-label: root.entry.label + ": " + root.entry.value;
+    Icon {
+        source: root.entry.found ? @image-url("@lucide/circle-check.svg") : @image-url("@lucide/circle-x.svg");
+        tint: root.entry.found ? Theme.accent : Theme.text-tertiary;
+        width: Theme.icon-small;
+        y: (label.preferred-height - self.height) / 2;
+    }
+    label := Text {
+        text: root.entry.label;
+        color: Theme.text;
+        width: 8.5rem;
+        overflow: elide;
+        accessible-role: none;
+    }
+    Small {
+        text: root.entry.value;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+        min-width: 0px;
+        accessible-role: none;
+    }
+}
 
 export component SettingsPanel inherits Rectangle {
     callback close;
@@ -75,6 +103,7 @@ export component SettingsPanel inherits Rectangle {
         { tab: SettingsTab.sessions, label: "Sessions" },
         { tab: SettingsTab.account, label: "Account" },
         { tab: SettingsTab.daemon, label: "Daemon" },
+        { tab: SettingsTab.doctor, label: "Doctor" },
     ];
     property <bool> knows-account: Session.email != "" || Session.organization != "" || Session.provider != "" || Session.version != "" || Session.cost != "";
     preferred-height: panel-layout.preferred-height;
@@ -148,6 +177,9 @@ export component SettingsPanel inherits Rectangle {
                     root.shown-tab = entry.tab;
                     if entry.tab == SettingsTab.programs {
                         Preferences.load-program-defaults();
+                    }
+                    if entry.tab == SettingsTab.doctor {
+                        Preferences.load-doctor();
                     }
                 }
                 HorizontalLayout {
@@ -551,6 +583,62 @@ export component SettingsPanel inherits Rectangle {
                             text: "Cancel";
                             horizontal-stretch: 0;
                             clicked => { root.confirming-shutdown = false; }
+                        }
+                    }
+                }
+                if root.shown-tab == SettingsTab.doctor: VerticalLayout {
+                    spacing: Theme.space-xs;
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            spacing: Theme.space-xs;
+                            Heading {
+                                text: "Programs";
+                            }
+                            Explanation {
+                                text: Preferences.doctor-loading ? "Looking…" : "As edualc's daemon finds them, at " + Preferences.doctor-daemon;
+                            }
+                        }
+                        IconButton {
+                            icon: @image-url("@lucide/refresh-cw.svg");
+                            label: "Look again";
+                            y: 0px;
+                            clicked => { Preferences.load-doctor(); }
+                        }
+                    }
+                    for row in Preferences.doctor-programs: DoctorLine {
+                        entry: row;
+                    }
+                    Rectangle {
+                        height: Theme.space-m;
+                    }
+                    Heading {
+                        text: "Editors";
+                    }
+                    Explanation {
+                        text: "As this window found them when it opened.";
+                    }
+                    for row in Preferences.doctor-editors: DoctorLine {
+                        entry: row;
+                    }
+                    Rectangle {
+                        height: Theme.space-m;
+                    }
+                    Heading {
+                        text: "Files";
+                    }
+                    for row in Preferences.doctor-files: DoctorLine {
+                        entry: row;
+                    }
+                    if Preferences.can-open-config && Preferences.open-in != "": HorizontalLayout {
+                        alignment: start;
+                        TextButton {
+                            text: "Open config.toml";
+                            horizontal-stretch: 0;
+                            may-shorten: true;
+                            clicked => { Preferences.open-config(); }
                         }
                     }
                 }

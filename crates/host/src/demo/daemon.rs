@@ -158,8 +158,26 @@ fn read_for(outbox: &Sender<FromDaemon>, request: ActId, read: Read) {
             modes: Vec::new(),
             note: Some("The demo has no program settings to edit.".to_owned()),
         }),
+        Read::Doctor => Answer::Doctor(demo_doctor()),
     };
     tell(outbox, FromDaemon::Answer { request, answer });
+}
+
+/// Returns what the demo's daemon finds: no programs and no files, as it runs none.
+pub(crate) fn demo_doctor() -> crate::ipc::Doctor {
+    let none = || Err("The demo keeps nothing.".to_owned());
+    crate::ipc::Doctor {
+        daemon: none(),
+        programs: crate::provider::Backend::ALL
+            .into_iter()
+            .map(|backend| crate::ipc::FoundProgram {
+                backend,
+                path: None,
+            })
+            .collect(),
+        config: none(),
+        state: none(),
+    }
 }
 
 /// Returns one of the demo's folders, or why a path isn't one.

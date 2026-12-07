@@ -100,26 +100,26 @@ async fn done(seat: Seat) -> Option<Event> {
             .err()
             .map(|error| Event::SeatFailed(error.to_string())),
         Seat::OpenFolder(folder) => open_folder(&folder).await.err().map(Event::SeatFailed),
-        Seat::OpenInEditor { editor, folder } => open_in_editor(&editor, &folder)
-            .err()
-            .map(Event::SeatFailed),
+        Seat::OpenInEditor { editor, path } => {
+            open_in_editor(&editor, &path).err().map(Event::SeatFailed)
+        }
     }
 }
 
-/// Starts `editor` on `folder`.
+/// Starts `editor` on `opened`, a folder or a file.
 ///
 /// # Errors
 /// What to tell: the editor isn't on PATH any more, or didn't start.
-fn open_in_editor(editor: &Editor, folder: &Path) -> Result<(), String> {
+fn open_in_editor(editor: &Editor, opened: &Path) -> Result<(), String> {
     let name = editor.name();
-    let shown = folder.display();
+    let shown = opened.display();
     let path = std::env::var_os("PATH").unwrap_or_default();
     let program = editor
         .program_on(&path)
         .ok_or_else(|| format!("couldn't open {shown} in {name}: it isn't on PATH"))?;
     let mut command = std::process::Command::new(&program);
     command
-        .arg(folder)
+        .arg(opened)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());

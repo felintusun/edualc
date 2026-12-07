@@ -7,7 +7,9 @@ The README has the short version. This page describes everything the window does
 A session runs Claude Code, agy (Google's Antigravity CLI) or opencode; **New session** asks
 which. edualc offers only those on your PATH (Claude Code also where `CLAUDE_BIN` names it), as
 its daemon finds them when the window connects: the others don't show in **New session**, **Clean
-up sessions**, the usage panel or settings. Each is the same program you run in a terminal, with your rights, your sign-in and your
+up sessions**, the usage panel or settings. On Windows a program is found as `.exe`, `.cmd` or
+`.bat`, as npm installs opencode as `opencode.cmd`. Settings → Doctor shows where each was found.
+Each is the same program you run in a terminal, with your rights, your sign-in and your
 settings (`~/.claude`, `~/.gemini`, opencode's own). edualc adds no sandbox of its own, and
 Claude Code's sandbox for its commands (bubblewrap) and Remote Control work as they do in a
 terminal. Some features need what only one program offers; [agy and opencode](#agy-and-opencode)
@@ -265,7 +267,7 @@ for the rest of the session. In the settings you can let all messages come in wi
 instead.
 
 An agy or opencode session can also ask your permission (via its `start_session` tool) to start
-a new Claude Code, agy or opencode session in the same repository. The new session and its parent
+a new session of any installed program in the same repository. The new session and its parent
 can message each other straight away, and a session started by another session can't start
 further sessions. These limits are the tool's: a session that may run commands can start a
 session in other ways, as far as its program lets it. Any child session started this way appears in the parent's running-tasks chip
@@ -425,7 +427,7 @@ edualc changes only the key you changed and keeps your comments. What edualc kee
 (folders opened, pinned, hidden or trusted, the composer's height) is in
 `~/.local/state/edualc/state.json`.
 
-The settings are in five tabs:
+The settings are in six tabs:
 
 - **Input:** Enter sends, or Ctrl+Enter does, if you'd rather Enter started a new line; text size
   (zoom, 70% to 200%, also with Ctrl+=, Ctrl+- and Ctrl+0); and the
@@ -447,6 +449,10 @@ The settings are in five tabs:
 - **Daemon:** shut down edualc's daemon. It runs the sessions of every window, and a newly
   installed edualc takes over only after it shuts down. Shutting it down ends every session in
   every window; you can continue them from their project in the next window you open.
+- **Doctor:** what edualc finds, looked for again each time you open the tab: the edualcd that
+  runs, where its daemon finds Claude Code, agy and opencode, where this window found each
+  editor, and where `config.toml` and `state.json` are. **Open config.toml** opens it in your
+  editor, from a window on the daemon's machine.
 
 ## agy and opencode
 

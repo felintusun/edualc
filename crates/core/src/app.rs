@@ -11,7 +11,7 @@ use async_channel::{Receiver, Sender};
 use crate::agent::{Agent, Output};
 use crate::chat::{Change, Chat, ImageKey};
 use crate::decode::{Picture, Pixels};
-use crate::editor::Editor;
+use crate::editor;
 use crate::external::wire::{self, ControlRequest, ToolName, TranscriptLine};
 use crate::folder::Folder;
 use crate::ids::{PromptId, RequestId, SessionId};
@@ -35,6 +35,7 @@ mod api_key;
 mod asks;
 mod changes;
 mod composer;
+mod doctor;
 mod folder_trust;
 #[cfg_attr(target_arch = "wasm32", path = "app/web_images.rs")]
 mod images;
@@ -207,6 +208,8 @@ pub enum Event {
     },
     /// A program's own default model and mode and runtime choices, for Settings.
     ProgramDefaultsRead(ipc::ProgramDefaults),
+    /// What edualcd finds, for Settings' Doctor.
+    DoctorRead(ipc::Doctor),
     /// The network line to edualcd was lost and is being reached again. What was asked on it
     /// goes unanswered; the sessions it ran for this window run on there.
     LineLost,
@@ -499,6 +502,10 @@ pub enum Action {
     Notifications(bool),
     /// Sets the editor folders open in, by its place among those offered.
     ChooseEditor(usize),
+    /// Asks edualcd what it finds, for Settings' Doctor.
+    LoadDoctor,
+    /// Opens `config.toml` in the editor chosen.
+    OpenConfig,
     /// Reads each program's own default model and mode and asks each program for its options.
     LoadProgramDefaults,
     /// Writes a program's default model to its own settings file (`0` clears to program default).
@@ -1054,6 +1061,8 @@ enum Reading {
     ProviderUsage { backend: provider::Backend },
     /// A program's own default model and mode, for Settings.
     ProgramDefaults,
+    /// What edualcd finds, for Settings' Doctor.
+    Doctor,
 }
 
 impl Reading {
@@ -1164,6 +1173,12 @@ impl Reading {
                 };
                 Some(Event::ProgramDefaultsRead(defaults))
             }
+            Self::Doctor => {
+                let ipc::Answer::Doctor(doctor) = answer else {
+                    return None;
+                };
+                Some(Event::DoctorRead(doctor))
+            }
         }
     }
 }
@@ -1230,7 +1245,9 @@ pub struct App<F: Frontend> {
     /// The programs on PATH when the window connected.
     available_backends: Vec<provider::Backend>,
     /// The editors on the window's PATH as it opened.
-    found_editors: Vec<Editor>,
+    found_editors: Vec<editor::Found>,
+    /// `config.toml` as the doctor last told it, where this window can open it.
+    config_file: Option<PathBuf>,
     /// What the start-page project filter holds.
     start_filter: String,
     /// What the list of sessions is narrowed to.
@@ -1396,6 +1413,7 @@ impl<F: Frontend> App<F> {
             default_backend: backend,
             available_backends,
             found_editors,
+            config_file: None,
             start_filter: String::new(),
             session_filter: String::new(),
             show_older_sessions: false,
@@ -1683,6 +1701,7 @@ impl<F: Frontend> App<F> {
             Event::ProgramDefaultsRead(defaults) => {
                 self.program_defaults_read(defaults);
             }
+            Event::DoctorRead(doctor) => self.doctor_read(&doctor),
         }
         ControlFlow::Continue(())
     }
@@ -1933,6 +1952,12 @@ impl<F: Frontend> App<F> {
                 self.change_settings(settings::Change::Notifications(enabled));
             }
             Action::ChooseEditor(index) => self.choose_editor(index),
+            Action::LoadDoctor => self.load_doctor(),
+            Action::OpenConfig => {
+                if let Some(config) = self.config_file.clone() {
+                    self.open_path_in_editor(config);
+                }
+            }
             Action::LoadProgramDefaults => self.load_program_defaults(),
             Action::SetProgramDefaultModel { backend, index } => {
                 self.set_program_default_model(backend, index);
@@ -2509,7 +2534,7 @@ pub struct Desktop {
     /// Claude Code's folder, for a window on the daemon's machine, which can read it.
     claude_home: Option<ClaudeHome>,
     /// The editors on this window's PATH; none where the window can't start programs.
-    editors: Vec<Editor>,
+    editors: Vec<editor::Found>,
 }
 
 impl Desktop {
@@ -2521,7 +2546,7 @@ impl Desktop {
         text_size: f32,
         finds_windows: bool,
         claude_home: Option<ClaudeHome>,
-        editors: Vec<Editor>,
+        editors: Vec<editor::Found>,
     ) -> Self {
         Self {
             finds_windows,
@@ -2574,6 +2599,7 @@ mod tests {
 
     use crate::agent;
     use crate::call::{self, AcpCall, AcpOption, AcpOptionKind};
+    use crate::editor::Editor;
     use crate::ids::ToolUseId;
     use crate::ipc::Runs;
     use crate::present;
@@ -4300,6 +4326,13 @@ mod tests {
             settings: Settings,
             editors: Vec<Editor>,
         ) -> Self {
+            let editors = editors
+                .into_iter()
+                .map(|editor| editor::Found {
+                    program: PathBuf::from(format!("/usr/bin/{}", editor.name())),
+                    editor,
+                })
+                .collect();
             let (events_tx, events_rx) = async_channel::bounded(64);
             let (link_tx, link_rx) = async_channel::bounded(link::QUEUE);
             let (nav_tx, nav_rx) = std::sync::mpsc::channel();
@@ -5380,7 +5413,7 @@ mod tests {
             test.drain_seats(),
             [Seat::OpenInEditor {
                 editor: Editor::VsCode,
-                folder: cwd.clone(),
+                path: cwd.clone(),
             }]
         );
 
@@ -5397,7 +5430,96 @@ mod tests {
             test.drain_seats(),
             [Seat::OpenInEditor {
                 editor: Editor::Zed,
-                folder: cwd,
+                path: cwd,
+            }]
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_doctor_shows_what_edualcd_and_the_window_find() {
+        let mut test = TestApp::start_with_editors(None, Settings::default(), vec![Editor::Zed]);
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        test.drain_daemon();
+        test.send(Event::Action(Action::LoadDoctor));
+        assert!(test.drain_daemon().iter().any(|sent| matches!(
+            sent,
+            ToDaemon::Read {
+                read: Read::Doctor,
+                ..
+            }
+        )));
+        assert!(test.latest_preferences().doctor_loading);
+
+        let config = PathBuf::from("/home/me/.config/edualc/config.toml");
+        let doctor = ipc::Doctor {
+            daemon: Ok(PathBuf::from("/usr/bin/edualcd")),
+            programs: vec![
+                ipc::FoundProgram {
+                    backend: provider::Backend::Claude,
+                    path: Some(PathBuf::from("/usr/bin/claude")),
+                },
+                ipc::FoundProgram {
+                    backend: provider::Backend::Agy,
+                    path: None,
+                },
+            ],
+            config: Ok(config.clone()),
+            state: Err("no state folder to keep edualc's state in".to_owned()),
+        };
+        let row = |row: &present::model::DoctorRow| (row.label.clone(), row.found);
+        test.send(Event::DoctorRead(doctor.clone()));
+        let preferences = test.latest_preferences().clone();
+        assert!(!preferences.doctor_loading);
+        assert_eq!(
+            preferences.doctor_daemon,
+            PathBuf::from("/usr/bin/edualcd").display().to_string()
+        );
+        assert_eq!(
+            preferences
+                .doctor_programs
+                .iter()
+                .map(row)
+                .collect::<Vec<_>>(),
+            [("Claude Code".to_owned(), true), ("agy".to_owned(), false)]
+        );
+        assert_eq!(
+            preferences
+                .doctor_programs
+                .get(1)
+                .map(|row| row.value.as_str()),
+            Some("Not found on PATH")
+        );
+        let found_editors: Vec<_> = preferences
+            .doctor_editors
+            .iter()
+            .filter(|row| row.found)
+            .map(|row| row.label.clone())
+            .collect();
+        assert_eq!(found_editors, ["Zed"]);
+        assert_eq!(preferences.doctor_editors.len(), Editor::KNOWN.len());
+        assert_eq!(
+            preferences.doctor_files.iter().map(row).collect::<Vec<_>>(),
+            [
+                ("config.toml".to_owned(), true),
+                ("state.json".to_owned(), false)
+            ]
+        );
+        // This window has no Claude Code folder of edualcd's machine: it may be another one.
+        assert!(!preferences.can_open_config);
+        test.drain_seats();
+        test.send(Event::Action(Action::OpenConfig));
+        assert_eq!(test.drain_seats(), []);
+
+        test.app.claude_home = Some(ClaudeHome::moved_to(PathBuf::from("/home/me/.claude")));
+        test.send(Event::DoctorRead(doctor));
+        assert!(test.latest_preferences().can_open_config);
+        test.send(Event::Action(Action::OpenConfig));
+        assert_eq!(
+            test.drain_seats(),
+            [Seat::OpenInEditor {
+                editor: Editor::Zed,
+                path: config,
             }]
         );
     }

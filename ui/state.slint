@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and takes
 // the callbacks; the components read them where they're shown.
 
-import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem,PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem,PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
 
 // The CLI process and the conversation it holds.
 export global Session {
@@ -501,6 +501,16 @@ export global Preferences {
     in property <string> new-projects-in;
     callback set-new-projects-in(string);
     callback browse-new-projects-in;
+    // Settings' Doctor: what edualcd finds on its machine, and the editors this window finds.
+    in property <bool> doctor-loading;
+    in property <string> doctor-daemon;
+    in property <[DoctorRow]> doctor-programs;
+    in property <[DoctorRow]> doctor-editors;
+    in property <[DoctorRow]> doctor-files;
+    // Whether this window can open config.toml in the editor chosen.
+    in property <bool> can-open-config;
+    callback load-doctor;
+    callback open-config;
     // Each program's own default model and mode, kept in its own settings file.
     in property <[ProgramDefaultRow]> program-defaults;
     callback load-program-defaults;

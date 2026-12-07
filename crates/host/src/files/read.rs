@@ -159,7 +159,8 @@ pub async fn answer(
         | Read::Changes { .. }
         | Read::Diff { .. }
         | Read::ProviderUsage { .. }
-        | Read::ProgramDefaults { .. } => Vec::new(),
+        | Read::ProgramDefaults { .. }
+        | Read::Doctor => Vec::new(),
     };
     let pieces = outbox.clone();
     let answered =
@@ -289,6 +290,18 @@ fn read_for(
             };
             Answer::Saved(saved)
         }
+        Read::Doctor => Answer::Doctor(ipc::Doctor {
+            daemon: std::env::current_exe().map_err(|error| error.to_string()),
+            programs: Backend::ALL
+                .into_iter()
+                .map(|backend| ipc::FoundProgram {
+                    backend,
+                    path: crate::usage::program_path(backend),
+                })
+                .collect(),
+            config: crate::settings::config_file().map_err(|error| error.to_string()),
+            state: crate::settings::state_file().map_err(|error| error.to_string()),
+        }),
     }
 }
 

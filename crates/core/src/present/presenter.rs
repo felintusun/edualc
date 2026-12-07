@@ -314,6 +314,67 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.notifications = enabled;
     }
 
+    pub(crate) fn set_doctor_loading(&mut self) {
+        self.preferences.doctor_loading = true;
+    }
+
+    /// Shows what edualcd finds, and the known editors as `found` on this window's PATH.
+    pub(crate) fn set_doctor(
+        &mut self,
+        doctor: &crate::ipc::Doctor,
+        found: &[crate::editor::Found],
+        can_open_config: bool,
+    ) {
+        let shown = |path: &Result<std::path::PathBuf, String>| match path {
+            Ok(path) => model::DoctorRow {
+                label: String::new(),
+                value: path.display().to_string(),
+                found: true,
+            },
+            Err(why) => model::DoctorRow {
+                label: String::new(),
+                value: why.clone(),
+                found: false,
+            },
+        };
+        let on_path = |label: String, path: Option<&std::path::PathBuf>| model::DoctorRow {
+            label,
+            value: path.map_or_else(
+                || "Not found on PATH".to_owned(),
+                |path| path.display().to_string(),
+            ),
+            found: path.is_some(),
+        };
+        self.preferences.doctor_loading = false;
+        self.preferences.doctor_daemon = shown(&doctor.daemon).value;
+        self.preferences.doctor_programs = doctor
+            .programs
+            .iter()
+            .map(|program| on_path(program.backend.program().to_owned(), program.path.as_ref()))
+            .collect();
+        self.preferences.doctor_editors = crate::editor::Editor::KNOWN
+            .iter()
+            .map(|editor| {
+                let program = found
+                    .iter()
+                    .find(|found| &found.editor == editor)
+                    .map(|found| &found.program);
+                on_path(editor.name(), program)
+            })
+            .collect();
+        self.preferences.doctor_files = [
+            ("config.toml", &doctor.config),
+            ("state.json", &doctor.state),
+        ]
+        .into_iter()
+        .map(|(label, path)| model::DoctorRow {
+            label: label.to_owned(),
+            ..shown(path)
+        })
+        .collect();
+        self.preferences.can_open_config = can_open_config;
+    }
+
     /// Offers the editors a folder can open in; `chosen` is the place of the one it opens in.
     pub(crate) fn set_editors(&mut self, offered: &[crate::editor::Editor], chosen: Option<usize>) {
         self.preferences.editors = offered.iter().map(crate::editor::Editor::name).collect();

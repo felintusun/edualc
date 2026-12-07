@@ -573,6 +573,17 @@ impl ToSlint for present::ProgramChoice {
     }
 }
 
+impl ToSlint for present::DoctorRow {
+    type Slint = slint_ui::DoctorRow;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::DoctorRow {
+            label: self.label.to_slint(images),
+            value: self.value.to_slint(images),
+            found: self.found.to_slint(images),
+        }
+    }
+}
+
 impl ToSlint for present::SessionRow {
     type Slint = slint_ui::SessionRow;
     fn to_slint(&self, images: &Drawing) -> Self::Slint {
@@ -1681,6 +1692,57 @@ pub(super) fn apply_preferences(
     }
     if old.is_none_or(|old| old.new_projects_in != new.new_projects_in) {
         global.set_new_projects_in(new.new_projects_in.to_slint(images));
+    }
+    if old.is_none_or(|old| old.doctor_loading != new.doctor_loading) {
+        global.set_doctor_loading(new.doctor_loading.to_slint(images));
+    }
+    if old.is_none_or(|old| old.doctor_daemon != new.doctor_daemon) {
+        global.set_doctor_daemon(new.doctor_daemon.to_slint(images));
+    }
+    match old {
+        Some(old) if old.doctor_programs != new.doctor_programs => {
+            if let Some(model) = resync(
+                &global.get_doctor_programs(),
+                &old.doctor_programs,
+                &new.doctor_programs,
+                images,
+            ) {
+                global.set_doctor_programs(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_doctor_programs(new.doctor_programs.to_slint(images)),
+    }
+    match old {
+        Some(old) if old.doctor_editors != new.doctor_editors => {
+            if let Some(model) = resync(
+                &global.get_doctor_editors(),
+                &old.doctor_editors,
+                &new.doctor_editors,
+                images,
+            ) {
+                global.set_doctor_editors(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_doctor_editors(new.doctor_editors.to_slint(images)),
+    }
+    match old {
+        Some(old) if old.doctor_files != new.doctor_files => {
+            if let Some(model) = resync(
+                &global.get_doctor_files(),
+                &old.doctor_files,
+                &new.doctor_files,
+                images,
+            ) {
+                global.set_doctor_files(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_doctor_files(new.doctor_files.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.can_open_config != new.can_open_config) {
+        global.set_can_open_config(new.can_open_config.to_slint(images));
     }
     match old {
         Some(old) if old.program_defaults != new.program_defaults => {

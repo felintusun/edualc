@@ -112,6 +112,18 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
         }),
         // The demo keeps nothing between its runs: a session shown before isn't there.
         Read::Saved(_) => Answer::Saved(crate::sessions::Saved::Nowhere),
+        Read::Doctor => Answer::Doctor(crate::ipc::Doctor {
+            daemon: Err("The browser demo runs no edualcd.".to_owned()),
+            programs: crate::provider::Backend::ALL
+                .into_iter()
+                .map(|backend| crate::ipc::FoundProgram {
+                    backend,
+                    path: None,
+                })
+                .collect(),
+            config: Err("The browser demo keeps nothing.".to_owned()),
+            state: Err("The browser demo keeps nothing.".to_owned()),
+        }),
     };
     let event = Event::Answered {
         request,
