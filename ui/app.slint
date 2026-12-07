@@ -21,7 +21,7 @@ import { ThemePicker } from "theme_picker.slint";
 import { UsagePanel } from "usage.slint";
 
 export { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
-export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CleanupChoice, CommandItem, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, QueuedItem, QueuedState, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
+export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CommandItem, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, QueuedItem, QueuedState, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
 export { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 
 // Inline approval popover opened from the top bar's "N need you" badge or Alt+N. Approves or
@@ -2288,24 +2288,14 @@ component ApiKeySessionDialog inherits Rectangle {
 // Asks which program to run for a new session in the current project. Esc or Cancel closes it;
 // Enter or Start launches the picked program (or opens the API key model picker).
 component NewSessionDialog inherits Rectangle {
-    property <[{program: Program, title: string, detail: string}]> programs: Sessions.api-key-kept ? [
-        { program: Program.claude, title: "Claude Code", detail: "" },
-        { program: Program.claude-api-key, title: "Claude Code with the API key…", detail: "Billed per token" },
-        { program: Program.agy, title: "agy", detail: "" },
-        { program: Program.opencode, title: "opencode", detail: "" },
-    ] : [
-        { program: Program.claude, title: "Claude Code", detail: "" },
-        { program: Program.agy, title: "agy", detail: "" },
-        { program: Program.opencode, title: "opencode", detail: "" },
-    ];
-    property <int> picked: Sessions.program == Program.agy ? (Sessions.api-key-kept ? 2 : 1)
-        : Sessions.program == Program.opencode ? (Sessions.api-key-kept ? 3 : 2)
-        : Sessions.program == Program.claude-api-key && Sessions.api-key-kept ? 1
-        : 0;
+    property <int> picked: Sessions.new-program-index;
     property <FocusArea> fence-area: Nav.view == PlaceView.project ? FocusArea.page : FocusArea.conversation;
 
     function start() {
-        let chosen = root.programs[min(max(0, root.picked), root.programs.length - 1)].program;
+        if Sessions.new-programs.length == 0 {
+            return;
+        }
+        let chosen = Sessions.new-programs[min(max(0, root.picked), Sessions.new-programs.length - 1)].program;
         Sessions.new-session-dialog = false;
         if chosen == Program.claude-api-key {
             Sessions.api-key-dialog = true;
@@ -2339,7 +2329,7 @@ component NewSessionDialog inherits Rectangle {
                 return accept;
             }
             if event.text == Key.DownArrow {
-                root.picked = min(root.programs.length - 1, root.picked + 1);
+                root.picked = min(Sessions.new-programs.length - 1, root.picked + 1);
                 return accept;
             }
             return reject;
@@ -2388,7 +2378,11 @@ component NewSessionDialog inherits Rectangle {
                 Caption {
                     text: "Program";
                 }
-                for item[index] in root.programs: Choice {
+                if Sessions.new-programs.length == 0: Small {
+                    text: "None of Claude Code, agy and opencode is on PATH.";
+                    wrap: word-wrap;
+                }
+                for item[index] in Sessions.new-programs: Choice {
                     title: item.title;
                     detail: item.detail;
                     chosen: index == root.picked;
@@ -2408,6 +2402,7 @@ component NewSessionDialog inherits Rectangle {
             TextButton {
                 text: "Start";
                 primary: true;
+                enabled: Sessions.new-programs.length > 0;
                 clicked => { root.start(); }
             }
         }

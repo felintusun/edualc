@@ -294,9 +294,9 @@ impl<F: Frontend> Presenter<F> {
         if !panel.open {
             return;
         }
-        let mut tabs = Vec::with_capacity(Backend::ALL.len());
+        let mut tabs = Vec::with_capacity(panel.tabs.len());
         let mut active_index = 0_usize;
-        for (idx, backend) in Backend::ALL.iter().copied().enumerate() {
+        for (idx, backend) in panel.tabs.iter().copied().enumerate() {
             if backend == panel.active_backend {
                 active_index = idx;
             }

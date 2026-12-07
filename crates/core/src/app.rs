@@ -58,7 +58,7 @@ pub use peek::{
 };
 pub use process::SignIn;
 pub(crate) use program_defaults::ProgramDefaultState;
-use program_defaults::ProgramDefaultsPanel;
+pub(crate) use program_defaults::ProgramDefaultsPanel;
 pub use side::{Answer, SideChat, SideView};
 pub use tasks::{Place, Running, TaskProgress, Tasks};
 
@@ -849,6 +849,9 @@ pub struct ProviderUsageState {
 pub struct UsagePanel {
     pub open: bool,
     pub active_backend: provider::Backend,
+    /// The programs given a tab, in tab order: those installed, and the session's own while
+    /// it runs.
+    pub tabs: Vec<provider::Backend>,
     pub claude: ProviderUsageState,
     pub agy: ProviderUsageState,
     pub opencode: ProviderUsageState,
@@ -1330,6 +1333,7 @@ impl<F: Frontend> App<F> {
         }
         let program_defaults = ProgramDefaultsPanel::new(&available_backends);
         view.set_program_defaults(&program_defaults.entries);
+        view.set_installed(&available_backends);
         Self {
             view,
             images: images::Images::start(events.clone()),
@@ -5165,6 +5169,42 @@ mod tests {
         });
         assert_eq!(test.app.usage.agy.report, Some(report));
         assert!(test.app.usage.agy.error.is_none());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn usage_has_tabs_for_installed_programs_alone() {
+        let mut test = TestApp::start(None, Settings::default());
+        test.app.available_backends = vec![provider::Backend::Claude, provider::Backend::Opencode];
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        drop(test.drain_daemon());
+
+        test.send(Event::Action(Action::ShowUsage));
+        let asked: Vec<provider::Backend> = test
+            .drain_daemon()
+            .into_iter()
+            .filter_map(|msg| {
+                let ToDaemon::Read {
+                    read: Read::ProviderUsage { backend, .. },
+                    ..
+                } = msg
+                else {
+                    return None;
+                };
+                Some(backend)
+            })
+            .collect();
+        assert_eq!(
+            asked,
+            [provider::Backend::Claude],
+            "opencode reports no limits"
+        );
+        assert_eq!(
+            test.app.usage.tabs,
+            [provider::Backend::Claude, provider::Backend::Opencode]
+        );
+        test.send(Event::Action(Action::SelectUsageTab(1)));
+        assert_eq!(test.app.usage.active_backend, provider::Backend::Opencode);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

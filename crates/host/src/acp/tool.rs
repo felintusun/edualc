@@ -174,8 +174,13 @@ fn unserved(id: Value) -> Result<String, serde_json::Error> {
     )
 }
 
-/// Lists the tools as `tools/list` does.
-fn listing(allow_spawn: bool) -> Listing {
+/// Lists the tools as `tools/list` does; `start_session` offers the programs `installed`.
+fn listing(allow_spawn: bool, installed: &[Backend]) -> Listing {
+    let offered = installed
+        .iter()
+        .map(|&backend| <&'static str>::from(backend))
+        .collect::<Vec<_>>()
+        .join(", ");
     let text = |description: Option<&str>| Schema::Text {
         description: description.map(str::to_owned),
         choices: Vec::new(),
@@ -209,19 +214,20 @@ fn listing(allow_spawn: bool) -> Listing {
     if allow_spawn {
         tools.push(ToolListing {
             name: ToolName::StartSession,
-            description: "Start a new agent session attached to edualc's daemon (claude, agy or \
-                opencode) within this project or its git worktrees, optionally with a delegated \
-                task prompt, and return the name send_message takes to talk to it."
-                .to_owned(),
+            description: format!(
+                "Start a new agent session attached to edualc's daemon ({offered}) within this \
+                 project or its git worktrees, optionally with a delegated task prompt, and \
+                 return the name send_message takes to talk to it."
+            ),
             input_schema: Schema::Object {
                 properties: BTreeMap::from([
                     (
                         Argument::Backend,
                         Schema::Text {
-                            description: Some(
-                                "The program to run: claude, agy, or opencode.".to_owned(),
-                            ),
-                            choices: Backend::ALL.to_vec(),
+                            description: Some(format!(
+                                "The program to run, one of those installed: {offered}."
+                            )),
+                            choices: installed.to_vec(),
                         },
                     ),
                     (
@@ -261,6 +267,7 @@ pub fn run() -> std::process::ExitCode {
         return std::process::ExitCode::from(2);
     };
     let allow_spawn = std::env::args_os().nth(3).as_deref() != Some(NO_SPAWN_FLAG.as_ref());
+    let installed = crate::usage::available_backends();
     let mut stdout = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else {
@@ -291,7 +298,9 @@ pub fn run() -> std::process::ExitCode {
                     },
                 }),
             ),
-            mcp::Method::ToolsList => response_line(id, Reply::Result(listing(allow_spawn))),
+            mcp::Method::ToolsList => {
+                response_line(id, Reply::Result(listing(allow_spawn, &installed)))
+            }
             mcp::Method::ToolsCall => {
                 let Answer { text, error } = called(&socket, message.params, allow_spawn);
                 response_line(
@@ -448,8 +457,20 @@ mod tests {
         );
         assert!(nested_spawn.error);
         assert!(nested_spawn.text.contains("cannot start further sessions"));
-        assert_eq!(listing(true).tools.len(), 3);
-        assert_eq!(listing(false).tools.len(), 2);
+        assert_eq!(listing(true, &Backend::ALL).tools.len(), 3);
+        assert_eq!(listing(false, &Backend::ALL).tools.len(), 2);
+    }
+
+    #[test]
+    fn start_session_offers_the_programs_installed() {
+        let listed = serde_json::to_value(listing(true, &[Backend::Claude, Backend::Opencode]))
+            .expect("a listing");
+        let backend = &listed["tools"][2]["inputSchema"]["properties"]["backend"];
+        assert_eq!(backend["enum"], serde_json::json!(["claude", "opencode"]));
+        assert_eq!(
+            backend["description"],
+            "The program to run, one of those installed: claude, opencode."
+        );
     }
 
     #[test]

@@ -693,8 +693,6 @@ fn ProgramDefaultsSettings() -> Element {
                     h4 { key: "{row.label}", class: "settings-heading spaced", "{row.label}" }
                     if row.loading {
                         p { class: "small", "Loading models and modes…" }
-                    } else if !row.available {
-                        p { class: "small", "Not found on PATH." }
                     } else {
                         div { class: "account-lines",
                             label { class: "account-line",

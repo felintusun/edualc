@@ -149,8 +149,9 @@ export enum SessionRowKind { heading, running, earlier, toggle }
 // key in the keyring), Google's Antigravity CLI, or opencode.
 export enum Program { claude, claude-api-key, agy, opencode }
 
-// One program offered in the Clean up sessions dialog, with how many earlier sessions it holds.
-export struct CleanupChoice {
+// One program a dialog offers: New session's, or Clean up sessions' with how many earlier
+// sessions it holds.
+export struct ProgramChoice {
     program: Program,
     title: string,
     detail: string,
@@ -478,11 +479,10 @@ export struct UsageTab {
     sections: [StatSection],
 }
 
-// One program's own default model and mode in Settings.
+// One installed program's own default model and mode in Settings.
 export struct ProgramDefaultRow {
     program: Program,
     label: string,
-    available: bool,
     loading: bool,
     models: [MenuItem],
     model-index: int,

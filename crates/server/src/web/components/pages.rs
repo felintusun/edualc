@@ -541,14 +541,6 @@ fn OpenFolder(onclose: EventHandler<()>) -> Element {
     }
 }
 
-/// Each program a new session can run, in the order the dialog shows them.
-const NEW_SESSION_PROGRAMS: &[Program] = &[
-    Program::Claude,
-    Program::ClaudeApiKey,
-    Program::Agy,
-    Program::Opencode,
-];
-
 /// Returns the element id, title and description shown for `program` in the New session
 /// dialog.
 fn program_choice(program: Program) -> (&'static str, &'static str, &'static str) {
@@ -568,7 +560,6 @@ fn program_choice(program: Program) -> (&'static str, &'static str, &'static str
 #[component]
 fn NewSession(onclose: EventHandler<()>) -> Element {
     let view = use_context::<View>();
-    let api_key_kept = view.sessions.read().api_key_kept;
     let folder = {
         let cwd = view.session.read().cwd.clone();
         if cwd.is_empty() {
@@ -577,24 +568,22 @@ fn NewSession(onclose: EventHandler<()>) -> Element {
             cwd
         }
     };
-    let choices: Vec<Program> = NEW_SESSION_PROGRAMS
+    let choices: Vec<Program> = view
+        .sessions
+        .read()
+        .new_programs
         .iter()
-        .copied()
-        .filter(|program| *program != Program::ClaudeApiKey || api_key_kept)
+        .map(|choice| choice.program)
         .collect();
-    let initial = {
-        let current = view.sessions.peek().program;
-        choices
-            .iter()
-            .position(|program| *program == current)
-            .unwrap_or(0)
-    };
+    let initial = usize::try_from(view.sessions.peek().new_program_index).unwrap_or(0);
     let mut picked = use_signal(move || initial);
     let at = picked().min(choices.len().saturating_sub(1));
-    let chosen = choices.get(at).copied().unwrap_or(Program::Claude);
-    let start = move |program: Program| {
+    let chosen = choices.get(at).copied();
+    let start = move |program: Option<Program>| {
         onclose.call(());
-        view.new_session(program);
+        if let Some(program) = program {
+            view.new_session(program);
+        }
     };
     let count = choices.len();
     rsx! {
@@ -602,6 +591,9 @@ fn NewSession(onclose: EventHandler<()>) -> Element {
             div { class: "dialog-body",
                 p { class: "small dialog-hint trimmed", title: "{folder}", "In {folder}" }
                 div { id: "new-session-program", class: "dialog-label", "Program" }
+                if choices.is_empty() {
+                    p { class: "small", "None of Claude Code, agy and opencode is on PATH." }
+                }
                 div {
                     class: "choices",
                     role: "radiogroup",

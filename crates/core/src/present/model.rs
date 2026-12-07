@@ -397,7 +397,7 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CleanupChoice {
+pub struct ProgramChoice {
     pub program: Program,
     pub title: String,
     pub detail: String,
@@ -624,7 +624,6 @@ pub struct UsageTab {
 pub struct ProgramDefaultRow {
     pub program: Program,
     pub label: String,
-    pub available: bool,
     pub loading: bool,
     pub models: Vec<MenuItem>,
     pub model_index: i32,
@@ -717,8 +716,9 @@ pub struct Sessions {
     pub empty: String,
     pub projects: Vec<ProjectItem>,
     pub program: Program,
-    pub api_key_kept: bool,
-    pub cleanup_choices: Vec<CleanupChoice>,
+    pub new_programs: Vec<ProgramChoice>,
+    pub new_program_index: i32,
+    pub cleanup_choices: Vec<ProgramChoice>,
     pub delete_title: String,
     pub delete_program: String,
     pub delete_problem: String,

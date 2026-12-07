@@ -562,10 +562,10 @@ impl ToSlint for present::Entry {
     }
 }
 
-impl ToSlint for present::CleanupChoice {
-    type Slint = slint_ui::CleanupChoice;
+impl ToSlint for present::ProgramChoice {
+    type Slint = slint_ui::ProgramChoice;
     fn to_slint(&self, images: &Drawing) -> Self::Slint {
-        slint_ui::CleanupChoice {
+        slint_ui::ProgramChoice {
             program: self.program.to_slint(images),
             title: self.title.to_slint(images),
             detail: self.detail.to_slint(images),
@@ -914,7 +914,6 @@ impl ToSlint for present::ProgramDefaultRow {
         slint_ui::ProgramDefaultRow {
             program: self.program.to_slint(images),
             label: self.label.to_slint(images),
-            available: self.available.to_slint(images),
             loading: self.loading.to_slint(images),
             models: self.models.to_slint(images),
             model_index: self.model_index.to_slint(images),
@@ -1225,8 +1224,22 @@ pub(super) fn apply_sessions(
     if old.is_none_or(|old| old.program != new.program) {
         global.set_program(new.program.to_slint(images));
     }
-    if old.is_none_or(|old| old.api_key_kept != new.api_key_kept) {
-        global.set_api_key_kept(new.api_key_kept.to_slint(images));
+    match old {
+        Some(old) if old.new_programs != new.new_programs => {
+            if let Some(model) = resync(
+                &global.get_new_programs(),
+                &old.new_programs,
+                &new.new_programs,
+                images,
+            ) {
+                global.set_new_programs(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_new_programs(new.new_programs.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.new_program_index != new.new_program_index) {
+        global.set_new_program_index(new.new_program_index.to_slint(images));
     }
     match old {
         Some(old) if old.cleanup_choices != new.cleanup_choices => {

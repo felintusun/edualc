@@ -14,8 +14,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::model::{
-    self, Activity, Cjk, CjkChars, CleanupChoice, Entry, HanLanguage, ImageChip, ImageState,
-    LiveState, MdBlock, PeerMessages, PlaceView, SendKey, SessionRow, SessionRowKind, ShownImage,
+    self, Activity, Cjk, CjkChars, Entry, HanLanguage, ImageChip, ImageState, LiveState, MdBlock,
+    PeerMessages, PlaceView, ProgramChoice, SendKey, SessionRow, SessionRowKind, ShownImage,
     SideExchange, SideState, SignInState, StatRow,
 };
 use super::{Appearance, Command, Frontend, Image, Look};
@@ -96,6 +96,8 @@ pub struct Presenter<F: Frontend> {
     images: HashMap<ImageKey, ShownImage>,
     /// The language text with Han characters alone is set in (see [`crate::cjk`]).
     han: CjkLanguage,
+    /// The programs on PATH, the only ones the dialogs offer.
+    installed: Vec<crate::provider::Backend>,
 }
 
 impl<F: Frontend> Presenter<F> {
@@ -147,7 +149,57 @@ impl<F: Frontend> Presenter<F> {
             reviewing: None,
             images: HashMap::new(),
             han: CjkLanguage::Japanese,
+            installed: Vec::new(),
         }
+    }
+
+    /// Sets the programs on PATH: the New session and Clean up sessions dialogs offer these
+    /// alone.
+    pub fn set_installed(&mut self, installed: &[crate::provider::Backend]) {
+        installed.clone_into(&mut self.installed);
+        self.offer_new_programs();
+    }
+
+    /// Lists the programs the New session dialog offers, and where the current one is among
+    /// them.
+    fn offer_new_programs(&mut self) {
+        use crate::provider::{Backend, Program};
+        let mut offered = Vec::with_capacity(self.installed.len() + 1);
+        for &backend in &self.installed {
+            match backend {
+                Backend::Claude => {
+                    offered.push(Program::Claude);
+                    if self.preferences.api_key_kept {
+                        offered.push(Program::ClaudeApiKey);
+                    }
+                }
+                Backend::Agy => offered.push(Program::Agy),
+                Backend::Opencode => offered.push(Program::Opencode),
+            }
+        }
+        let choices: Vec<ProgramChoice> = offered
+            .iter()
+            .map(|&program| {
+                let (title, detail) = match program {
+                    Program::Claude => ("Claude Code", ""),
+                    Program::ClaudeApiKey => ("Claude Code with the API key…", "Billed per token"),
+                    Program::Agy => ("agy", ""),
+                    Program::Opencode => ("opencode", ""),
+                };
+                ProgramChoice {
+                    program: program_shown(program),
+                    title: title.to_owned(),
+                    detail: detail.to_owned(),
+                }
+            })
+            .collect();
+        let current = self.sessions.program;
+        let index = choices
+            .iter()
+            .position(|choice| choice.program == current)
+            .unwrap_or(0);
+        self.sessions.new_program_index = i32::try_from(index).unwrap_or(0);
+        self.sessions.new_programs = choices;
     }
 
     /// Tells the frontend what changed since it was told last.
@@ -262,10 +314,12 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.notifications = enabled;
     }
 
-    /// Updates the Programs tab rows in Settings from each program's saved defaults and choices.
+    /// Updates the Programs tab rows in Settings from each installed program's saved defaults
+    /// and choices.
     pub(crate) fn set_program_defaults(&mut self, entries: &[crate::app::ProgramDefaultState]) {
         self.preferences.program_defaults = entries
             .iter()
+            .filter(|entry| entry.available)
             .map(|entry| {
                 let mut models = Vec::with_capacity(entry.models.len() + 2);
                 models.push(model::MenuItem {
@@ -319,7 +373,6 @@ impl<F: Frontend> Presenter<F> {
                 model::ProgramDefaultRow {
                     program,
                     label: entry.backend.program().to_owned(),
-                    available: entry.available,
                     loading: entry.loading,
                     models,
                     model_index: i32::try_from(model_index).unwrap_or(0),
@@ -457,7 +510,7 @@ impl<F: Frontend> Presenter<F> {
         let kept = kept == ApiKeyKept::Kept;
         self.preferences.api_key_kept = kept;
         note.clone_into(&mut self.preferences.api_key_note);
-        self.sessions.api_key_kept = kept;
+        self.offer_new_programs();
         choosing
             .unwrap_or_default()
             .clone_into(&mut self.sessions.choosing_sign_in);
@@ -583,10 +636,6 @@ impl<F: Frontend> Presenter<F> {
         // A session pops out by its id; the browser demo is one page.
         session.can_pop_out = status.session_id.is_some() && cfg!(not(target_arch = "wasm32"));
         session.can_rename = caps.rename && status.session_id.is_some();
-        self.sessions.program = program_shown(crate::provider::Program::of(
-            status.backend,
-            status.sign_in_with,
-        ));
         let (context, fraction) = match (status.context_tokens, status.context_window) {
             (0, _) => (String::new(), 0.0),
             (used, 0) => (short_count(used), 0.0),
@@ -645,6 +694,14 @@ impl<F: Frontend> Presenter<F> {
             );
             session.watch_text = text;
         }
+        let program = program_shown(crate::provider::Program::of(
+            status.backend,
+            status.sign_in_with,
+        ));
+        if self.sessions.program != program {
+            self.sessions.program = program;
+            self.offer_new_programs();
+        }
     }
 
     /// Shows the session list (see [`crate::sidebar`]); `filtered` says why it may be empty.
@@ -657,9 +714,10 @@ impl<F: Frontend> Presenter<F> {
         filtered: bool,
     ) {
         let items: Vec<SessionRow> = rows.iter().map(session_row).collect();
-        let choices: Vec<CleanupChoice> = cleanup
+        let choices: Vec<ProgramChoice> = cleanup
             .iter()
-            .map(|choice| CleanupChoice {
+            .filter(|choice| self.installed.contains(&choice.backend))
+            .map(|choice| ProgramChoice {
                 program: program_shown(crate::provider::Program::of(
                     choice.backend,
                     crate::provider::SignInWith::Account,
@@ -1493,5 +1551,71 @@ mod tests {
         };
         presenter.render_activity(&status, false, false);
         assert_eq!(presenter.session.status, "git commit -m \"Title …");
+    }
+
+    #[test]
+    fn only_installed_programs_are_offered() {
+        use crate::present::model::Program;
+        let mut presenter = Presenter::new(NavSpy::default(), false);
+        presenter.set_installed(&[Backend::Claude, Backend::Opencode]);
+        let new_programs = |presenter: &Presenter<NavSpy>| -> Vec<Program> {
+            let sessions = &presenter.sessions;
+            sessions
+                .new_programs
+                .iter()
+                .map(|choice| choice.program)
+                .collect()
+        };
+        assert_eq!(
+            new_programs(&presenter),
+            [Program::Claude, Program::Opencode]
+        );
+
+        presenter.render_api_key(ApiKeyKept::Kept, "", None);
+        assert_eq!(
+            new_programs(&presenter),
+            [Program::Claude, Program::ClaudeApiKey, Program::Opencode]
+        );
+        let opencode = Status {
+            backend: Backend::Opencode,
+            ..Status::default()
+        };
+        presenter.render_status(&opencode, None, false, Path::new("/work"), None, None);
+        assert_eq!(
+            presenter.sessions.new_program_index, 2,
+            "opencode is picked"
+        );
+
+        let saved = [
+            sidebar::CleanupCount {
+                backend: Backend::Agy,
+                count: 3,
+            },
+            sidebar::CleanupCount {
+                backend: Backend::Opencode,
+                count: 1,
+            },
+        ];
+        presenter.render_sidebar(&[], &saved, None, None, false);
+        let cleanup: Vec<Program> = presenter
+            .sessions
+            .cleanup_choices
+            .iter()
+            .map(|choice| choice.program)
+            .collect();
+        assert_eq!(cleanup, [Program::Opencode], "agy's sessions need agy");
+
+        let defaults = crate::app::ProgramDefaultsPanel::new(&[Backend::Claude, Backend::Opencode]);
+        presenter.set_program_defaults(&defaults.entries);
+        let rows: Vec<Program> = presenter
+            .preferences
+            .program_defaults
+            .iter()
+            .map(|row| row.program)
+            .collect();
+        assert_eq!(rows, [Program::Claude, Program::Opencode]);
+
+        presenter.set_installed(&[]);
+        assert!(presenter.sessions.new_programs.is_empty());
     }
 }

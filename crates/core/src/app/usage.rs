@@ -28,7 +28,7 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn select_usage_tab(&mut self, index: usize) {
-        if let Some(&backend) = Backend::ALL.get(index) {
+        if let Some(&backend) = self.usage.tabs.get(index) {
             self.usage.active_backend = backend;
             self.redraw.usage = true;
         }
@@ -38,15 +38,25 @@ impl<F: Frontend> App<F> {
     /// here, and on-demand daemon probes for every available provider otherwise.
     pub(super) fn ask_usage(&mut self) {
         let cwd = self.location.cwd().map(Path::to_path_buf);
-        for backend in Backend::ALL {
+        let runs_here = self.process.is_some() || self.watch.is_some();
+        self.usage.tabs = Backend::ALL
+            .into_iter()
+            .filter(|backend| {
+                self.available_backends.contains(backend)
+                    || (runs_here && self.status.backend == *backend)
+            })
+            .collect();
+        if !self.usage.tabs.contains(&self.usage.active_backend)
+            && let Some(&first) = self.usage.tabs.first()
+        {
+            self.usage.active_backend = first;
+        }
+        for backend in self.usage.tabs.clone() {
             let live_here =
                 self.watch.is_none() && self.process.is_some() && self.status.backend == backend;
-            let available = self.available_backends.contains(&backend)
-                || (self.status.backend == backend
-                    && (self.process.is_some() || self.watch.is_some()));
             {
                 let state = self.usage.for_backend_mut(backend);
-                state.available = available;
+                state.available = true;
                 state.error = None;
                 state.waiting = 0;
             }
@@ -76,9 +86,6 @@ impl<F: Frontend> App<F> {
                 } else if sent == 0 {
                     state.error = Some(format!("{} isn't running to ask.", backend.program()));
                 }
-            } else if !available {
-                self.usage.for_backend_mut(backend).error =
-                    Some(format!("{} isn't installed on PATH.", backend.program()));
             } else if !reports_plan_limits {
                 self.usage.for_backend_mut(backend).error = Some(format!(
                     "{} doesn't report usage or plan limits.",

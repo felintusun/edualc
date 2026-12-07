@@ -305,10 +305,7 @@ export component SettingsPanel inherits Rectangle {
                             if row.loading: Small {
                                 text: "Loading models and modes…";
                             }
-                            if !row.loading && !row.available: Small {
-                                text: "Not found on PATH.";
-                            }
-                            if !row.loading && row.available: VerticalLayout {
+                            if !row.loading: VerticalLayout {
                                 spacing: Theme.space-xs;
                                 HorizontalLayout {
                                     spacing: Theme.space-s;
