@@ -25,9 +25,26 @@ pub fn stat(pid: u32) -> Option<Stat> {
 }
 
 /// Returns whether process `pid` runs and is the one that started at `started`.
-#[cfg(not(windows))]
 pub fn is_running(pid: u32, started: &str) -> bool {
-    stat(pid).is_some_and(|stat| stat.started == started)
+    Running::of(&[pid]).is(pid, started)
+}
+
+/// The processes that run at one moment, to ask about many at the cost of one look. Linux
+/// answers for each process from `/proc` as it is asked.
+#[cfg(not(windows))]
+#[derive(Debug)]
+pub struct Running;
+
+#[cfg(not(windows))]
+impl Running {
+    pub fn of(_pids: &[u32]) -> Self {
+        Self
+    }
+
+    /// Returns whether process `pid` runs and is the one that started at `started`.
+    pub fn is(&self, pid: u32, started: &str) -> bool {
+        stat(pid).is_some_and(|stat| stat.started == started)
+    }
 }
 
 /// Returns whether process `pid` runs Claude Code: the native `claude`, or Node running the
@@ -122,23 +139,46 @@ const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
 #[cfg(windows)]
 const TICKS_PER_SECOND: u64 = 10_000_000;
 
-/// Returns whether process `pid` runs and is the one that started at `started`: as Claude Code
-/// 2.1.329 writes it on Windows (`procStart`), the process's creation time in 100 ns ticks from
-/// 1601. Windows is asked to the second, so a pid taken again within the same second passes.
+/// The processes that run at one moment, to ask about many at the cost of one look: Windows
+/// lists every process each time it is asked about any (about 20 ms with 300 running).
 #[cfg(windows)]
-pub fn is_running(pid: u32, started: &str) -> bool {
-    let Some(started_secs) = started
-        .parse::<u64>()
-        .ok()
-        .and_then(|ticks| ticks.checked_sub(UNIX_EPOCH_TICKS))
-        .map(|ticks| ticks / TICKS_PER_SECOND)
-    else {
-        return false;
-    };
-    process(pid, program_and_command(), |process| {
-        process.start_time() == started_secs
-    })
-    .unwrap_or(false)
+#[derive(Debug)]
+pub struct Running {
+    system: sysinfo::System,
+}
+
+#[cfg(windows)]
+impl Running {
+    /// Looks at processes `pids`, for their start times alone.
+    pub fn of(pids: &[u32]) -> Self {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+        let pids: Vec<sysinfo::Pid> = pids.iter().copied().map(sysinfo::Pid::from_u32).collect();
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&pids),
+            false,
+            ProcessRefreshKind::nothing(),
+        );
+        Self { system }
+    }
+
+    /// Returns whether process `pid` runs and is the one that started at `started`: as Claude
+    /// Code 2.1.329 writes it on Windows (`procStart`), the process's creation time in 100 ns
+    /// ticks from 1601. Windows is asked to the second, so a pid taken again within the same
+    /// second passes. A process left out of [`Running::of`] doesn't run here.
+    pub fn is(&self, pid: u32, started: &str) -> bool {
+        let Some(started_secs) = started
+            .parse::<u64>()
+            .ok()
+            .and_then(|ticks| ticks.checked_sub(UNIX_EPOCH_TICKS))
+            .map(|ticks| ticks / TICKS_PER_SECOND)
+        else {
+            return false;
+        };
+        self.system
+            .process(sysinfo::Pid::from_u32(pid))
+            .is_some_and(|process| process.start_time() == started_secs)
+    }
 }
 
 /// Returns whether process `pid` runs Claude Code: the native `claude.exe`, or Node running the
@@ -182,6 +222,26 @@ mod tests {
         assert!(!is_running(std::process::id(), &a_second_later.to_string()));
         assert!(!is_running(std::process::id(), "0"));
         assert!(!runs_claude(std::process::id()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn one_look_answers_for_each_process_asked_about() {
+        let own_pid = std::process::id();
+        let own = stat(own_pid).expect("our own stat");
+        let parent = stat(own.parent).expect("our parent's stat");
+        // As Claude Code writes a start: ticks from 1601.
+        let ticks = |stat: &Stat| {
+            let secs: u64 = stat.started.parse().expect("seconds");
+            (secs * TICKS_PER_SECOND + UNIX_EPOCH_TICKS).to_string()
+        };
+        let running = Running::of(&[own_pid, own.parent]);
+        assert!(running.is(own_pid, &ticks(&own)));
+        assert!(running.is(own.parent, &ticks(&parent)));
+        assert!(
+            !Running::of(&[own.parent]).is(own_pid, &ticks(&own)),
+            "not asked about"
+        );
     }
 
     /// Checked against what `whoami` says, a program of Windows' own.

@@ -343,7 +343,7 @@ pub fn live(home: &ClaudeHome) -> Vec<LiveSession> {
             return Vec::new();
         }
     };
-    let mut sessions: Vec<LiveSession> = entries
+    let records: Vec<(LiveRecord, String)> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
@@ -358,35 +358,42 @@ pub fn live(home: &ClaudeHome) -> Vec<LiveSession> {
             };
             // A record that can't tell its process from a later one with the same pid isn't
             // taken; nor this window's own.
-            let started = record.proc_start?;
+            let started = record.proc_start.clone()?;
             let shown = matches!(record.kind, LiveKind::Interactive | LiveKind::Bg)
                 && record.pid != std::process::id();
-            (shown && process::is_running(record.pid, &started)).then(|| {
-                let transcript = find_transcript(home, &record.cwd, &record.session_id);
-                LiveSession {
-                    pid: record.pid,
-                    started,
-                    worktree: linked_worktree(&record.cwd),
-                    title: transcript
-                        .as_deref()
-                        .and_then(summary)
-                        .map(|found| found.title),
-                    agents: transcript
-                        .as_deref()
-                        .map_or(0, |transcript| running_agents(transcript, SystemTime::now())),
-                    backend: record
-                        .version
-                        .as_deref()
-                        .and_then(backend_from_version)
-                        .or_else(|| transcript.as_deref().map(backend_of))
-                        .unwrap_or(crate::provider::Backend::Claude),
-                    id: record.session_id,
-                    cwd: record.cwd,
-                    name: record.name,
-                    kind: record.kind,
-                    status: record.status,
-                }
-            })
+            shown.then_some((record, started))
+        })
+        .collect();
+    let pids: Vec<u32> = records.iter().map(|(record, _)| record.pid).collect();
+    let running = process::Running::of(&pids);
+    let mut sessions: Vec<LiveSession> = records
+        .into_iter()
+        .filter(|(record, started)| running.is(record.pid, started))
+        .map(|(record, started)| {
+            let transcript = find_transcript(home, &record.cwd, &record.session_id);
+            LiveSession {
+                pid: record.pid,
+                started,
+                worktree: linked_worktree(&record.cwd),
+                title: transcript
+                    .as_deref()
+                    .and_then(summary)
+                    .map(|found| found.title),
+                agents: transcript.as_deref().map_or(0, |transcript| {
+                    running_agents(transcript, SystemTime::now())
+                }),
+                backend: record
+                    .version
+                    .as_deref()
+                    .and_then(backend_from_version)
+                    .or_else(|| transcript.as_deref().map(backend_of))
+                    .unwrap_or(crate::provider::Backend::Claude),
+                id: record.session_id,
+                cwd: record.cwd,
+                name: record.name,
+                kind: record.kind,
+                status: record.status,
+            }
         })
         .collect();
     // Those waiting for their user first, then those at work, then the idle.
