@@ -49,6 +49,7 @@ If a file can't be read, the window says so rather than leaving it out.
 ## The conversation
 
 - **Markdown is rendered:** headings, lists, tables, quotes, and code blocks with a copy button.
+  Links open in your browser, bare `http://` and `https://` addresses among them.
   Text appears as Claude writes it.
 - **Code is coloured** by its language, using bat's grammars in the window's own colours, a line at
   a time as it streams in, on a thread of its own: a long session opens, and the colours change,

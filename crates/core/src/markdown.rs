@@ -515,6 +515,95 @@ pub fn accepted(source: &str) -> bool {
     })
 }
 
+/// Returns `source` with each bare `http://` or `https://` address made a link (`<…>`), where
+/// GitHub's Markdown would make it one: Slint's parser, plain CommonMark, links only
+/// `[text](url)` and `<url>`. Addresses in code, in links, or run into emphasis stay as written.
+pub fn linked(source: &str) -> String {
+    const SCHEMES: [&str; 2] = ["https://", "http://"];
+    if !source.contains("http") {
+        return source.to_owned();
+    }
+    // Text outside links and code blocks, as runs of source: an address must lie within one.
+    let mut text_runs: Vec<Range<usize>> = Vec::new();
+    let mut kept_depth = 0_usize;
+    for (event, range) in Parser::new_ext(source, Options::ENABLE_STRIKETHROUGH).into_offset_iter()
+    {
+        if matches!(
+            event,
+            Event::Start(Tag::Link { .. } | Tag::Image { .. } | Tag::CodeBlock(_))
+        ) {
+            kept_depth += 1;
+        } else if matches!(
+            event,
+            Event::End(TagEnd::Link | TagEnd::Image | TagEnd::CodeBlock)
+        ) {
+            kept_depth = kept_depth.saturating_sub(1);
+        } else if kept_depth == 0 && matches!(event, Event::Text(_)) {
+            match text_runs.last_mut() {
+                Some(run) if run.end == range.start => run.end = range.end,
+                Some(_) | None => text_runs.push(range),
+            }
+        }
+    }
+    let mut out = String::with_capacity(source.len() + 8);
+    let mut copied_to = 0;
+    for run in text_runs {
+        let mut search_from = run.start;
+        while let Some(start) = source
+            .get(search_from..run.end)
+            .and_then(|rest| SCHEMES.iter().filter_map(|scheme| rest.find(scheme)).min())
+            .map(|found| search_from + found)
+        {
+            let end = start + address_len(source.get(start..).unwrap_or(""));
+            let after_word = source
+                .get(..start)
+                .and_then(|before| before.chars().next_back())
+                .is_none_or(|before| !before.is_alphanumeric());
+            let has_host = SCHEMES.iter().any(|scheme| {
+                source
+                    .get(start..end)
+                    .and_then(|address| address.strip_prefix(scheme))
+                    .is_some_and(|host| !host.is_empty())
+            });
+            if after_word && has_host && end <= run.end {
+                out.push_str(source.get(copied_to..start).unwrap_or(""));
+                out.push('<');
+                out.push_str(source.get(start..end).unwrap_or(""));
+                out.push('>');
+                copied_to = end;
+                search_from = end;
+            } else {
+                search_from = start + 1;
+            }
+        }
+    }
+    out.push_str(source.get(copied_to..).unwrap_or(""));
+    out
+}
+
+/// Returns how many bytes of `rest`, which starts with an address, the address takes: to the
+/// first space or `<`, less trailing punctuation and closing parentheses it doesn't open, as
+/// GitHub Flavored Markdown 0.29 §6.9 ("Autolinks (extension)") has it.
+fn address_len(rest: &str) -> usize {
+    let mut address = rest
+        .find(|c: char| c.is_whitespace() || c == '<' || c == '>')
+        .map_or(rest, |end| rest.get(..end).unwrap_or(rest));
+    loop {
+        let trimmed = address.trim_end_matches(['?', '!', '.', ',', ':', '*', '_', '~']);
+        let unopened_close =
+            trimmed.ends_with(')') && trimmed.matches(')').count() > trimmed.matches('(').count();
+        let trimmed = if unopened_close {
+            trimmed.strip_suffix(')').unwrap_or(trimmed)
+        } else {
+            trimmed
+        };
+        if trimmed.len() == address.len() {
+            return address.len();
+        }
+        address = trimmed;
+    }
+}
+
 /// Slint reserves U+E541 as its placeholder for arguments, and a carriage return would end a
 /// line in the middle of one.
 pub fn sanitize(text: &str) -> String {
@@ -594,6 +683,95 @@ mod tests {
         assert_eq!(
             sections,
             ["## Steps", "1. First", "2. Second\n   - detail", "Done."]
+        );
+    }
+
+    /// The links Slint's parser finds in `source` once its addresses are linked: each one's
+    /// address and the text it shows.
+    fn links_in(source: &str) -> Vec<String> {
+        let linked = linked(source);
+        let mut links = Vec::new();
+        for event in Parser::new_ext(&linked, Options::ENABLE_STRIKETHROUGH) {
+            if let Event::Start(Tag::Link { dest_url, .. }) = event {
+                links.push(dest_url.to_string());
+            }
+        }
+        links
+    }
+
+    // The cases are GitHub Flavored Markdown 0.29's examples 621–631, with `https://` for
+    // `www.`, which the window doesn't link.
+    #[test]
+    fn a_bare_address_is_a_link_without_its_trailing_punctuation() {
+        assert_eq!(
+            links_in("Visit https://www.commonmark.org/help for more information."),
+            ["https://www.commonmark.org/help"]
+        );
+        assert_eq!(
+            links_in("Visit https://www.commonmark.org/a.b."),
+            ["https://www.commonmark.org/a.b"]
+        );
+        assert_eq!(
+            links_in("https://www.google.com/search?q=Markup+(business)"),
+            ["https://www.google.com/search?q=Markup+(business)"]
+        );
+        assert_eq!(
+            links_in("https://www.google.com/search?q=Markup+(business)))"),
+            ["https://www.google.com/search?q=Markup+(business)"]
+        );
+        assert_eq!(
+            links_in("(https://www.google.com/search?q=Markup+(business))"),
+            ["https://www.google.com/search?q=Markup+(business)"]
+        );
+        assert_eq!(
+            links_in("https://www.google.com/search?q=(business))+ok"),
+            ["https://www.google.com/search?q=(business))+ok"]
+        );
+        assert_eq!(
+            links_in("https://www.google.com/search?q=commonmark&hl=en"),
+            ["https://www.google.com/search?q=commonmark&hl=en"]
+        );
+        assert_eq!(
+            links_in("https://www.commonmark.org/he<lp"),
+            ["https://www.commonmark.org/he"]
+        );
+        assert_eq!(
+            links_in(
+                "http://commonmark.org and https://encrypted.google.com/search?q=Markup+(business)"
+            ),
+            [
+                "http://commonmark.org",
+                "https://encrypted.google.com/search?q=Markup+(business)"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_address_shows_as_written_and_copies_so() {
+        assert_eq!(
+            drawn_lines(&linked("See **https://example.org/a_b**, then stop.")),
+            ["See https://example.org/a_b, then stop."]
+        );
+    }
+
+    #[test]
+    fn addresses_in_code_links_or_words_stay_as_written() {
+        let kept = [
+            "`https://example.org` in code",
+            "[the docs](https://example.org/docs)",
+            "<https://example.org>",
+            "[https://example.org](https://example.org/other)",
+            "nohttps://example.org",
+            "https:// alone",
+            "https://example.org/*emphasis*",
+            "```\nhttps://example.org\n```",
+        ];
+        for source in kept {
+            assert_eq!(linked(source), source);
+        }
+        assert_eq!(
+            links_in("[the docs](https://example.org/docs)"),
+            ["https://example.org/docs"]
         );
     }
 

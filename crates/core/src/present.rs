@@ -29,8 +29,9 @@ impl Styled {
         Self::Plain(text.to_owned())
     }
 
+    /// Makes inline Markdown of `text`, its bare web addresses made links.
     pub fn markdown(text: &str) -> Self {
-        Self::Markdown(text.to_owned())
+        Self::Markdown(crate::markdown::linked(text))
     }
 }
 
