@@ -25,7 +25,7 @@ const PRESENTED: [&str; 11] = [
 
 /// Properties of those globals that aren't state: the transcript's rows, which change one by one
 /// (`TranscriptChange`), and the window's own counters, bumped through `Command`s.
-const SKIPPED: [(&str, &str); 11] = [
+const SKIPPED: [(&str, &str); 13] = [
     ("Transcript", "entries"),
     ("Transcript", "scroll-to-end-serial"),
     ("Transcript", "opened-serial"),
@@ -37,6 +37,8 @@ const SKIPPED: [(&str, &str); 11] = [
     ("Nav", "page-focus-serial"),
     ("Nav", "switcher-serial"),
     ("Nav", "new-project-serial"),
+    ("Session", "model-menu-serial"),
+    ("Session", "effort-menu-serial"),
 ];
 
 /// Why the model couldn't be read.

@@ -11,7 +11,7 @@ use edualc_core::chat::ImageKey;
 use edualc_core::decode::Pixels;
 use edualc_core::present::{Appearance, Image, Look, model};
 #[cfg(any(feature = "web", feature = "mobile"))]
-use edualc_core::present::{Command, EntriesChange, Frontend, Seat};
+use edualc_core::present::{Command, EntriesChange, Frontend, Menu, Seat};
 
 #[cfg(any(feature = "web", feature = "mobile"))]
 use crate::web::platform;
@@ -40,6 +40,10 @@ pub struct Page {
     pub projects_opened: u32,
     pub model_index: i32,
     pub mode_index: i32,
+    pub effort_index: i32,
+    /// Bumped to open the model or the effort menu, as `/model` or `/effort` asks.
+    pub model_menu: u32,
+    pub effort_menu: u32,
     pub reviewing: bool,
     pub composer_height: Option<u16>,
     /// The base text size, in CSS pixels.
@@ -332,6 +336,9 @@ impl Frontend for PageFrontend {
             Command::ProjectsOpened => page.write().projects_opened += 1,
             Command::ModelIndex(index) => page.write().model_index = index,
             Command::ModeIndex(index) => page.write().mode_index = index,
+            Command::EffortIndex(index) => page.write().effort_index = index,
+            Command::OpenMenu(Menu::Model) => page.write().model_menu += 1,
+            Command::OpenMenu(Menu::Effort) => page.write().effort_menu += 1,
             Command::Reviewing(reviewing) => page.write().reviewing = reviewing,
             Command::ComposerHeight(height) => page.write().composer_height = height,
             Command::TextSize(pixels) => page.write().text_size = pixels,

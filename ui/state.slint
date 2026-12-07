@@ -65,8 +65,15 @@ export global Session {
     in property <[MenuItem]> modes;
     in-out property <int> mode-index;
     in property <PermissionKind> mode;
+    // The effort levels the model takes; empty hides the menu.
+    in property <[MenuItem]> efforts;
+    in-out property <int> effort-index;
     callback choose-model(int);
     callback choose-mode(int);
+    callback choose-effort(int);
+    // Bumped to open the model or the effort menu, as `/model` or `/effort` asks.
+    in property <int> model-menu-serial;
+    in property <int> effort-menu-serial;
     callback interrupt;
     in property <SignInState> sign-in;
     // How to sign in is shown: the CLI behind a pipe has no `/login`.

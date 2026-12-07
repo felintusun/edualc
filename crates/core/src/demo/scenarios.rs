@@ -465,12 +465,22 @@ fn command(command: &str, description: &str) -> serde_json::Value {
 
 /// Returns the answer to `initialize`: the models, commands and account the window lists.
 pub fn initialized() -> Initialized {
+    use crate::external::wire::{Effort, EffortLevel};
     let model =
         |value: &str, display_name: &str, resolved_model: &str, description: &str| ModelInfo {
             value: value.to_owned(),
             display_name: display_name.to_owned(),
             resolved_model: resolved_model.to_owned(),
             description: description.to_owned(),
+            effort_levels: [
+                Effort::Low,
+                Effort::Medium,
+                Effort::High,
+                Effort::Xhigh,
+                Effort::Max,
+            ]
+            .map(EffortLevel::Known)
+            .to_vec(),
         };
     let command = |name: &str, description: &str, argument_hint: &str| CommandInfo {
         name: name.to_owned(),

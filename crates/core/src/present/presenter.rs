@@ -85,8 +85,11 @@ pub struct Presenter<F: Frontend> {
     /// What the menus hold, set again only when it changes (setting closes an open menu).
     models: Vec<(String, String)>,
     modes: Vec<(String, String)>,
-    /// Which model and mode the menus have chosen, told with the next flush.
-    menu_choice: Option<(i32, i32)>,
+    efforts: Vec<(String, String)>,
+    /// What the menus have chosen, told with the next flush.
+    menu_choice: Option<menus::MenuChoice>,
+    /// A menu to open once the next flush has told it its items.
+    menu_to_open: Option<super::Menu>,
     /// Whether the plan is reviewed, told with the next flush (after the plan itself).
     reviewing: Option<bool>,
     /// The conversation's images, as far as they are decoded; one not here is still decoded.
@@ -138,7 +141,9 @@ impl<F: Frontend> Presenter<F> {
             prompt_shown: None,
             models: Vec::new(),
             modes: Vec::new(),
+            efforts: Vec::new(),
             menu_choice: None,
+            menu_to_open: None,
             reviewing: None,
             images: HashMap::new(),
             han: CjkLanguage::Japanese,
@@ -172,9 +177,13 @@ impl<F: Frontend> Presenter<F> {
             usage,
             transcript
         );
-        if let Some((model, mode)) = self.menu_choice.take() {
-            self.frontend.command(Command::ModelIndex(model));
-            self.frontend.command(Command::ModeIndex(mode));
+        if let Some(choice) = self.menu_choice.take() {
+            self.frontend.command(Command::ModelIndex(choice.model));
+            self.frontend.command(Command::ModeIndex(choice.mode));
+            self.frontend.command(Command::EffortIndex(choice.effort));
+        }
+        if let Some(menu) = self.menu_to_open.take() {
+            self.frontend.command(Command::OpenMenu(menu));
         }
         if let Some(reviewing) = self.reviewing.take() {
             self.frontend.command(Command::Reviewing(reviewing));

@@ -37,6 +37,8 @@ pub struct Capabilities {
     /// Deletes a single saved session cleanly through its own CLI or protocol, without leaving
     /// orphan state behind.
     pub delete_session: bool,
+    /// Takes an effort level for its model apart from the model, as Claude Code's `/effort`.
+    pub effort: bool,
 }
 
 /// The program a session runs: Claude Code, Google's Antigravity CLI, or opencode. edualcd's
@@ -112,6 +114,7 @@ impl Backend {
                 deferred_mode_switch: false,
                 editable_queue: false,
                 delete_session: false,
+                effort: true,
             },
             Self::Agy => Capabilities {
                 transcripts: true,
@@ -127,6 +130,8 @@ impl Backend {
                 deferred_mode_switch: true,
                 editable_queue: true,
                 delete_session: true,
+                // agy names a model with its effort, as a model of its own.
+                effort: false,
             },
             Self::Opencode => Capabilities {
                 transcripts: true,
@@ -142,6 +147,7 @@ impl Backend {
                 deferred_mode_switch: true,
                 editable_queue: true,
                 delete_session: true,
+                effort: false,
             },
         }
     }

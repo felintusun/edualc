@@ -647,6 +647,7 @@ impl Translator {
                     display_name: model.name.clone(),
                     resolved_model: String::new(),
                     description: String::new(),
+                    effort_levels: Vec::new(),
                 })
                 .collect(),
             commands: self
@@ -907,6 +908,8 @@ impl Translator {
             wire::ControlRequest::StopTask { .. }
             | wire::ControlRequest::GetTaskOutput { .. }
             | wire::ControlRequest::SideQuestion { .. }
+            | wire::ControlRequest::ApplyFlagSettings { .. }
+            | wire::ControlRequest::GetSettings
             | wire::ControlRequest::GetUsage => {
                 vec![failure(
                     request_id,

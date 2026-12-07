@@ -1074,6 +1074,15 @@ pub(super) fn apply_session(
     if old.is_none_or(|old| old.mode != new.mode) {
         global.set_mode(new.mode.to_slint(images));
     }
+    match old {
+        Some(old) if old.efforts != new.efforts => {
+            if let Some(model) = resync(&global.get_efforts(), &old.efforts, &new.efforts, images) {
+                global.set_efforts(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_efforts(new.efforts.to_slint(images)),
+    }
     if old.is_none_or(|old| old.sign_in != new.sign_in) {
         global.set_sign_in(new.sign_in.to_slint(images));
     }

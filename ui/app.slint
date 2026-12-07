@@ -1903,7 +1903,7 @@ component EditArea inherits Rectangle {
                     : Theme.text-secondary;
                 selected(index) => { Session.choose-mode(index); }
             }
-            MenuButton {
+            model-menu := MenuButton {
                 below: false;
                 enabled: !Session.watching;
                 heading: "Model";
@@ -1914,6 +1914,22 @@ component EditArea inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("@lucide/sparkle.svg");
                 selected(index) => { Session.choose-model(index); }
+                property <int> open-serial: Session.model-menu-serial;
+                changed open-serial => { self.open(); }
+            }
+            if Session.efforts.length > 0: MenuButton {
+                below: false;
+                enabled: !Session.watching;
+                heading: "Effort";
+                model: Session.efforts;
+                current-index <=> Session.effort-index;
+                max-width: 10rem;
+                compact: root.compact-menus;
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("@lucide/brain.svg");
+                selected(index) => { Session.choose-effort(index); }
+                property <int> open-serial: Session.effort-menu-serial;
+                changed open-serial => { self.open(); }
             }
             if root.stretched && Composer.queued.length > 0: Small {
                 text: "\{Composer.queued.length} queued";

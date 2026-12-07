@@ -313,8 +313,11 @@ write.
 
 Under the text you find:
 
-- **The permission mode,** coloured by how much it lets through, and **the model.** Each has a menu
-  that explains its choices.
+- **The permission mode,** coloured by how much it lets through, **the model,** and with Claude
+  Code **the effort** the model works at, from the levels it takes. Each has a menu that explains
+  its choices. `/model` and `/effort` open the model and effort menus, as the terminal opens its
+  pickers; `/effort high` sets the level at once. The effort you pick stays with the session when
+  its process starts again.
 - **What Claude is doing** while it works, such as "Retrying 3/10 · the API is overloaded". If an
   answer is due and Claude has said nothing for 30 seconds, it shows how long, such as "No answer
   for 41s".
@@ -456,8 +459,9 @@ program: a new session with another program starts with that program's default.
   as each turn ends.
 - **Context:** how full the model's context is, as agy and opencode tell it, shows as it does for
   Claude Code.
-- **Not available with agy:** shell commands (`!`), side questions (`/btw`), and plan review
-  comments.
+- **Not available with agy:** shell commands (`!`), side questions (`/btw`), plan review
+  comments, and the effort menu: agy names each model with its effort, so you pick it in the
+  model menu.
 
 ### opencode
 

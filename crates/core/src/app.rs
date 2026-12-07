@@ -388,6 +388,8 @@ pub enum Action {
     ListProjects,
     ChooseModel(usize),
     ChooseMode(usize),
+    /// Picks an effort level, by its place among the levels the model takes.
+    ChooseEffort(usize),
     DraftEdited(String),
     /// Puts a command from the list matching the draft into the draft.
     PickCommand(usize),
@@ -568,6 +570,17 @@ pub struct Status {
     pub modes: Modes,
     /// The mode picked for this session, applied again if its process restarts.
     pub mode_choice: Option<ChosenMode>,
+    /// The effort in force, as the process last said; `None` before it has, or while the
+    /// model takes none.
+    pub effort: Option<wire::EffortLevel>,
+    /// The effort picked for this session, applied again if its process restarts.
+    pub effort_choice: Option<wire::EffortLevel>,
+    /// The effort menu opens once the process says which levels there are: `/effort` asked for
+    /// it before.
+    pub effort_menu_asked: bool,
+    /// An `/effort` the process handles itself was sent: the effort is asked again as its turn
+    /// ends.
+    pub effort_stale: bool,
     pub commands: Vec<wire::CommandInfo>,
     pub account: wire::Account,
     /// The Claude plan's name as last told ("max", "pro"), kept across pages.
@@ -644,6 +657,34 @@ impl Status {
             .as_ref()
             .filter(|choice| choice.backend == self.backend)
             .map(|choice| choice.model.as_str())
+    }
+
+    /// Returns where the model in use is among those the program offers: the one picked, or
+    /// the one the program resolved, the default first.
+    pub(crate) fn model_position(&self) -> Option<usize> {
+        self.chosen_model()
+            .and_then(|choice| self.models.iter().position(|model| model.value == choice))
+            .or_else(|| {
+                self.models.iter().position(|model| {
+                    model.value == "default" && model.resolved_model == self.model
+                })
+            })
+            .or_else(|| {
+                self.models.iter().position(|model| {
+                    model.resolved_model == self.model || model.value == self.model
+                })
+            })
+    }
+
+    /// Returns the effort levels the model in use takes, lowest first; none for a program or a
+    /// model without them.
+    pub(crate) fn effort_levels(&self) -> &[wire::EffortLevel] {
+        if !self.capabilities().effort {
+            return &[];
+        }
+        self.model_position()
+            .and_then(|position| self.models.get(position))
+            .map_or(&[], |model| model.effort_levels.as_slice())
     }
 }
 
@@ -841,6 +882,9 @@ pub enum Request {
     Initialize,
     Model(String),
     Mode(ChosenMode),
+    Effort(wire::EffortLevel),
+    /// The settings in force, for the effort.
+    Settings,
     Interrupt,
     StopTask(wire::TaskId),
     /// What the command followed in the side panel printed.
@@ -1702,6 +1746,7 @@ impl<F: Frontend> App<F> {
             }
             Action::ChooseModel(index) => self.choose_model(index),
             Action::ChooseMode(index) => self.choose_mode(index),
+            Action::ChooseEffort(index) => self.choose_effort(index),
             Action::DraftEdited(draft) => self.draft_edited(&draft),
             Action::PickCommand(index) => self.pick_command(index),
             Action::RecallOlder => self.recall_older(),
@@ -2748,14 +2793,20 @@ mod tests {
 
     /// A session started in a folder trusted here, with the generation its process runs as.
     fn started() -> (Driven, Generation) {
+        let (driven, generation, _sent) = started_saying();
+        (driven, generation)
+    }
+
+    /// A session started as [`started`], with what the app sent the daemon to start it.
+    fn started_saying() -> (Driven, Generation, Vec<ToDaemon>) {
         let mut driven = Driven::new();
         driven
             .app
             .settings
             .apply(settings::Change::Trust(driven.cwd.clone()));
         driven.app.begin(Vec::new(), Vec::new(), None, None, None);
-        let generation = driven
-            .sent()
+        let sent = driven.sent();
+        let generation = sent
             .iter()
             .find_map(|message| {
                 if let ToDaemon::Start { key, .. } = message {
@@ -2772,7 +2823,7 @@ mod tests {
                 turns: crate::turns::Turns::default(),
             },
         });
-        (driven, generation)
+        (driven, generation, sent)
     }
 
     #[test]
@@ -2799,6 +2850,228 @@ mod tests {
                 .any(|entry| entry.copy_text().contains("can't read")),
             "the conversation says why"
         );
+    }
+
+    /// The control requests the app sent its process since last asked, as JSON, with their ids.
+    fn control_requests(driven: &Driven) -> Vec<(RequestId, serde_json::Value)> {
+        requests_in(driven.sent())
+    }
+
+    /// The control requests among `sent`, as JSON, with their ids.
+    fn requests_in(sent: Vec<ToDaemon>) -> Vec<(RequestId, serde_json::Value)> {
+        sent.into_iter()
+            .filter_map(|message| {
+                let ToDaemon::Command { text, .. } = message else {
+                    return None;
+                };
+                match serde_json::from_str(&text) {
+                    Ok(agent::Command::ControlRequest {
+                        request_id,
+                        request,
+                    }) => Some((
+                        request_id,
+                        serde_json::to_value(request).expect("a request"),
+                    )),
+                    Ok(_) | Err(_) => None,
+                }
+            })
+            .collect()
+    }
+
+    /// Answers the request sent as `asked` with `response`.
+    fn answer(
+        driven: &mut Driven,
+        generation: Generation,
+        asked: &[(RequestId, serde_json::Value)],
+        subtype: &str,
+        response: serde_json::Value,
+    ) {
+        let Some((request_id, _)) = asked
+            .iter()
+            .find(|(_, request)| request["subtype"] == subtype)
+        else {
+            panic!("no {subtype} was asked: {asked:?}");
+        };
+        let request_id = request_id.clone();
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::ControlAnswered(
+                wire::ControlResponse::Success {
+                    request_id,
+                    response,
+                },
+            )),
+        });
+    }
+
+    fn effort_titles(driven: &Driven) -> Vec<String> {
+        driven
+            .session()
+            .efforts
+            .iter()
+            .map(|item| item.title.to_string())
+            .collect()
+    }
+
+    // The requests and answers are Claude Code 2.1.329's, as it took and gave them behind a
+    // pipe: `get_settings` tells `applied.effort`, `apply_flag_settings` takes `effortLevel`.
+    #[test]
+    fn an_effort_picked_while_no_process_runs_goes_to_the_next() {
+        let (mut driven, generation, sent) = started_saying();
+        let asked = requests_in(sent);
+        answer(
+            &mut driven,
+            generation,
+            &asked,
+            "initialize",
+            serde_json::json!({
+                "models": [
+                    {"value": "default", "displayName": "Default (recommended)",
+                     "resolvedModel": "claude-opus-5-5",
+                     "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"]}
+                ]
+            }),
+        );
+        answer(
+            &mut driven,
+            generation,
+            &asked,
+            "get_settings",
+            serde_json::json!({"applied": {"model": "claude-opus-5-5", "effort": "high"}}),
+        );
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Ended(Some(0)),
+        });
+        driven.sent();
+
+        driven.take(Event::Action(Action::ChooseEffort(4)));
+        assert_eq!(control_requests(&driven), [], "no process to ask");
+
+        driven.take(Event::Action(Action::Send("Count the lines".to_owned())));
+        let asked = control_requests(&driven);
+        assert!(
+            asked.iter().any(|(_, request)| *request
+                == serde_json::json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": "max"}})),
+            "{asked:?}"
+        );
+    }
+
+    #[test]
+    fn effort_is_picked_among_the_models_levels() {
+        let (mut driven, generation, sent) = started_saying();
+        let asked = requests_in(sent);
+        assert!(
+            asked
+                .iter()
+                .any(|(_, request)| *request == serde_json::json!({"subtype": "get_settings"})),
+            "the new process is asked its effort: {asked:?}"
+        );
+        // Behind a pipe the model is named by `init` only as the first turn starts: until
+        // then the settings tell it.
+        answer(
+            &mut driven,
+            generation,
+            &asked,
+            "initialize",
+            serde_json::json!({
+                "models": [
+                    {"value": "default", "displayName": "Default (recommended)",
+                     "resolvedModel": "claude-opus-5-5",
+                     "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"]},
+                    {"value": "claude-haiku-4-5-20251001", "displayName": "Haiku 4.5"}
+                ]
+            }),
+        );
+        assert_eq!(
+            effort_titles(&driven),
+            Vec::<String>::new(),
+            "no menu before the process says which level is in force"
+        );
+        answer(
+            &mut driven,
+            generation,
+            &asked,
+            "get_settings",
+            serde_json::json!({"applied": {"model": "claude-opus-5-5", "effort": "high"}}),
+        );
+        assert_eq!(
+            effort_titles(&driven),
+            ["Low", "Medium", "High", "Extra high", "Max"]
+        );
+        assert!(
+            driven
+                .commands()
+                .contains(&present::Command::EffortIndex(2))
+        );
+
+        driven.sent();
+        driven.take(Event::Action(Action::Send("/effort".to_owned())));
+        assert!(
+            driven
+                .commands()
+                .contains(&present::Command::OpenMenu(present::Menu::Effort))
+        );
+        let sent = driven.sent();
+        assert!(
+            !sent
+                .iter()
+                .any(|message| matches!(message, ToDaemon::Command { .. })),
+            "nothing goes to the process: {sent:?}"
+        );
+
+        driven.take(Event::Action(Action::ChooseEffort(0)));
+        let asked = control_requests(&driven);
+        assert_eq!(
+            asked.iter().map(|(_, request)| request).collect::<Vec<_>>(),
+            [
+                &serde_json::json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": "low"}})
+            ]
+        );
+        answer(
+            &mut driven,
+            generation,
+            &asked,
+            "apply_flag_settings",
+            serde_json::Value::Null,
+        );
+        assert!(
+            driven
+                .commands()
+                .contains(&present::Command::EffortIndex(0))
+        );
+
+        driven.take(Event::Action(Action::Send("/effort MAX".to_owned())));
+        assert_eq!(
+            control_requests(&driven)
+                .iter()
+                .map(|(_, request)| request)
+                .collect::<Vec<_>>(),
+            [
+                &serde_json::json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": "max"}})
+            ],
+            "a level the menu offers is set as the menu sets it"
+        );
+
+        // A model without effort: the menu goes once the process says none is in force.
+        driven.take(Event::Action(Action::ChooseModel(1)));
+        let asked = control_requests(&driven);
+        answer(
+            &mut driven,
+            generation,
+            &asked,
+            "set_model",
+            serde_json::Value::Null,
+        );
+        let asked = control_requests(&driven);
+        answer(
+            &mut driven,
+            generation,
+            &asked,
+            "get_settings",
+            serde_json::json!({"applied": {"model": "claude-haiku-4-5-20251001"}}),
+        );
+        assert_eq!(effort_titles(&driven), Vec::<String>::new());
     }
 
     #[test]

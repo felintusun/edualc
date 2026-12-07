@@ -1,7 +1,7 @@
 //! Permission modes and models: what each program offers, and the one chosen.
 
 use crate::external::wire::{self, ControlRequest};
-use crate::present::Frontend;
+use crate::present::{Frontend, Menu};
 use crate::provider;
 
 use super::{App, ModelChoice, Request};
@@ -188,6 +188,83 @@ impl<F: Frontend> App<F> {
             Request::Model(value),
         ) {
             self.redraw.menus = true;
+        }
+    }
+
+    pub(super) fn choose_effort(&mut self, index: usize) {
+        match self.status.effort_levels().get(index).cloned() {
+            Some(level) => self.set_effort(level),
+            None => self.redraw.menus = true,
+        }
+    }
+
+    /// Asks the process for `level`, kept for the session once it takes it.
+    pub(super) fn set_effort(&mut self, level: wire::EffortLevel) {
+        if self.watch.is_some() {
+            self.redraw.menus = true;
+            return;
+        }
+        // Without a process the choice waits for the next: it is asked for as that starts.
+        if self.process.is_none() {
+            self.status.effort_choice = Some(level.clone());
+            self.status.effort = Some(level);
+            self.redraw.menus = true;
+            return;
+        }
+        let request = ControlRequest::ApplyFlagSettings {
+            settings: wire::FlagSettings {
+                effort: level.clone(),
+            },
+        };
+        if !self.request(request, Request::Effort(level)) {
+            self.redraw.menus = true;
+        }
+    }
+
+    /// Asks which effort is in force, for the menu.
+    pub(super) fn ask_effort(&mut self) {
+        if self.status.capabilities().effort {
+            self.request(ControlRequest::GetSettings, Request::Settings);
+        }
+    }
+
+    /// Opens the effort menu, as a bare `/effort` asks: once the process has said which levels
+    /// there are, starting it if none runs.
+    pub(super) fn open_effort_menu(&mut self) {
+        if !self.status.capabilities().effort {
+            self.chat.info(format!(
+                "{} has no effort apart from its model.",
+                self.status.backend.program()
+            ));
+            self.view.scroll_to_end();
+            return;
+        }
+        if self.status.effort.is_some() && !self.status.effort_levels().is_empty() {
+            self.view.open_menu(Menu::Effort);
+            return;
+        }
+        self.status.effort_menu_asked = true;
+        // A process started now asks once it has initialized.
+        if self.process.is_some() {
+            self.ask_effort();
+        } else {
+            self.ensure_process();
+        }
+    }
+
+    /// Takes the effort the process says is in force, and opens the menu if `/effort` asked for
+    /// it meanwhile.
+    pub(super) fn effort_told(&mut self, effort: Option<wire::EffortLevel>) {
+        self.status.effort = effort;
+        self.redraw.menus = true;
+        if std::mem::take(&mut self.status.effort_menu_asked) {
+            if self.status.effort.is_some() && !self.status.effort_levels().is_empty() {
+                self.view.open_menu(Menu::Effort);
+            } else {
+                self.chat
+                    .info("The model in use takes no effort level.".to_owned());
+                self.view.scroll_to_end();
+            }
         }
     }
 

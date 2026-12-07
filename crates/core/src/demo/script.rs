@@ -12,9 +12,10 @@ use super::scenarios;
 use crate::agent::{self, Command, Output};
 use crate::app::{Event, Mode, PermissionMode};
 use crate::external::wire::{
-    ApiMessage, ContentBlock, ContextReport, ControlRequest, ControlResponse, Delta,
-    IncomingRequest, MessageStart, ModelUsage, PermissionResult, Reply, ResultKind, SideAnswer,
-    StreamEvent, Suggestion, System, ToolName, TurnResult, Usage, UserContent, UserLine,
+    ApiMessage, AppliedSettings, ContentBlock, ContextReport, ControlRequest, ControlResponse,
+    Delta, Effort, EffortLevel, IncomingRequest, MessageStart, ModelUsage, PermissionResult, Reply,
+    ResultKind, SettingsAnswer, SideAnswer, StreamEvent, Suggestion, System, ToolName, TurnResult,
+    Usage, UserContent, UserLine,
 };
 use crate::ids::{MessageId, RequestId, SessionId, ToolUseId};
 use crate::ipc::Generation;
@@ -196,6 +197,7 @@ pub struct Session {
     out: Out,
     model: String,
     mode: PermissionMode,
+    effort: EffortLevel,
     turns: u32,
     /// The turn under way, to tell what the window says to it.
     turn: Option<Sender<Said>>,
@@ -216,6 +218,7 @@ impl Session {
             },
             model: launch.model.clone().unwrap_or_else(|| MODEL.to_owned()),
             mode: PermissionMode::Default,
+            effort: EffortLevel::Known(Effort::High),
             turns: 0,
             turn: None,
             pieces: crate::ipc::Assembler::default(),
@@ -300,6 +303,19 @@ impl Session {
             ControlRequest::SetPermissionMode { mode } => {
                 self.mode = mode;
                 self.out.respond(request_id, &nothing);
+            }
+            ControlRequest::ApplyFlagSettings { settings } => {
+                self.effort = settings.effort;
+                self.out.respond(request_id, &nothing);
+            }
+            ControlRequest::GetSettings => {
+                let answer = SettingsAnswer {
+                    applied: AppliedSettings {
+                        model: Some(self.model.clone()),
+                        effort: Some(self.effort.clone()),
+                    },
+                };
+                self.out.respond(request_id, &answer);
             }
             ControlRequest::SideQuestion { question, .. } => {
                 // Answered after a moment, as a model would; the window waits for it.

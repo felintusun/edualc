@@ -110,6 +110,10 @@ pub enum Command {
     ModelIndex(i32),
     /// Sets the mode the menu has chosen.
     ModeIndex(i32),
+    /// Sets the effort the menu has chosen.
+    EffortIndex(i32),
+    /// Opens one of the composer's menus, as `/model` or `/effort` asks.
+    OpenMenu(Menu),
     /// Sets whether the plan shown is being reviewed.
     Reviewing(bool),
     /// Sets the composer's height in logical pixels; `None` fits it to its text.
@@ -134,6 +138,13 @@ pub enum Command {
         folder: std::path::PathBuf,
         session: crate::ids::SessionId,
     },
+}
+
+/// A menu beside the composer that a slash command opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Menu {
+    Model,
+    Effort,
 }
 
 /// Draws the window. It is told the state of each part as it changes, with what it was told

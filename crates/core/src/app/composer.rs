@@ -5,7 +5,7 @@ use crate::chat::Body;
 use crate::decode::Picture;
 use crate::external::wire;
 use crate::ids::PromptId;
-use crate::present::Frontend;
+use crate::present::{Frontend, Menu};
 
 use super::{App, Doing, LimitWait, SentPrompt, SignIn, TrustGate};
 
@@ -99,6 +99,36 @@ impl<F: Frontend> App<F> {
         }
         if self.watch.is_some() {
             return;
+        }
+        // Behind a pipe these print their usage; the terminal opens a picker, as the menus do.
+        if text == "/model" {
+            self.put_draft("");
+            self.view.open_menu(Menu::Model);
+            return;
+        }
+        if let Some(argument) = text.strip_prefix("/effort")
+            && (argument.is_empty() || argument.starts_with(char::is_whitespace))
+            && self.status.capabilities().effort
+        {
+            let argument = argument.trim();
+            if argument.is_empty() {
+                self.put_draft("");
+                self.open_effort_menu();
+                return;
+            }
+            let offered = self
+                .status
+                .effort_levels()
+                .iter()
+                .find(|level| level.to_string().eq_ignore_ascii_case(argument))
+                .cloned();
+            if let Some(level) = offered {
+                self.put_draft("");
+                self.set_effort(level);
+                return;
+            }
+            // `/effort auto` and others the menu doesn't offer: Claude Code sets them itself.
+            self.status.effort_stale = true;
         }
         if !self.asks.is_empty() {
             self.chat.info("Answer the question above first.");

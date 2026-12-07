@@ -9,7 +9,7 @@ use crate::chat::{Origin, UserText};
 use crate::external::wire::{
     self, Activity, AssistantError, CommandInfo, ContentBlock, ControlRequest, ControlResponse,
     HoldCause, HoldOutcome, HoldState, IncomingRequest, Initialized, Progress, RateLimits,
-    ResultKind, Sender, StreamEvent, System, TurnResult, UserContent,
+    ResultKind, Sender, SettingsAnswer, StreamEvent, System, TurnResult, UserContent,
 };
 use crate::ipc::Generation;
 use crate::present::Frontend;
@@ -489,6 +489,9 @@ impl<F: Frontend> App<F> {
         if self.usage.open {
             self.ask_usage();
         }
+        if std::mem::take(&mut self.status.effort_stale) {
+            self.ask_effort();
+        }
     }
 
     /// Takes how much of the plan's usage limits is used, and when each resets.
@@ -542,6 +545,33 @@ impl<F: Frontend> App<F> {
                     backend: self.status.backend,
                     model: value,
                 });
+                // Another model may take other levels, or none.
+                self.ask_effort();
+            }
+            (Request::Effort(level), Ok(_)) => {
+                self.status.effort_choice = Some(level.clone());
+                self.effort_told(Some(level));
+            }
+            (Request::Settings, Ok(answer)) => match SettingsAnswer::deserialize(&answer) {
+                Ok(settings) => {
+                    // Behind a pipe the model is named only as the first turn starts.
+                    if let Some(model) = settings.applied.model
+                        && self.status.model.is_empty()
+                    {
+                        self.status.model = model;
+                    }
+                    self.effort_told(settings.applied.effort);
+                }
+                Err(error) => tracing::warn!(%error, "a settings answer that doesn't parse"),
+            },
+            (Request::Effort(level), Err(error)) => {
+                self.chat.error(format!(
+                    "Couldn't set the effort to {}: {error}",
+                    level.label()
+                ));
+            }
+            (Request::Settings, Err(error)) => {
+                tracing::warn!(%error, "the session didn't say its settings");
             }
             (Request::Mode(mode), Ok(_)) => {
                 self.status.modes.chose(&mode);

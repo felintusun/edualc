@@ -681,6 +681,7 @@ pub struct Session {
     pub models: Vec<MenuItem>,
     pub modes: Vec<MenuItem>,
     pub mode: PermissionKind,
+    pub efforts: Vec<MenuItem>,
     pub sign_in: SignInState,
     pub shows_sign_in: bool,
     pub sign_in_help: String,

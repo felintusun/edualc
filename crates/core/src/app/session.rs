@@ -175,6 +175,10 @@ impl<F: Frontend> App<F> {
         // The menu offers the program's own modes at once, not only once its process says.
         self.status.modes = Modes::of(backend);
         self.status.mode_choice = None;
+        self.status.effort = None;
+        self.status.effort_choice = None;
+        self.status.effort_menu_asked = false;
+        self.status.effort_stale = false;
         // A wait for the limit belongs to the session whose turn it stopped.
         self.status.limit_wait = LimitWait::Idle;
         // So does its sign-in: one running elsewhere is taken to be on the user's own.

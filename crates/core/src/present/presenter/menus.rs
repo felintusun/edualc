@@ -52,6 +52,35 @@ pub(super) fn mode_menu(
     }
 }
 
+/// Returns the effort menu's items and the one ticked: the levels the model in use takes, once
+/// the process has said which is in force; none before, or for a model without effort.
+pub(super) fn effort_menu(status: &Status) -> (Vec<(String, String)>, usize) {
+    let levels = status.effort_levels();
+    let Some(current) = status.effort.as_ref().filter(|_| !levels.is_empty()) else {
+        return (Vec::new(), 0);
+    };
+    let mut items: Vec<(String, String)> = levels
+        .iter()
+        .map(|level| (level.label().to_owned(), level.description().to_owned()))
+        .collect();
+    let ticked = levels
+        .iter()
+        .position(|level| level == current)
+        .unwrap_or_else(|| {
+            items.push((current.label().to_owned(), current.description().to_owned()));
+            items.len() - 1
+        });
+    (items, ticked)
+}
+
+/// Which item each of the session's menus has ticked, as Slint counts them.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct MenuChoice {
+    pub(super) model: i32,
+    pub(super) mode: i32,
+    pub(super) effort: i32,
+}
+
 pub(super) fn menu(items: &[(String, String)]) -> Vec<MenuItem> {
     let items: Vec<MenuItem> = items
         .iter()
@@ -64,6 +93,11 @@ pub(super) fn menu(items: &[(String, String)]) -> Vec<MenuItem> {
 }
 
 impl<F: Frontend> Presenter<F> {
+    /// Opens `menu` once the next flush has told it its items.
+    pub fn open_menu(&mut self, menu: crate::present::Menu) {
+        self.menu_to_open = Some(menu);
+    }
+
     /// Shows the model and mode menus, and which of each is in use.
     pub fn render_menus(&mut self, status: &Status) {
         let mut models: Vec<(String, String)> = status
@@ -71,20 +105,7 @@ impl<F: Frontend> Presenter<F> {
             .iter()
             .map(|model| (model.display_name.clone(), model.description.clone()))
             .collect();
-        let picked = status
-            .chosen_model()
-            .and_then(|choice| status.models.iter().position(|model| model.value == choice))
-            .or_else(|| {
-                status.models.iter().position(|model| {
-                    model.value == "default" && model.resolved_model == status.model
-                })
-            })
-            .or_else(|| {
-                status.models.iter().position(|model| {
-                    model.resolved_model == status.model || model.value == status.model
-                })
-            });
-        let model_index = match picked {
+        let model_index = match status.model_position() {
             Some(index) => index,
             None if !status.model.is_empty() => {
                 models.push((status.model.clone(), String::new()));
@@ -105,6 +126,7 @@ impl<F: Frontend> Presenter<F> {
             None => 0,
         };
         let (modes, mode_index) = mode_menu(&status.modes, status.backend);
+        let (efforts, effort_index) = effort_menu(status);
         let session = &mut self.session;
         if self.models != models {
             session.models = menu(&models);
@@ -114,7 +136,15 @@ impl<F: Frontend> Presenter<F> {
             session.modes = menu(&modes);
             self.modes = modes;
         }
-        self.menu_choice = Some((index_for_slint(model_index), index_for_slint(mode_index)));
+        if self.efforts != efforts {
+            session.efforts = menu(&efforts);
+            self.efforts = efforts;
+        }
+        self.menu_choice = Some(MenuChoice {
+            model: index_for_slint(model_index),
+            mode: index_for_slint(mode_index),
+            effort: index_for_slint(effort_index),
+        });
         self.session.mode = match &status.modes {
             Modes::Claude(Some(Mode::Known(PermissionMode::Default)) | None) => {
                 PermissionKind::Default

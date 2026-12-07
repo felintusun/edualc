@@ -1015,6 +1015,105 @@ pub struct ModelInfo {
     pub resolved_model: String,
     #[serde(default)]
     pub description: String,
+    /// The effort levels the model takes, lowest first; none for a model without effort.
+    #[serde(default, rename = "supportedEffortLevels")]
+    pub effort_levels: Vec<EffortLevel>,
+}
+
+/// How hard Claude Code's model works on a turn, as `--effort` and `/effort` name it.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, strum::Display, strum::EnumString,
+)]
+#[serde(rename_all = "lowercase")]
+#[strum(serialize_all = "lowercase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl Effort {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Low => "Low",
+            Self::Medium => "Medium",
+            Self::High => "High",
+            Self::Xhigh => "Extra high",
+            Self::Max => "Max",
+        }
+    }
+
+    /// Returns what the level does, in Claude Code 2.1.329's words for `/effort`.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Low => "Quick, straightforward implementation",
+            Self::Medium => "Balanced approach with standard testing",
+            Self::High => "Comprehensive implementation with extensive testing",
+            Self::Xhigh => "Extended reasoning with thorough analysis",
+            Self::Max => "Maximum capability with deepest reasoning",
+        }
+    }
+}
+
+/// An effort level as Claude Code reports it: one the menu knows, or a later one named as
+/// Claude Code names it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum EffortLevel {
+    Known(Effort),
+    Unknown(String),
+}
+
+impl EffortLevel {
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Known(effort) => effort.label(),
+            Self::Unknown(name) => name,
+        }
+    }
+
+    pub fn description(&self) -> &str {
+        match self {
+            Self::Known(effort) => effort.description(),
+            Self::Unknown(_) => "As Claude Code names it",
+        }
+    }
+}
+
+impl std::fmt::Display for EffortLevel {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Known(effort) => effort.fmt(formatter),
+            Self::Unknown(name) => formatter.write_str(name),
+        }
+    }
+}
+
+/// Settings set for the session alone, over those of the settings files (`apply_flag_settings`).
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct FlagSettings {
+    #[serde(rename = "effortLevel")]
+    pub effort: EffortLevel,
+}
+
+/// What `get_settings` answers, as far as the window reads it.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SettingsAnswer {
+    pub applied: AppliedSettings,
+}
+
+/// The settings in force for the session's next turn.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AppliedSettings {
+    /// The model, resolved ("claude-opus-5-5"); told before the first turn, which `init`
+    /// isn't.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// `None` while the model takes no effort.
+    #[serde(default)]
+    pub effort: Option<EffortLevel>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1732,6 +1831,12 @@ pub enum ControlRequest {
     SetPermissionMode {
         mode: PermissionMode,
     },
+    /// Sets settings for the session alone: the effort, as `/effort` does.
+    ApplyFlagSettings {
+        settings: FlagSettings,
+    },
+    /// Asks for the settings in force, answered as [`SettingsAnswer`].
+    GetSettings,
     /// One of an agent program's own modes, which only its adapter takes.
     SetProgramMode {
         mode: ModeId,

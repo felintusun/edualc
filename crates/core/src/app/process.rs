@@ -118,6 +118,12 @@ impl<F: Frontend> App<F> {
         if let Some(mode) = self.status.mode_choice.clone() {
             self.request(mode.request(), Request::Mode(mode));
         }
+        // The new process says its effort itself; the one picked for the session goes to it.
+        self.status.effort = None;
+        match self.status.effort_choice.clone() {
+            Some(level) if self.status.capabilities().effort => self.set_effort(level),
+            Some(_) | None => self.ask_effort(),
+        }
     }
 
     /// Ends the process, if any, and drops a start held back for trust: it was the session's

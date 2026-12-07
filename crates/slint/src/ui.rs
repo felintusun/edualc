@@ -16,7 +16,7 @@ use crate::decode::Pixels;
 use crate::generated::{self as slint_ui, AppWindow};
 use crate::highlight::{DiffLineInput, DiffLineKind};
 use crate::present::model as present;
-use crate::present::{Appearance, Command, EntriesChange, Frontend, Image, Look, Styled};
+use crate::present::{Appearance, Command, EntriesChange, Frontend, Image, Look, Menu, Styled};
 
 mod callbacks;
 mod model;
@@ -744,6 +744,18 @@ impl Frontend for SlintFrontend {
             }
             Command::ModeIndex(index) => {
                 window.global::<slint_ui::Session>().set_mode_index(index);
+            }
+            Command::EffortIndex(index) => {
+                window.global::<slint_ui::Session>().set_effort_index(index);
+            }
+            Command::OpenMenu(menu) => {
+                let session = window.global::<slint_ui::Session>();
+                match menu {
+                    Menu::Model => session
+                        .set_model_menu_serial(session.get_model_menu_serial().wrapping_add(1)),
+                    Menu::Effort => session
+                        .set_effort_menu_serial(session.get_effort_menu_serial().wrapping_add(1)),
+                }
             }
             Command::Reviewing(reviewing) => {
                 window.global::<slint_ui::Prompt>().set_reviewing(reviewing);

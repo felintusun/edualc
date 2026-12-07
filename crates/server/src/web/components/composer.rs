@@ -11,7 +11,7 @@ use edualc_core::present::model::{
 };
 
 use crate::web::View;
-use crate::web::view::image_url;
+use crate::web::view::{Page, image_url, use_bumped};
 use crate::web::widgets::{Button, Icon, IconButton, Lucide, Meter, take_focus};
 
 /// The last request for the composer to take the focus that a composer took. One just made
@@ -571,6 +571,7 @@ pub fn Composer() -> Element {
     };
     let model_index = page.model_index;
     let mode_index = page.mode_index;
+    let effort_index = page.effort_index;
 
     // Enter sends; Shift+Enter and Ctrl+Enter start a new line. With Ctrl+Enter chosen to send
     // (the settings), Enter starts a new line instead. While commands match the draft, Up and
@@ -864,6 +865,7 @@ pub fn Composer() -> Element {
                         chosen: model_index,
                         icon: Lucide::Sparkle,
                         class: "model-menu",
+                        opens_on: OpensOn::ModelCommand,
                         onchoose: move |index: usize| {
                             if let Ok(index) = i32::try_from(index) {
                                 let mut page = view.page;
@@ -871,6 +873,23 @@ pub fn Composer() -> Element {
                             }
                             view.act(Action::ChooseModel(index));
                         },
+                    }
+                    if !session.efforts.is_empty() {
+                        MenuButton {
+                            heading: "Effort",
+                            items: session.efforts.clone(),
+                            chosen: effort_index,
+                            icon: Lucide::Brain,
+                            class: "effort-menu",
+                            opens_on: OpensOn::EffortCommand,
+                            onchoose: move |index: usize| {
+                                if let Ok(index) = i32::try_from(index) {
+                                    let mut page = view.page;
+                                    page.write().effort_index = index;
+                                }
+                                view.act(Action::ChooseEffort(index));
+                            },
+                        }
                     }
                     if !session.tasks.is_empty() {
                         super::sessions::TasksChip {}
@@ -989,6 +1008,28 @@ fn mode_look(mode: PermissionKind) -> (Lucide, &'static str) {
 /// until hovered. Its menu opens upwards and says what each choice means. Up and Down move
 /// through the choices, Enter or Space takes one; Esc closes the menu. Where the composer is too
 /// narrow, the mode's shows only its icon (its name is still told).
+/// What opens a menu besides a click: the command that asks for it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum OpensOn {
+    #[default]
+    Click,
+    /// `/model`.
+    ModelCommand,
+    /// `/effort`.
+    EffortCommand,
+}
+
+impl OpensOn {
+    /// Returns the page's counter whose bump opens the menu.
+    fn counter(self) -> fn(&Page) -> u32 {
+        match self {
+            Self::Click => |_page| 0,
+            Self::ModelCommand => |page| page.model_menu,
+            Self::EffortCommand => |page| page.effort_menu,
+        }
+    }
+}
+
 #[component]
 fn MenuButton(
     #[props(into)] heading: String,
@@ -997,6 +1038,7 @@ fn MenuButton(
     icon: Lucide,
     #[props(default, into)] tint: String,
     #[props(into)] class: String,
+    #[props(default)] opens_on: OpensOn,
     onchoose: EventHandler<usize>,
 ) -> Element {
     let mut open = use_signal(|| false);
@@ -1011,6 +1053,7 @@ fn MenuButton(
         highlighted.set(chosen.unwrap_or(0));
         open.set(true);
     };
+    use_bumped(opens_on.counter(), show);
     let mut choose = move |index: usize| {
         open.set(false);
         onchoose.call(index);
