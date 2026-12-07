@@ -899,7 +899,8 @@ async fn write_line(
     to.flush().await
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
     use super::*;
 

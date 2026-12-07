@@ -120,7 +120,8 @@ fn kde_points() -> Option<f32> {
     None
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
     use super::*;
 

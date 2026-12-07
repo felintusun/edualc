@@ -640,7 +640,8 @@ fn post(socket: &Path, token: &str, content: &str) -> std::io::Result<()> {
     stream.shutdown(std::net::Shutdown::Write)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::{Value, json};

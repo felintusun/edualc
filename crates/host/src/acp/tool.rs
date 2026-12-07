@@ -411,7 +411,8 @@ fn asked(socket: &std::path::Path, request: &Request) -> std::io::Result<Answer>
     Ok(serde_json::from_str(&answer)?)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
     use super::*;
 
