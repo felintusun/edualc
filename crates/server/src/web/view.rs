@@ -339,6 +339,8 @@ impl Frontend for PageFrontend {
             Command::EffortIndex(index) => page.write().effort_index = index,
             Command::OpenMenu(Menu::Model) => page.write().model_menu += 1,
             Command::OpenMenu(Menu::Effort) => page.write().effort_menu += 1,
+            // A page has no taskbar button to mark; notifications tell of other sessions.
+            Command::RequestAttention => {}
             Command::Reviewing(reviewing) => page.write().reviewing = reviewing,
             Command::ComposerHeight(height) => page.write().composer_height = height,
             Command::TextSize(pixels) => page.write().text_size = pixels,

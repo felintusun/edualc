@@ -114,6 +114,10 @@ pub enum Command {
     EffortIndex(i32),
     /// Opens one of the composer's menus, as `/model` or `/effort` asks.
     OpenMenu(Menu),
+    /// Asks for your attention for the window, as its session waits on you: the desktop
+    /// marks it (Windows flashes its taskbar button) until you come to it, and does nothing
+    /// while you are in it.
+    RequestAttention,
     /// Sets whether the plan shown is being reviewed.
     Reviewing(bool),
     /// Sets the composer's height in logical pixels; `None` fits it to its text.

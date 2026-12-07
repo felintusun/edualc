@@ -1203,6 +1203,8 @@ pub struct App<F: Frontend> {
     side: SideChat,
     /// The session the frontend was last told it shows (`Command::SessionShown`).
     told_shown: Option<SessionId>,
+    /// The request the window last asked your attention for (`Command::RequestAttention`).
+    attention_for: Option<RequestId>,
     settings: Settings,
     /// The desktop's text size, in logical pixels, which the zoom scales.
     desktop_text_size: f32,
@@ -1366,6 +1368,7 @@ impl<F: Frontend> App<F> {
             records: None,
             side: SideChat::default(),
             told_shown: None,
+            attention_for: None,
             settings,
             desktop_text_size,
             claude_home,
@@ -1982,6 +1985,13 @@ impl<F: Frontend> App<F> {
             self.view
                 .command(Command::SessionShown(self.told_shown.clone()));
         }
+        // A question or permission request new at the front waits on you: the window asks for
+        // your attention, which it is given at once while you are in it.
+        let asking = self.asks.front().map(|ask| ask.request.clone());
+        if asking.is_some() && asking != self.attention_for {
+            self.view.command(Command::RequestAttention);
+        }
+        self.attention_for = asking;
         let changes = self.chat.take_changes();
         if changes.contains(&Change::Reset) {
             let shown = self.chat.image_keys();
@@ -2911,6 +2921,60 @@ mod tests {
             .iter()
             .map(|item| item.title.to_string())
             .collect()
+    }
+
+    #[test]
+    fn the_window_asks_for_attention_once_for_each_request_and_answer() {
+        let (mut driven, generation) = started();
+        let attention = |commands: Vec<present::Command>| {
+            commands
+                .iter()
+                .filter(|command| **command == present::Command::RequestAttention)
+                .count()
+        };
+        driven.commands();
+        let asks = |id: &str| Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::ControlRequest {
+                request_id: RequestId::try_from(id.to_owned()).expect("a request id"),
+                request: wire::IncomingRequest::CanUseTool {
+                    tool_name: ToolName::Bash,
+                    input: serde_json::json!({ "command": "cargo test" }),
+                    permission_suggestions: Vec::new(),
+                    description: String::new(),
+                    tool_use_id: None,
+                    suppress_always_allow_rule: false,
+                },
+            }),
+        };
+        driven.take(asks("req-1"));
+        assert_eq!(attention(driven.commands()), 1, "a request waits on you");
+        driven.take(Event::Action(Action::DraftEdited("thinking".to_owned())));
+        assert_eq!(attention(driven.commands()), 0, "the same request, once");
+        driven.take(Event::Action(Action::Allow(
+            RequestId::try_from("req-1".to_owned()).expect("a request id"),
+        )));
+        assert_eq!(attention(driven.commands()), 0, "nothing waits");
+        driven.take(asks("req-2"));
+        assert_eq!(attention(driven.commands()), 1, "another request");
+
+        let result: wire::TurnResult = serde_json::from_value(serde_json::json!({
+            "subtype": "success",
+            "is_error": false,
+            "duration_ms": 1200,
+            "num_turns": 1,
+            "result": "Done.",
+            "session_id": SessionId::new_random(),
+            "total_cost_usd": 0.01,
+            "usage": {"input_tokens": 10, "output_tokens": 5},
+            "modelUsage": {"claude-opus-5-5": {"inputTokens": 10, "outputTokens": 5}}
+        }))
+        .expect("a turn's result");
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::Result(result)),
+        });
+        assert_eq!(attention(driven.commands()), 1, "the answer waits on you");
     }
 
     // The requests and answers are Claude Code 2.1.329's, as it took and gave them behind a

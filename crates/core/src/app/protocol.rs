@@ -12,7 +12,7 @@ use crate::external::wire::{
     ResultKind, Sender, SettingsAnswer, StreamEvent, System, TurnResult, UserContent,
 };
 use crate::ipc::Generation;
-use crate::present::Frontend;
+use crate::present::{Command, Frontend};
 
 impl<F: Frontend> App<F> {
     /// Takes what process `generation` said; an earlier process's output is dropped.
@@ -475,6 +475,8 @@ impl<F: Frontend> App<F> {
         // Under a turn a model answered (not a command Claude Code answers itself): its facts,
         // and later what it changed.
         if !self.status.turns.under_way() && !result.model_usage.is_empty() {
+            // The answer waits on you as a question does.
+            self.view.command(Command::RequestAttention);
             let usage = &result.usage;
             let tokens_in = usage
                 .input_tokens

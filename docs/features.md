@@ -191,7 +191,9 @@ appears beside it.
 
 ### Sessions running elsewhere
 
-You get a desktop notification when any session on the machine starts waiting for you. Opening a
+You get a desktop notification when any session on the machine starts waiting for you. A window
+whose own session asks you something or finishes a turn while you are in another program asks for
+your attention: Windows flashes its taskbar button, X11 and Wayland mark it urgent. Opening a
 session that runs elsewhere, such as in a terminal, follows it live without touching it. From
 there you can choose:
 

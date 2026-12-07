@@ -748,6 +748,7 @@ impl Frontend for SlintFrontend {
             Command::EffortIndex(index) => {
                 window.global::<slint_ui::Session>().set_effort_index(index);
             }
+            Command::RequestAttention => request_attention(window.window()),
             Command::OpenMenu(menu) => {
                 let session = window.global::<slint_ui::Session>();
                 match menu {
@@ -835,6 +836,25 @@ fn slint_image(pixels: &Pixels) -> Option<slint::Image> {
     bytes.copy_from_slice(&pixels.rgba);
     Some(slint::Image::from_rgba8(buffer))
 }
+
+/// Asks the desktop to mark `window` for your attention: Windows flashes its taskbar button until
+/// you come to it, X11 and Wayland mark it urgent. Nothing while it has the focus.
+#[cfg(not(target_arch = "wasm32"))]
+fn request_attention(window: &slint::Window) {
+    use slint::winit_030::{WinitWindowAccessor as _, winit};
+    let asked = window.with_winit_window(|shown| {
+        if !shown.has_focus() {
+            shown.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+        }
+    });
+    if asked.is_none() {
+        tracing::debug!("no winit window to mark for attention");
+    }
+}
+
+/// A page in a browser has no taskbar button to mark.
+#[cfg(target_arch = "wasm32")]
+fn request_attention(_window: &slint::Window) {}
 
 /// Makes Slint styled text of inline Markdown, or plain text if Slint's parser refuses it, as
 /// it does an HTML tag it doesn't know, such as a stray `<T>` outside backticks.
