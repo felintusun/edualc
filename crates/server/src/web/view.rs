@@ -343,12 +343,14 @@ impl Frontend for PageFrontend {
             Command::FocusPage => page.write().focus_page += 1,
             // The page shows code as it is and lets the browser manage text selection; the
             // switcher and the dialog for a new project are opened by the page's own keys and
-            // buttons, and the app asks for neither.
+            // buttons, and the app asks for neither. The page offers no window of its own to
+            // pop a session out into.
             Command::RecolourCode
             | Command::DrawColouredCode
             | Command::ClearSelection
             | Command::ToggleSwitcher
-            | Command::OpenNewProject => {}
+            | Command::OpenNewProject
+            | Command::PopOut { .. } => {}
         }
     }
 

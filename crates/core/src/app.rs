@@ -345,6 +345,8 @@ pub enum Action {
     EndSession(SessionId),
     /// Takes a session off the open ones on the start page.
     CloseSession(SessionId),
+    /// Moves the session shown to a window of its own.
+    PopOut,
     /// Unfolds or folds older earlier sessions on the project page.
     ToggleOlderSessions,
     /// Starts a provider self-cleanup session in the current project.
@@ -1204,6 +1206,8 @@ pub struct App<F: Frontend> {
     choosing_sign_in: Option<SessionId>,
     /// The command line's session to continue, held until the keyring was asked for a key.
     resume_after_key_check: Option<SessionId>,
+    /// Sessions let go of to pop out into windows of their own, each until no window shows it.
+    popping_out: Vec<PoppingOut>,
     link: Link,
     /// What each request to the daemon was for.
     acting: HashMap<ActId, Acting>,
@@ -1343,6 +1347,7 @@ impl<F: Frontend> App<F> {
             api_key_note: String::new(),
             choosing_sign_in: None,
             resume_after_key_check: None,
+            popping_out: Vec::new(),
             link,
             acting: HashMap::new(),
             last_act: ActId::default(),
@@ -1577,6 +1582,7 @@ impl<F: Frontend> App<F> {
             Event::Hosted(hosted) => {
                 self.view.set_running_sessions(hosted.len());
                 self.hosted = hosted;
+                self.pop_out_if_free();
                 self.refresh_overview();
                 self.refresh_hosted_peek();
                 self.redraw.sessions = true;
@@ -1646,6 +1652,7 @@ impl<F: Frontend> App<F> {
                 }
             }
             Action::CloseSession(id) => self.close_session(id),
+            Action::PopOut => self.pop_out(),
             Action::ToggleOlderSessions => {
                 self.show_older_sessions = !self.show_older_sessions;
                 self.redraw.sessions = true;
@@ -2402,6 +2409,13 @@ pub struct Start {
     pub model: Option<String>,
 }
 
+/// A session let go of to pop out into a window of its own, and the folder it works in.
+#[derive(Debug)]
+struct PoppingOut {
+    session: SessionId,
+    folder: PathBuf,
+}
+
 /// What the daemon told the window, and what the window's own desktop offers.
 #[derive(Debug)]
 pub struct Desktop {
@@ -2858,6 +2872,150 @@ mod tests {
         );
         assert_eq!(changed(sent), [settings::Change::Close(id)]);
         assert_eq!(driven.app.settings.open_sessions, []);
+    }
+
+    #[test]
+    fn a_session_pops_out_once_no_window_shows_it() {
+        let (mut driven, generation) = started();
+        let id = SessionId::new_random();
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::System(wire::System::Init {
+                session_id: id.clone(),
+                model: "claude-opus-5-5".to_owned(),
+                permission_mode: Mode::Known(PermissionMode::Default),
+                cwd: driven.cwd.clone(),
+            })),
+        });
+        let (session, cwd) = (id.clone(), driven.cwd.clone());
+        let hosted = |attached: bool| Hosted {
+            id: ipc::HostedId::default().next(),
+            session: session.clone(),
+            cwd: cwd.clone(),
+            backend: provider::Backend::Claude,
+            sign_in: provider::SignInWith::Account,
+            attached,
+            parent: None,
+            doing: String::new(),
+            steps: 0,
+            state: ipc::HostedState::Idle,
+        };
+        let popped = |commands: Vec<present::Command>| -> Vec<present::Command> {
+            commands
+                .into_iter()
+                .filter(|command| matches!(command, present::Command::PopOut { .. }))
+                .collect()
+        };
+        driven.take(Event::Hosted(vec![hosted(true)]));
+        driven.sent();
+        driven.commands();
+
+        // Opened only to read, it would end as it is left: it is let go of all the same.
+        driven.take(Event::Action(Action::PopOut));
+        let sent = driven.sent();
+        assert!(
+            sent.iter()
+                .any(|message| matches!(message, ToDaemon::Detach { key } if *key == generation)),
+            "{sent:?}"
+        );
+        assert!(
+            !sent
+                .iter()
+                .any(|message| matches!(message, ToDaemon::End { .. })),
+            "{sent:?}"
+        );
+        assert!(matches!(&driven.app.location, Location::Project(folder) if *folder == driven.cwd));
+        assert_eq!(
+            popped(driven.commands()),
+            [],
+            "the daemon shows it here still"
+        );
+
+        driven.take(Event::Hosted(vec![hosted(true)]));
+        assert_eq!(popped(driven.commands()), []);
+        driven.take(Event::Hosted(vec![hosted(false)]));
+        assert_eq!(
+            popped(driven.commands()),
+            [present::Command::PopOut {
+                folder: driven.cwd.clone(),
+                session: id,
+            }]
+        );
+        driven.take(Event::Hosted(vec![hosted(false)]));
+        assert_eq!(popped(driven.commands()), [], "once");
+    }
+
+    #[test]
+    fn two_sessions_popped_out_each_get_their_window() {
+        let (mut driven, first_generation) = started();
+        let cwd = driven.cwd.clone();
+        let hosted = |session: &SessionId, attached: bool| Hosted {
+            id: ipc::HostedId::default().next(),
+            session: session.clone(),
+            cwd: cwd.clone(),
+            backend: provider::Backend::Claude,
+            sign_in: provider::SignInWith::Account,
+            attached,
+            parent: None,
+            doing: String::new(),
+            steps: 0,
+            state: ipc::HostedState::Idle,
+        };
+        let popped = |commands: Vec<present::Command>| -> Vec<SessionId> {
+            commands
+                .into_iter()
+                .filter_map(|command| {
+                    if let present::Command::PopOut { session, .. } = command {
+                        Some(session)
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        };
+        let init = |generation: Generation, session: &SessionId, cwd: &PathBuf| Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::System(wire::System::Init {
+                session_id: session.clone(),
+                model: "claude-opus-5-5".to_owned(),
+                permission_mode: Mode::Known(PermissionMode::Default),
+                cwd: cwd.clone(),
+            })),
+        };
+        let first = SessionId::new_random();
+        driven.take(init(first_generation, &first, &cwd));
+        driven.take(Event::Action(Action::PopOut));
+
+        driven.take(Event::Action(Action::NewSession(
+            provider::Backend::Claude,
+            provider::SignInWith::Account,
+        )));
+        let second_generation = driven
+            .sent()
+            .iter()
+            .find_map(|message| {
+                if let ToDaemon::Start { key, .. } = message {
+                    Some(*key)
+                } else {
+                    None
+                }
+            })
+            .expect("the second session starts");
+        let second = SessionId::new_random();
+        driven.take(init(second_generation, &second, &cwd));
+        driven.take(Event::Action(Action::PopOut));
+        driven.commands();
+
+        driven.take(Event::Hosted(vec![
+            hosted(&first, false),
+            hosted(&second, true),
+        ]));
+        assert_eq!(popped(driven.commands()), std::slice::from_ref(&first));
+        driven.take(Event::Hosted(vec![
+            hosted(&first, false),
+            hosted(&second, false),
+        ]));
+        assert_eq!(popped(driven.commands()), [second]);
     }
 
     #[test]

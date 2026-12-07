@@ -655,6 +655,7 @@ pub struct Session {
     pub can_shell: bool,
     pub can_btw: bool,
     pub can_fork: bool,
+    pub can_pop_out: bool,
     pub cwd: String,
     pub project: String,
     pub title: String,

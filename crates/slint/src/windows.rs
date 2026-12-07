@@ -1,0 +1,237 @@
+//! The windows of this process: the first, and those sessions pop out into. Each has a line to
+//! the daemon and an app of its own; the process ends with the last of them.
+
+use std::path::PathBuf;
+
+use slint::ComponentHandle;
+
+use crate::appearance::Fonts;
+use crate::ids::SessionId;
+use crate::link::Link;
+use crate::provider::Backend;
+use crate::sessions::ClaudeHome;
+use crate::{app, connect, generated, ui};
+
+/// A window's name among this process's windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WindowKey(u32);
+
+/// What a window asks of the keeper of the windows.
+#[derive(Debug)]
+enum Ask {
+    /// A window of its own for `session`, which works in `folder`.
+    PopOut {
+        folder: PathBuf,
+        session: SessionId,
+    },
+    Closed(WindowKey),
+}
+
+/// A window's way to the keeper of this process's windows.
+#[derive(Debug, Clone)]
+pub(crate) struct Windows {
+    asks: async_channel::Sender<Ask>,
+    key: WindowKey,
+}
+
+impl Windows {
+    /// Asks for a window of its own for `session`, which works in `folder`.
+    pub(crate) fn pop_out(&self, folder: PathBuf, session: SessionId) {
+        self.ask(Ask::PopOut { folder, session });
+    }
+
+    /// Says this window closed; the process ends with the last.
+    pub(crate) fn closed(&self) {
+        self.ask(Ask::Closed(self.key));
+    }
+
+    fn ask(&self, ask: Ask) {
+        if self.asks.try_send(ask).is_err() {
+            tracing::debug!("the windows' keeper is gone");
+        }
+    }
+}
+
+/// Where a further window's line to the daemon comes from.
+#[derive(Debug)]
+pub(crate) enum Lines {
+    /// `edualcd`, connected to as the first window was.
+    Daemon,
+    /// The daemon on a thread of this process.
+    Within(tokio::sync::mpsc::Sender<edualc_host::Line>),
+}
+
+/// What each window opens with besides its own line, found once, for the first.
+#[derive(Debug)]
+pub(crate) struct Opener {
+    pub(crate) fonts: Fonts,
+    /// In logical pixels.
+    pub(crate) text_size: f32,
+    pub(crate) claude: Option<ClaudeHome>,
+    pub(crate) lines: Lines,
+}
+
+impl Opener {
+    fn connect(&self) -> Result<connect::Connected, connect::Error> {
+        match &self.lines {
+            Lines::Daemon => connect::connect(),
+            Lines::Within(more) => connect::within_again(more),
+        }
+    }
+}
+
+/// What a window starts on: a folder or the start page, a session to continue, a permission
+/// mode, a first prompt.
+#[derive(Debug)]
+pub(crate) struct Begin {
+    pub(crate) start: app::Start,
+    pub(crate) resume: Option<SessionId>,
+    pub(crate) mode: Option<app::PermissionMode>,
+    pub(crate) prompt: Option<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum Error {
+    #[error(transparent)]
+    Connect(#[from] connect::Error),
+    #[error(transparent)]
+    Platform(#[from] slint::PlatformError),
+    #[error("the window's event loop is gone: {0}")]
+    EventLoop(#[from] slint::EventLoopError),
+}
+
+/// A window open, and its line to the daemon.
+struct Open {
+    key: WindowKey,
+    /// Held until it closes.
+    _window: generated::AppWindow,
+    link: Link,
+}
+
+/// Opens the first window, on `connected`, and keeps the windows from then on: it opens those
+/// sessions pop out into, and ends the event loop as the last closes.
+///
+/// # Errors
+///
+/// Fails if the first window can't be made or shown.
+pub(crate) fn start(
+    opener: Opener,
+    connected: connect::Connected,
+    begin: Begin,
+) -> Result<(), Error> {
+    let (asks, asked) = async_channel::unbounded();
+    let windows = Windows {
+        asks,
+        key: WindowKey(1),
+    };
+    let first = open(&opener, connected, begin, windows.clone())?;
+    slint::spawn_local(keep(opener, windows, asked, first))?;
+    Ok(())
+}
+
+async fn keep(opener: Opener, first: Windows, asked: async_channel::Receiver<Ask>, opened: Open) {
+    let mut open_windows = vec![opened];
+    let mut last_key = first.key;
+    while let Ok(ask) = asked.recv().await {
+        match ask {
+            Ask::PopOut { folder, session } => {
+                last_key = WindowKey(last_key.0.wrapping_add(1));
+                let windows = Windows {
+                    asks: first.asks.clone(),
+                    key: last_key,
+                };
+                let begin = Begin {
+                    // The program of a new session started there; the session's own is read
+                    // from what runs it.
+                    start: app::Start {
+                        cwd: Some(folder),
+                        backend: Backend::default(),
+                        model: None,
+                    },
+                    resume: Some(session),
+                    mode: None,
+                    prompt: None,
+                };
+                match opener
+                    .connect()
+                    .map_err(Error::from)
+                    .and_then(|connected| open(&opener, connected, begin, windows))
+                {
+                    Ok(window) => open_windows.push(window),
+                    // It runs on in the daemon, listed under Open on the start page.
+                    Err(error) => tracing::warn!(%error, "the session didn't pop out"),
+                }
+            }
+            Ask::Closed(key) => {
+                open_windows.retain(|window| {
+                    let closed = window.key == key;
+                    if closed {
+                        // Closed for every end of it, the app's among them: the line hangs up.
+                        window.link.close();
+                    }
+                    !closed
+                });
+                if open_windows.is_empty() {
+                    break;
+                }
+            }
+        }
+    }
+    // A daemon in this process ends once every line is closed, the way to open more among them.
+    drop(opener);
+    if let Err(error) = slint::quit_event_loop() {
+        tracing::warn!(%error, "the last window didn't end the event loop");
+    }
+}
+
+/// Opens a window on `connected`, with an app of its own that starts on `begin`.
+fn open(
+    opener: &Opener,
+    connected: connect::Connected,
+    begin: Begin,
+    windows: Windows,
+) -> Result<Open, Error> {
+    let connect::Connected { line, greeting } = connected;
+    let desktop = app::Desktop::of(
+        &greeting,
+        opener.text_size,
+        crate::seat::finds_windows(),
+        opener.claude.clone(),
+    );
+    let (events, received) = async_channel::unbounded();
+    let link = connect::run(line, events.clone())?;
+    let window = generated::AppWindow::new()?;
+    ui::wire(&window, &events);
+    window
+        .global::<generated::Nav>()
+        .set_show_window_controls(crate::start::show_window_controls());
+    let key = windows.key;
+    let frontend = ui::SlintFrontend::new(
+        window.clone_strong(),
+        opener.fonts.clone(),
+        events.clone(),
+        windows,
+    );
+    let mut app = app::App::new(
+        frontend,
+        events,
+        link.clone(),
+        desktop,
+        greeting.settings,
+        begin.start,
+    );
+    app.begin(
+        greeting.hosted,
+        greeting.live,
+        begin.resume,
+        begin.mode,
+        begin.prompt.as_deref(),
+    );
+    slint::spawn_local(app.run(received))?;
+    window.show()?;
+    Ok(Open {
+        key,
+        _window: window,
+        link,
+    })
+}

@@ -185,6 +185,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     usage.on_refresh(actions.on(|| Action::RefreshUsage));
     usage.on_select_tab(actions.on_index(Action::SelectUsageTab));
     session.on_open_worktree(actions.on(|| Action::OpenWorktree));
+    session.on_pop_out(actions.on(|| Action::PopOut));
     let theme = window.global::<Theme>();
     theme.on_choose_look({
         let actions = actions.clone();

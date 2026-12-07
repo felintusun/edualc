@@ -114,9 +114,11 @@ pub fn run(options: Options) -> std::process::ExitCode {
     }
 }
 
-/// Runs the daemon in this process for the one window at the other end of `line`: no socket, no
-/// network, no other window. It ends as the window hangs up, and its sessions with it.
-pub fn run_within(line: Line) -> std::process::ExitCode {
+/// Runs the daemon in this process for the window at the other end of `line`, and for each
+/// window of the same process whose line comes through `more`: no socket, no network, no other
+/// program's window. It ends as the last of them hangs up once `more` is closed, and its
+/// sessions with it.
+pub fn run_within(line: Line, mut more: mpsc::Receiver<Line>) -> std::process::ExitCode {
     let Some(claude) = ClaudeHome::of_user() else {
         tracing::error!(
             "no folder of Claude Code's: neither $CLAUDE_CONFIG_DIR nor a home folder is set"
@@ -135,7 +137,26 @@ pub fn run_within(line: Line) -> std::process::ExitCode {
     };
     runtime.block_on(async {
         let actors = Actors::start(claude);
-        window_over(line, WindowId::default().next(), actors.shared.clone()).await;
+        let mut windows = JoinSet::new();
+        let mut last_window = WindowId::default().next();
+        windows.spawn(window_over(line, last_window, actors.shared.clone()));
+        let mut taking = true;
+        while taking || !windows.is_empty() {
+            tokio::select! {
+                line = more.recv(), if taking => match line {
+                    Some(line) => {
+                        last_window = last_window.next();
+                        windows.spawn(window_over(line, last_window, actors.shared.clone()));
+                    }
+                    None => taking = false,
+                },
+                Some(ended) = windows.join_next(), if !windows.is_empty() => {
+                    if let Err(error) = ended {
+                        tracing::error!(%error, "a window's connection failed");
+                    }
+                }
+            }
+        }
         actors.stop().await;
     });
     std::process::ExitCode::SUCCESS
@@ -342,23 +363,35 @@ mod tests {
     use crate::spawn;
 
     #[test]
-    fn a_daemon_within_the_window_greets_it_and_ends_as_it_closes() {
+    fn a_daemon_within_the_window_greets_each_window_and_ends_with_the_last() {
+        let greet = |asks: &mpsc::Sender<ToDaemon>, says: &mut mpsc::Receiver<FromDaemon>| {
+            asks.blocking_send(ToDaemon::Hello {
+                protocol: ipc::PROTOCOL,
+            })
+            .expect("sent");
+            assert!(matches!(
+                says.blocking_recv(),
+                Some(FromDaemon::Hello { protocol, .. }) if protocol == ipc::PROTOCOL
+            ));
+            assert!(matches!(
+                says.blocking_recv(),
+                Some(FromDaemon::Hosted(hosted)) if hosted.is_empty()
+            ));
+        };
         let (line, asks, mut says) = Line::pair();
-        let daemon = std::thread::spawn(move || run_within(line));
-        asks.blocking_send(ToDaemon::Hello {
-            protocol: ipc::PROTOCOL,
-        })
-        .expect("sent");
-        assert!(matches!(
-            says.blocking_recv(),
-            Some(FromDaemon::Hello { protocol, .. }) if protocol == ipc::PROTOCOL
-        ));
-        assert!(matches!(
-            says.blocking_recv(),
-            Some(FromDaemon::Hosted(hosted)) if hosted.is_empty()
-        ));
+        let (more, lines) = mpsc::channel(1);
+        let daemon = std::thread::spawn(move || run_within(line, lines));
+        greet(&asks, &mut says);
+        let (second, second_asks, mut second_says) = Line::pair();
+        more.blocking_send(second).expect("taken");
+        greet(&second_asks, &mut second_says);
+        drop(more);
+
         drop(asks);
         while says.blocking_recv().is_some() {}
+        assert!(!daemon.is_finished(), "the second window is there still");
+        drop(second_asks);
+        while second_says.blocking_recv().is_some() {}
         assert_eq!(
             daemon.join().expect("the daemon ran"),
             std::process::ExitCode::SUCCESS

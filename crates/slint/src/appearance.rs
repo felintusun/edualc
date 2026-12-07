@@ -12,7 +12,7 @@ const PIXELS_PER_POINT: f32 = 96.0 / 72.0;
 /// Where the desktop says nothing: 11pt, the usual desktop default.
 const DEFAULT_POINTS: f32 = 11.0;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Fonts {
     pub(crate) sans: Option<String>,
     pub(crate) mono: Option<String>,

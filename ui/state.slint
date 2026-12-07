@@ -15,6 +15,8 @@ export global Session {
     // `/btw` side questions and `continue-here` session forking are supported on Claude Code only.
     in property <bool> can-btw: true;
     in property <bool> can-fork: true;
+    // The session has an id to pop out into a window of its own by.
+    in property <bool> can-pop-out;
     // The working directory, its last part, and the session's title.
     in property <string> cwd;
     in property <string> project;
@@ -101,6 +103,8 @@ export global Session {
     in property <string> worktree-branch;
     // Opens the worktree in this window.
     callback open-worktree;
+    // Moves the session to a window of its own.
+    callback pop-out;
     // A web page, in the browser.
     callback open-url(string);
     // The text bigger (1), smaller (-1), or back to the desktop's size (0).

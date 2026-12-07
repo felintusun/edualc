@@ -3313,6 +3313,31 @@ export component AppWindow inherits Window {
                                     }
                                     if Session.context != "": ContextMeter { }
                                 }
+                                if Session.can-pop-out: Pressable {
+                                    height: Theme.chip;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Theme.radius-m;
+                                    accessible-label: "Pop out into a window of its own";
+                                    clicked => { Session.pop-out(); }
+                                    HorizontalLayout {
+                                        padding-left: Theme.space-s;
+                                        padding-right: Theme.space-s;
+                                        spacing: Theme.space-xs;
+                                        Icon {
+                                            source: @image-url("@lucide/external-link.svg");
+                                            tint: Theme.text-secondary;
+                                            width: Theme.icon-small;
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                        if !root.tight: Text {
+                                            text: "Pop out";
+                                            color: Theme.text-secondary;
+                                            font-size: 1rem * Theme.small;
+                                            vertical-alignment: center;
+                                            accessible-role: none;
+                                        }
+                                    }
+                                }
                                 if Session.can-btw: Pressable {
                                     selected: Side.view == SideView.shown;
                                     height: Theme.chip;

@@ -3,13 +3,11 @@
 
 use std::path::PathBuf;
 
-use slint::ComponentHandle;
-
 use crate::folder::{Folder, FolderError};
 use crate::ids::SessionId;
 use crate::provider::Backend;
 use crate::sessions::ClaudeHome;
-use crate::{app, connect, decode, desktop, generated, sessions, ui};
+use crate::{app, connect, decode, desktop, sessions, windows};
 
 /// A native desktop window for coding agents: Claude Code, agy and opencode.
 ///
@@ -194,18 +192,18 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
         ..
     } = args;
 
-    let connected = match if standalone {
-        connect::within()
+    let connected = if standalone {
+        connect::within().map(|(connected, within)| (connected, Some(within)))
     } else {
-        connect::connect()
-    } {
+        connect::connect().map(|connected| (connected, None))
+    };
+    let (connected, within) = match connected {
         Ok(connected) => connected,
         Err(error) => {
             eprintln!("edualc: {error}");
             return Ok(std::process::ExitCode::FAILURE);
         }
     };
-    let connect::Connected { line, greeting } = connected;
     // We ask the desktop's text size on a thread of its own while the fonts are found here:
     // Slint's font collection belongs to the thread that draws.
     let (fonts, text_size) = std::thread::scope(|scope| {
@@ -216,54 +214,45 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         (fonts, text_size)
     });
-    let desktop = app::Desktop::of(&greeting, text_size, crate::seat::finds_windows(), claude);
-    let (events, received) = async_channel::unbounded();
-    let running = match connect::run(line, events.clone()) {
-        Ok(running) => running,
-        Err(error) => {
-            eprintln!("edualc: {error}");
-            return Ok(std::process::ExitCode::FAILURE);
-        }
-    };
-    let link = running.link.clone();
-    let window = generated::AppWindow::new()?;
-    // Before `show`: the compositor is told the id once, as the window is made.
+    // Before the windows are made: the compositor is told the id once, as each is made.
     slint::set_xdg_app_id(desktop::APP_ID)?;
-    ui::wire(&window, &events);
-    window
-        .global::<generated::Nav>()
-        .set_show_window_controls(show_window_controls());
-    let frontend = ui::SlintFrontend::new(window.clone_strong(), fonts, events.clone());
-    let mut app = app::App::new(
-        frontend,
-        events,
-        link,
-        desktop,
-        greeting.settings,
-        app::Start {
+    let (lines, daemon) = match within {
+        Some(connect::Within { daemon, more }) => (windows::Lines::Within(more), Some(daemon)),
+        None => (windows::Lines::Daemon, None),
+    };
+    let opener = windows::Opener {
+        fonts,
+        text_size,
+        claude,
+        lines,
+    };
+    let begin = windows::Begin {
+        start: app::Start {
             cwd,
             backend,
             model,
         },
-    );
-    app.begin(
-        greeting.hosted,
-        greeting.live,
         resume,
         mode,
-        prompt.as_deref(),
-    );
-    slint::spawn_local(app.run(received)).expect("the event loop is set up");
-    window.show()?;
+        prompt,
+    };
+    if let Err(error) = windows::start(opener, connected, begin) {
+        eprintln!("edualc: {error}");
+        return Ok(std::process::ExitCode::FAILURE);
+    }
     slint::run_event_loop_until_quit()?;
     // A daemon in this process ends its sessions before the process ends with them.
-    running.end();
+    if let Some(daemon) = daemon
+        && daemon.join().is_err()
+    {
+        tracing::warn!("the daemon in this window failed as it ended");
+    }
     Ok(std::process::ExitCode::SUCCESS)
 }
 
 /// Custom window controls (minimize/maximize/close) are hidden under tiling Wayland
 /// compositors such as `niri` that manage windows without client-side titlebar buttons.
-fn show_window_controls() -> bool {
+pub(crate) fn show_window_controls() -> bool {
     show_window_controls_with(
         std::env::var_os("NIRI_SOCKET").as_deref(),
         std::env::var_os("XDG_CURRENT_DESKTOP").as_deref(),

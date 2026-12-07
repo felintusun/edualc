@@ -18,6 +18,8 @@ mod seat;
 mod start;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(not(target_arch = "wasm32"))]
+mod windows;
 
 /// The UI Slint compiles from `ui/app.slint` (see `build.rs`).
 // Slint's code, not ours: it indexes and discards results as it likes. Only what it trips is let

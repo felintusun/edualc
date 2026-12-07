@@ -8,14 +8,14 @@ use crate::external::wire::TranscriptLine;
 use crate::ids::SessionId;
 use crate::ipc::{self, Hosted, Read, Target, ToDaemon};
 use crate::link;
-use crate::present::Frontend;
+use crate::present::{Command, Frontend};
 use crate::provider::{self, Resume};
 use crate::sessions;
 use crate::settings::{Change, OpenSession};
 
 use super::{
-    ApiKeyKept, App, ClaudeTrustAsk, INITIALIZE, LimitWait, Location, Modes, Reading, Recall,
-    Redraw, Refresh, Request, SideChat, SignIn, Watch,
+    ApiKeyKept, App, ClaudeTrustAsk, INITIALIZE, LimitWait, Location, Modes, PoppingOut, Reading,
+    Recall, Redraw, Refresh, Request, SideChat, SignIn, Watch,
 };
 
 impl<F: Frontend> App<F> {
@@ -81,6 +81,51 @@ impl<F: Frontend> App<F> {
         }
         self.change_settings(Change::Close(id));
         self.refresh_overview();
+    }
+
+    /// Opens the session shown in a window of its own, and goes to its project's page here.
+    /// One this window runs is let go of, used or not, and the window opens once the daemon
+    /// says no window shows it ([`Self::pop_out_if_free`]): the new window then takes it over
+    /// rather than following it.
+    pub(super) fn pop_out(&mut self) {
+        let Location::Session(folder) = &self.location else {
+            return;
+        };
+        let folder = folder.clone();
+        let Some(session) = self.status.session_id.clone() else {
+            return;
+        };
+        match self.process.take() {
+            Some(process) => {
+                process.detach();
+                self.popping_out.push(PoppingOut {
+                    session,
+                    folder: folder.clone(),
+                });
+            }
+            None => self.view.command(Command::PopOut {
+                folder: folder.clone(),
+                session,
+            }),
+        }
+        self.enter_project(folder);
+    }
+
+    /// Opens the windows sessions pop out into, each once no window shows it: let go of, or
+    /// ended meanwhile.
+    pub(super) fn pop_out_if_free(&mut self) {
+        let (shown, free): (Vec<PoppingOut>, Vec<PoppingOut>) =
+            std::mem::take(&mut self.popping_out)
+                .into_iter()
+                .partition(|popping| {
+                    self.hosted
+                        .iter()
+                        .any(|hosted| hosted.session == popping.session && hosted.attached)
+                });
+        self.popping_out = shown;
+        for PoppingOut { session, folder } in free {
+            self.view.command(Command::PopOut { folder, session });
+        }
     }
 
     /// Leaves the session shown for another, letting go of its process.

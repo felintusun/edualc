@@ -127,6 +127,12 @@ pub enum Command {
     /// Tells which session the window shows; `None` for a new one not started yet. A frontend
     /// that its system ends and starts again, such as an app, opens it again.
     SessionShown(Option<crate::ids::SessionId>),
+    /// Opens a window of its own for `session`, in `folder`, which this window let go of. A
+    /// frontend of one window alone opens none.
+    PopOut {
+        folder: std::path::PathBuf,
+        session: crate::ids::SessionId,
+    },
 }
 
 /// Draws the window. It is told the state of each part as it changes, with what it was told

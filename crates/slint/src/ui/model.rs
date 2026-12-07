@@ -978,6 +978,9 @@ pub(super) fn apply_session(
     if old.is_none_or(|old| old.can_fork != new.can_fork) {
         global.set_can_fork(new.can_fork.to_slint(images));
     }
+    if old.is_none_or(|old| old.can_pop_out != new.can_pop_out) {
+        global.set_can_pop_out(new.can_pop_out.to_slint(images));
+    }
     if old.is_none_or(|old| old.cwd != new.cwd) {
         global.set_cwd(new.cwd.to_slint(images));
     }

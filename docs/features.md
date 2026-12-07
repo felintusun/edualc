@@ -208,6 +208,15 @@ transcript can continue it anyway. A session that isn't open in any window ends 
 without activity, or when you shut down edualc's daemon; it stays under **Open** on the start page
 until you close it.
 
+### Pop out
+
+**Pop out** in a session's top bar moves the session to a window of its own, and the window you
+were in goes to the session's project page. A session edualc runs is handed over as it is: the
+new window takes it over where it was, with what it is doing. One running elsewhere is followed
+there. The windows share one process, as they do with `--standalone`, where the sessions end with
+the last window. Closing a popped-out window lets its session run on, listed under **Open**; edualc ends when its
+last window closes.
+
 ### A name that stays the same
 
 Other Claude Code sessions message a session by its name. Claude Code makes that name from the

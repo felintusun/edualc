@@ -55,51 +55,54 @@ pub(crate) enum Line {
         channel: Channel,
         deframer: Deframer<FromDaemon>,
     },
-    /// To the daemon in this process, which ends as its line closes.
+    /// To the daemon in this process.
     Within {
         asks: tokio::sync::mpsc::Sender<ToDaemon>,
         says: tokio::sync::mpsc::Receiver<FromDaemon>,
-        daemon: std::thread::JoinHandle<std::process::ExitCode>,
     },
 }
 
-/// The line, carried: what the window asks goes to `link`. A daemon in this process is ended
-/// with [`Running::end`] as the window closes.
+/// The daemon on a thread of this process, which serves this process's windows alone.
 #[derive(Debug)]
-pub(crate) struct Running {
-    pub(crate) link: Link,
-    within: Option<(Link, std::thread::JoinHandle<std::process::ExitCode>)>,
-}
-
-impl Running {
-    /// Ends the daemon in this process, if there is one, and waits for it to end its sessions.
-    /// `edualcd` goes on: it ends once its windows and sessions do.
-    pub(crate) fn end(self) {
-        let Some((link, daemon)) = self.within else {
-            return;
-        };
-        // Closed for every end of it, the app's among them: the daemon's line closes.
-        link.close();
-        if daemon.join().is_err() {
-            tracing::warn!("the daemon in this window failed as it ended");
-        }
-    }
+pub(crate) struct Within {
+    /// Ends once every window's line is closed, and `more` with them, having ended its
+    /// sessions.
+    pub(crate) daemon: std::thread::JoinHandle<std::process::ExitCode>,
+    /// Takes the line of each further window ([`within_again`]).
+    pub(crate) more: tokio::sync::mpsc::Sender<edualc_host::Line>,
 }
 
 /// Starts the daemon on a thread of this process, and greets it: no socket, nothing on the
-/// network, no `edualcd`. Its sessions are this window's alone, and end as it closes.
-pub(crate) fn within() -> Result<Connected, Error> {
-    let (line, asks, mut says) = edualc_host::Line::pair();
+/// network, no `edualcd`. Its sessions are this process's windows' alone, and end as they close.
+pub(crate) fn within() -> Result<(Connected, Within), Error> {
+    let (line, asks, says) = edualc_host::Line::pair();
+    let (more, lines) = tokio::sync::mpsc::channel(1);
     let daemon = std::thread::Builder::new()
         .name("daemon".to_owned())
-        .spawn(move || edualc_host::run_within(line))
+        .spawn(move || edualc_host::run_within(line, lines))
         .map_err(Error::Start)?;
+    Ok((greet_within(asks, says)?, Within { daemon, more }))
+}
+
+/// Connects another window of this process to the daemon on its thread.
+pub(crate) fn within_again(
+    more: &tokio::sync::mpsc::Sender<edualc_host::Line>,
+) -> Result<Connected, Error> {
+    let (line, asks, says) = edualc_host::Line::pair();
+    more.blocking_send(line).map_err(|_ended| Error::NoDaemon)?;
+    greet_within(asks, says)
+}
+
+fn greet_within(
+    asks: tokio::sync::mpsc::Sender<ToDaemon>,
+    mut says: tokio::sync::mpsc::Receiver<FromDaemon>,
+) -> Result<Connected, Error> {
     asks.blocking_send(ToDaemon::Hello { protocol: PROTOCOL })
         .map_err(|_ended| Error::NoDaemon)?;
     let hello = says.blocking_recv().ok_or(Error::NoDaemon)?;
     let hosted = says.blocking_recv().ok_or(Error::NoDaemon)?;
     Ok(Connected {
-        line: Line::Within { asks, says, daemon },
+        line: Line::Within { asks, says },
         greeting: greeting(hello, hosted)?,
     })
 }
@@ -140,8 +143,9 @@ pub(crate) fn connect() -> Result<Connected, Error> {
     })
 }
 
-/// Starts the threads that carry the line; what the daemon says comes to the app as `events`.
-pub(crate) fn run(line: Line, events: Sender<Event>) -> Result<Running, Error> {
+/// Starts the threads that carry the line, and returns where the window asks; what the daemon
+/// says comes to the app as `events`. Closing the link hangs up.
+pub(crate) fn run(line: Line, events: Sender<Event>) -> Result<Link, Error> {
     let (link, queue) = async_channel::bounded(QUEUE);
     match line {
         Line::Daemon {
@@ -156,15 +160,16 @@ pub(crate) fn run(line: Line, events: Sender<Event>) -> Result<Running, Error> {
                         break;
                     }
                 }
+                // The window closed its link: the line hangs up now, though the reading end is
+                // open still, as the process may go on with other windows.
+                if let Err(error) = channel.hang_up() {
+                    tracing::debug!(%error, "the line was closed already");
+                }
             });
             std::thread::spawn(move || read(reading, deframer, &events));
-            Ok(Running { link, within: None })
+            Ok(link)
         }
-        Line::Within {
-            asks,
-            mut says,
-            daemon,
-        } => {
+        Line::Within { asks, mut says } => {
             std::thread::spawn(move || {
                 while let Ok(message) = queue.recv_blocking() {
                     if asks.blocking_send(message).is_err() {
@@ -186,10 +191,7 @@ pub(crate) fn run(line: Line, events: Sender<Event>) -> Result<Running, Error> {
                     tracing::debug!("the window closed with its daemon");
                 }
             });
-            Ok(Running {
-                link: link.clone(),
-                within: Some((link, daemon)),
-            })
+            Ok(link)
         }
     }
 }
@@ -242,6 +244,11 @@ fn read(mut channel: Channel, mut deframer: Deframer<FromDaemon>, events: &Sende
     loop {
         let message = match channel.recv(&mut deframer) {
             Ok(message) => message,
+            // The window closed, and its line hung up.
+            Err(error) if events.is_closed() => {
+                tracing::debug!(%error, "the window's line hung up");
+                return;
+            }
             Err(error) => {
                 tracing::warn!(%error, "lost the daemon");
                 // The sending thread's end would keep the line open, and the daemon would take

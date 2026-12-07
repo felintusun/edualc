@@ -315,6 +315,9 @@ pub(crate) struct SlintFrontend {
     diff_coloured: Option<ColouredDiff>,
     #[cfg(not(target_arch = "wasm32"))]
     desk: crate::seat::Desk,
+    /// This process's windows, which this one pops sessions out into and says it closed to.
+    #[cfg(not(target_arch = "wasm32"))]
+    windows: crate::windows::Windows,
 }
 
 impl SlintFrontend {
@@ -322,6 +325,7 @@ impl SlintFrontend {
         window: AppWindow,
         fonts: crate::appearance::Fonts,
         events: async_channel::Sender<crate::app::Event>,
+        #[cfg(not(target_arch = "wasm32"))] windows: crate::windows::Windows,
     ) -> Self {
         if let Some(family) = fonts.sans {
             window.global::<slint_ui::Theme>().set_sans(family.into());
@@ -355,6 +359,20 @@ impl SlintFrontend {
             diff_coloured: None,
             #[cfg(not(target_arch = "wasm32"))]
             desk,
+            #[cfg(not(target_arch = "wasm32"))]
+            windows,
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn close(&self) {
+        self.windows.closed();
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn close(&self) {
+        if let Err(error) = slint::quit_event_loop() {
+            tracing::warn!(%error, "the window didn't close");
         }
     }
 
@@ -765,10 +783,13 @@ impl Frontend for SlintFrontend {
             Command::DrawColouredCode => self.draw_coloured(),
             // A window of its own system's, ended and started again, would open it again.
             Command::SessionShown(_) => {}
-            Command::Quit => {
-                if let Err(error) = slint::quit_event_loop() {
-                    tracing::warn!(%error, "the window didn't close");
-                }
+            Command::Quit => self.close(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Command::PopOut { folder, session } => self.windows.pop_out(folder, session),
+            // The browser demo is one page: nothing pops out of it.
+            #[cfg(target_arch = "wasm32")]
+            Command::PopOut { session, .. } => {
+                tracing::debug!(%session, "the browser demo has one window");
             }
         }
     }
