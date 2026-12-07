@@ -22,7 +22,7 @@ since Claude Code doesn't follow that default in the mode edualc runs it in.
 
 edualc keeps its own parts private. Only you can read its daemon's socket and its state files,
 and it listens on the network only if you ask it to ([remote.md](remote.md)). Images are decoded
-in a separate, locked-down process (see [Images](#images)).
+in a separate process, locked down on Linux (see [Images](#images)).
 
 Earlier versions ran Claude Code in a sandbox, and those sessions kept their memory, plans, todos
 and file history in `~/.local/state/edualc/claude/<project>/`. edualc doesn't touch that folder,
@@ -331,10 +331,12 @@ prompt, as in the terminal.
 - **In the conversation:** images you sent show in your messages. Images a tool returned to Claude,
   such as a file it read or a screenshot, show in that tool's card, so you see what Claude saw. An
   image that can't be shown says why.
-- **Decoding:** the window never decodes an image itself. A separate process does
+- **Decoding:** on Linux the window never decodes an image itself. A separate process does
   (`edualc --decode-image` for pasting, `edualc --show-image` for showing). Before it reads a byte,
   that process locks itself down: it can reach no file, socket or other process, it can't run new
   code, and its memory and time are limited. A crafted image can take over only that process.
+  On Windows that process isn't locked down yet, and the window reads a pasted image's pixels
+  itself, since Windows hands them over in a format of its own, and passes them on as a PNG.
 
 ## Worktrees
 
@@ -400,7 +402,7 @@ sign-in by itself, so "Try again" often works straight away. If it keeps failing
 terminal and sign in when it asks.
 
 **An Anthropic API key.** Paste a key from the Anthropic Console in Settings, and edualc keeps it
-in your desktop's keyring (the Secret Service), not in a file. The New session menu then offers
+in your desktop's keyring (the Secret Service, or Windows' Credential Manager), not in a file. The New session menu then offers
 "Claude Code with the API key…", which opens a dialog that says what it costs and lets you pick
 the model before it starts. That session signs in with the key, billed by the token, and your
 other sessions keep your own sign-in. Its top bar shows no plan limits, as it isn't on your
