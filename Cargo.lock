@@ -2896,6 +2896,7 @@ dependencies = [
  "two-face",
  "web-time",
  "webbrowser",
+ "windows 0.62.2",
  "zbus 6.3.0",
 ]
 

@@ -16,6 +16,8 @@ mod highlight;
 mod seat;
 #[cfg(not(target_arch = "wasm32"))]
 mod start;
+#[cfg(windows)]
+mod toast;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(not(target_arch = "wasm32"))]

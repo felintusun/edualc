@@ -59,6 +59,8 @@ pulldown-cmark-escape = "0.11"
 # built for Slint and the Android app), made a PNG for the decoder.
 [target.'cfg(windows)'.dependencies]
 webbrowser = "1.2"
+# Notifications as toasts, from an app id registered for the user.
+windows = { version = "0.62", features = ["UI_Notifications", "Data_Xml_Dom", "Foundation_Collections", "Win32_System_Registry"] }
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 

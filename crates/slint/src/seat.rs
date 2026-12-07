@@ -62,6 +62,10 @@ fn serve(taken: &mpsc::Receiver<Seat>, events: &async_channel::Sender<Event>) {
             return;
         }
     };
+    #[cfg(windows)]
+    if let Err(error) = crate::toast::register() {
+        tracing::warn!(%error, "notifications won't show");
+    }
     while let Ok(seat) = taken.recv() {
         if let Some(event) = runtime.block_on(done(seat))
             && events.send_blocking(event).is_err()
@@ -170,13 +174,10 @@ async fn open_web_link(link: &str) -> Result<(), String> {
     webbrowser::open(link).map_err(|error| format!("couldn't open {link}: {error}"))
 }
 
-/// Shows a notification: not yet on Windows, where a toast needs edualc installed with a
-/// shortcut that names it.
+/// Shows a notification as a toast.
 #[cfg(windows)]
-async fn notify(summary: &str, _body: &str) -> Result<(), std::convert::Infallible> {
-    // TODO: show it as a toast once edualc is installed on Windows with an AppUserModelID.
-    tracing::debug!(summary, "not shown: notifications aren't on Windows yet");
-    Ok(())
+async fn notify(summary: &str, body: &str) -> Result<(), crate::toast::Error> {
+    crate::toast::show(summary, body)
 }
 
 /// Shows a notification through the desktop's notification service.
