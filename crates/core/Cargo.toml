@@ -66,7 +66,13 @@ landlock.workspace = true
 # and the daemon's token for its loopback line (`ipc::loopback`).
 [target.'cfg(windows)'.dependencies]
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
-getrandom = { version = "0.4", features = ["std"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Pipes",
+] }
 
 # What runs on a desktop or phone: processes, sockets and the desktop a page has none of.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

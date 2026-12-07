@@ -1,5 +1,5 @@
-//! The window and its daemon over a Unix socket in a folder of the user's alone (on Windows,
-//! loopback TCP with a token kept there), each peer checked as it connects; messages are
+//! The window and its daemon over a Unix socket in a folder of the user's alone (on Windows, a
+//! named pipe only the user may open), each peer checked as it connects; messages are
 //! COBS-framed postcard of at most [`MAX_MESSAGE`].
 
 use std::path::PathBuf;
@@ -12,11 +12,11 @@ mod frame;
 pub(crate) mod generate;
 pub use frame::{Deframer, Error, MAX_FRAME, deframe, frame};
 #[cfg(windows)]
-mod loopback;
+mod pipe;
 #[cfg(unix)]
 mod socket;
 #[cfg(windows)]
-pub use loopback::{AsyncChannel, Channel, Folder, Listener, Writing, recv, send};
+pub use pipe::{AsyncChannel, Channel, Folder, Listener, Writing, recv, send};
 #[cfg(unix)]
 pub use socket::{AsyncChannel, Channel, Folder, Listener, Writing, recv, send};
 

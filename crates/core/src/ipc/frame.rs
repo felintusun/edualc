@@ -21,9 +21,15 @@ pub enum Error {
     )]
     #[cfg_attr(
         windows,
-        error("LOCALAPPDATA isn't set: there is no private place for the daemon's address")
+        error("LOCALAPPDATA isn't set: there is no private place for the daemon's lock and log")
     )]
     NoRuntimeDir,
+    #[cfg(windows)]
+    #[error("Windows doesn't say which user this process runs as")]
+    NoUser,
+    #[cfg(windows)]
+    #[error("another program holds the daemon's pipe: {0}")]
+    PipeTaken(#[source] std::io::Error),
     #[cfg(unix)]
     #[error("{0} isn't the user's alone (it must be a folder they own, closed to others)")]
     NotPrivate(std::path::PathBuf),
@@ -52,8 +58,8 @@ pub enum Error {
     #[error("a peer that isn't this user's edualc (uid {uid}, pid {pid})")]
     Stranger { uid: u32, pid: i32 },
     #[cfg(windows)]
-    #[error("a peer that didn't show the daemon's token")]
-    Stranger,
+    #[error("a peer that isn't this user's edualc (pid {pid})")]
+    Stranger { pid: u32 },
 }
 
 /// The largest frame: a message COBS-encoded, at most one byte more per 254, and its `0`.

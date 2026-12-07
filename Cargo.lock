@@ -2910,7 +2910,6 @@ dependencies = [
  "dirs 7.0.0",
  "dunce",
  "futures-util",
- "getrandom 0.4.3",
  "gloo-timers 0.4.0",
  "hmac",
  "image",
@@ -2940,6 +2939,7 @@ dependencies = [
  "tracing",
  "uuid",
  "web-time",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

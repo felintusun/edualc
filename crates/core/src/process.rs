@@ -56,25 +56,58 @@ fn is_claudes(argument: &Path) -> bool {
             .any(|part| part.as_os_str() == "claude-code" || part.as_os_str() == "claude")
 }
 
-/// Asks Windows about process `pid` alone.
+/// Asks Windows about process `pid` alone: what `asked` names, and its start and parent.
 #[cfg(windows)]
-fn process<Answer>(pid: u32, answer: impl FnOnce(&sysinfo::Process) -> Answer) -> Option<Answer> {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+fn process<Answer>(
+    pid: u32,
+    asked: sysinfo::ProcessRefreshKind,
+    answer: impl FnOnce(&sysinfo::Process) -> Answer,
+) -> Option<Answer> {
+    use sysinfo::{ProcessesToUpdate, System};
     let pid = sysinfo::Pid::from_u32(pid);
     let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[pid]),
-        false,
-        ProcessRefreshKind::nothing()
-            .with_exe(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet),
-    );
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), false, asked);
     system.process(pid).map(answer)
+}
+
+/// Its program and command line.
+#[cfg(windows)]
+fn program_and_command() -> sysinfo::ProcessRefreshKind {
+    use sysinfo::{ProcessRefreshKind, UpdateKind};
+    ProcessRefreshKind::nothing()
+        .with_exe(UpdateKind::OnlyIfNotSet)
+        .with_cmd(UpdateKind::OnlyIfNotSet)
+}
+
+/// Who runs process `pid`, and its program, as Windows tells them.
+#[cfg(windows)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Owner {
+    /// The user's security identifier.
+    pub user: sysinfo::Uid,
+    pub program: Option<std::path::PathBuf>,
+}
+
+/// Returns who runs process `pid`; `None` where Windows doesn't say, as for another user's
+/// process it won't open.
+#[cfg(windows)]
+pub fn owner(pid: u32) -> Option<Owner> {
+    use sysinfo::{ProcessRefreshKind, UpdateKind};
+    let asked = ProcessRefreshKind::nothing()
+        .with_user(UpdateKind::OnlyIfNotSet)
+        .with_exe(UpdateKind::OnlyIfNotSet);
+    process(pid, asked, |process| {
+        Some(Owner {
+            user: process.user_id()?.clone(),
+            program: process.exe().map(Path::to_path_buf),
+        })
+    })
+    .flatten()
 }
 
 #[cfg(windows)]
 pub fn stat(pid: u32) -> Option<Stat> {
-    process(pid, |process| {
+    process(pid, program_and_command(), |process| {
         Some(Stat {
             parent: process.parent()?.as_u32(),
             started: process.start_time().to_string(),
@@ -102,14 +135,17 @@ pub fn is_running(pid: u32, started: &str) -> bool {
     else {
         return false;
     };
-    process(pid, |process| process.start_time() == started_secs).unwrap_or(false)
+    process(pid, program_and_command(), |process| {
+        process.start_time() == started_secs
+    })
+    .unwrap_or(false)
 }
 
 /// Returns whether process `pid` runs Claude Code: the native `claude.exe`, or Node running the
 /// npm package.
 #[cfg(windows)]
 pub fn runs_claude(pid: u32) -> bool {
-    process(pid, |process| {
+    process(pid, program_and_command(), |process| {
         process.exe().is_some_and(is_claudes)
             || process
                 .cmd()
@@ -146,6 +182,30 @@ mod tests {
         assert!(!is_running(std::process::id(), &a_second_later.to_string()));
         assert!(!is_running(std::process::id(), "0"));
         assert!(!runs_claude(std::process::id()));
+    }
+
+    /// Checked against what `whoami` says, a program of Windows' own.
+    #[cfg(windows)]
+    #[test]
+    fn this_process_is_the_users_who_runs_it() {
+        let own = owner(std::process::id()).expect("our own owner");
+        let whoami = std::process::Command::new("whoami")
+            .arg("/user")
+            .arg("/fo")
+            .arg("csv")
+            .arg("/nh")
+            .output()
+            .expect("whoami runs");
+        let line = String::from_utf8(whoami.stdout).expect("text");
+        assert!(
+            line.trim_end().ends_with(&format!("\"{}\"", *own.user)),
+            "{line} names {}",
+            *own.user
+        );
+        assert_eq!(
+            own.program,
+            Some(std::env::current_exe().expect("our program"))
+        );
     }
 
     #[test]
