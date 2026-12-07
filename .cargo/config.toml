@@ -3,6 +3,11 @@
 [alias]
 edualcd = "build -p edualc-server --features server"
 
+# On Windows the C runtime is linked in (`+crt-static`): edualc.exe and edualcd.exe start on a
+# machine without the Visual C++ Redistributable. A RUSTFLAGS in the environment replaces this.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
+
 # Android 15 and later run on devices with 16 KB memory pages, where a native library must be
 # linked with its segments 16 KB aligned (Google Play requires it too). NDK r28 does so by
 # default; r27 and earlier align to 4 KB unless told.
