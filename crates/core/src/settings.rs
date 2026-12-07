@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::cjk::CjkLanguage;
+use crate::ids::SessionId;
+use crate::provider::Backend;
 
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +54,20 @@ pub struct Settings {
     /// Project folders created or opened here, newest first, so they stay on the start page
     /// even before a first turn writes a transcript.
     pub recent_projects: Vec<RecentProject>,
+    /// The sessions you have open, in the order you opened them. One stays until you close it,
+    /// whether its process runs or not, so the start page lists it after a restart too.
+    pub open_sessions: Vec<OpenSession>,
+}
+
+/// A session you have open, and the project folder it was opened in.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpenSession {
+    pub session: SessionId,
+    #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+    pub folder: PathBuf,
+    pub backend: Backend,
 }
 
 /// How projects on the start page are ordered.
@@ -157,6 +173,7 @@ impl Default for Settings {
             show_hidden_projects: false,
             show_all_projects: false,
             recent_projects: Vec::new(),
+            open_sessions: Vec::new(),
         }
     }
 }
@@ -262,6 +279,10 @@ pub enum Change {
         path: PathBuf,
         opened_secs: u64,
     },
+    /// A session you used: open from now on, where it was in the list if it was open already.
+    KeepOpen(OpenSession),
+    /// A session you closed: off the list of open ones.
+    Close(SessionId),
 }
 
 /// How many folders opened or created are kept; the oldest go first.
@@ -309,6 +330,17 @@ impl Settings {
                     .insert(0, RecentProject { path, opened_secs });
                 self.recent_projects.truncate(MAX_RECENT_PROJECTS);
             }
+            Change::KeepOpen(open) => {
+                match self
+                    .open_sessions
+                    .iter_mut()
+                    .find(|kept| kept.session == open.session)
+                {
+                    Some(kept) => *kept = open,
+                    None => self.open_sessions.push(open),
+                }
+            }
+            Change::Close(session) => self.open_sessions.retain(|kept| kept.session != session),
         }
     }
 }
@@ -381,6 +413,7 @@ struct State {
     show_hidden_projects: bool,
     show_all_projects: bool,
     recent_projects: Vec<RecentProject>,
+    open_sessions: Vec<OpenSession>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -394,6 +427,7 @@ impl From<&Settings> for State {
             show_hidden_projects: settings.show_hidden_projects,
             show_all_projects: settings.show_all_projects,
             recent_projects: settings.recent_projects.clone(),
+            open_sessions: settings.open_sessions.clone(),
         }
     }
 }
@@ -418,6 +452,7 @@ impl Settings {
             show_hidden_projects: state.show_hidden_projects,
             show_all_projects: state.show_all_projects,
             recent_projects: state.recent_projects,
+            open_sessions: state.open_sessions,
         }
     }
 }
@@ -444,7 +479,9 @@ impl Change {
             | Self::RemoveProject(_)
             | Self::ShowHiddenProjects(_)
             | Self::ShowAllProjects(_)
-            | Self::TouchProject { .. } => None,
+            | Self::TouchProject { .. }
+            | Self::KeepOpen(_)
+            | Self::Close(_) => None,
         }
     }
 }
@@ -520,6 +557,7 @@ impl From<Legacy> for Settings {
             show_hidden_projects: legacy.show_hidden_projects,
             show_all_projects: legacy.show_all_projects,
             recent_projects: legacy.recent_projects,
+            open_sessions: Vec::new(),
         }
     }
 }
@@ -1044,6 +1082,46 @@ new_projects_in = \"/work\"
         });
         assert_eq!(settings.project_mark(&beta), None);
         assert_eq!(opened(&settings), [(beta, 40), (alpha, 30)]);
+    }
+
+    #[test]
+    fn open_sessions_keep_their_order_until_closed_and_outlast_a_restart() {
+        let (dir, paths) = scratch("open-sessions");
+        let open = |id: &str, folder: &str, backend: Backend| OpenSession {
+            session: SessionId::try_from(id.to_owned()).expect("a session id"),
+            folder: PathBuf::from(folder),
+            backend,
+        };
+        let first = open(
+            "11111111-1111-4111-8111-111111111111",
+            "/work/a",
+            Backend::Claude,
+        );
+        let second = open(
+            "22222222-2222-4222-8222-222222222222",
+            "/work/b",
+            Backend::Agy,
+        );
+        let first_moved = open(
+            "11111111-1111-4111-8111-111111111111",
+            "/work/c",
+            Backend::Claude,
+        );
+        for change in [
+            Change::KeepOpen(first.clone()),
+            Change::KeepOpen(second.clone()),
+            Change::KeepOpen(first_moved.clone()),
+        ] {
+            change_at(&paths, change).expect("kept");
+        }
+        let kept = load_at(&paths).expect("reloads").into_settings();
+        assert_eq!(kept.open_sessions, [first_moved, second.clone()]);
+        assert!(!paths.config.exists(), "only state.json is written");
+
+        change_at(&paths, Change::Close(first.session)).expect("closed");
+        let kept = load_at(&paths).expect("reloads").into_settings();
+        assert_eq!(kept.open_sessions, [second]);
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 
     #[test]

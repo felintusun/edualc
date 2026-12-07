@@ -130,6 +130,11 @@ Opening `edualc` without a folder opens the start page:
 
 - **Needs you:** any running session across your projects waiting for permission, an answer, or
   a plan review sits at the top, so you can jump straight to it.
+- **Open:** the sessions you have open, across projects, in the order you opened them. A session
+  is open from the first prompt or `!` command you send in it until you close it with its **×**,
+  which also ends its process if edualc runs it and no window shows it. It stays open when its
+  process ends, after an hour idle or a restart: it then rests, running nothing, and opening it
+  continues it.
 - **Projects:** each project folder shows its name, path, active state, recent sessions, and the
   last sentence Claude wrote. Click a project to see all of its sessions, or click a recent
   session on the card to open it directly.
@@ -200,7 +205,8 @@ session or close the window, and so does one that is working or waiting for you.
 again, from the list or with `--resume`, you see where it is: its transcript, then anything it
 asked meanwhile, asked again. A session you only opened to read ends when you leave it, since its
 transcript can continue it anyway. A session that isn't open in any window ends after an hour
-without activity, or when you shut down edualc's daemon.
+without activity, or when you shut down edualc's daemon; it stays under **Open** on the start page
+until you close it.
 
 ### A name that stays the same
 

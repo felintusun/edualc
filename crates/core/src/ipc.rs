@@ -150,7 +150,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 54;
+pub const PROTOCOL: u32 = 55;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -354,8 +354,11 @@ pub enum Read {
     Live,
     /// The folders Claude Code worked in: `Answer::Projects`.
     Projects,
-    /// Every project with its recent sessions, for the start page: `Answer::Overview`.
-    Overview,
+    /// Every project with its recent sessions, and the `open` ones however old, for the start
+    /// page: `Answer::Overview`.
+    Overview {
+        open: Vec<crate::settings::OpenSession>,
+    },
     /// A folder's sessions, newest first: `Answer::Sessions`. Those `known` are summed up
     /// again only if their transcript changed.
     Sessions {

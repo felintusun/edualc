@@ -833,6 +833,23 @@ impl ToSlint for present::WaitingItem {
     }
 }
 
+impl ToSlint for present::OpenItem {
+    type Slint = slint_ui::OpenItem;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::OpenItem {
+            project_name: self.project_name.to_slint(images),
+            project_folder: self.project_folder.to_slint(images),
+            session_id: self.session_id.to_slint(images),
+            hosted_id: self.hosted_id.to_slint(images),
+            title: self.title.to_slint(images),
+            state: self.state.to_slint(images),
+            running: self.running.to_slint(images),
+            detail: self.detail.to_slint(images),
+            program: self.program.to_slint(images),
+        }
+    }
+}
+
 impl ToSlint for present::CardSessionItem {
     type Slint = slint_ui::CardSessionItem;
     fn to_slint(&self, images: &Drawing) -> Self::Slint {
@@ -1531,6 +1548,20 @@ pub(super) fn apply_nav(
         }
         Some(_) => {}
         None => global.set_cards(new.cards.to_slint(images)),
+    }
+    match old {
+        Some(old) if old.open_sessions != new.open_sessions => {
+            if let Some(model) = resync(
+                &global.get_open_sessions(),
+                &old.open_sessions,
+                &new.open_sessions,
+                images,
+            ) {
+                global.set_open_sessions(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_open_sessions(new.open_sessions.to_slint(images)),
     }
     match old {
         Some(old) if old.all_sessions != new.all_sessions => {

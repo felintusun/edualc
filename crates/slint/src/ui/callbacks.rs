@@ -519,6 +519,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
         actions.on_text(|path| Action::ToggleHideProject(PathBuf::from(path))),
     );
     nav.on_remove_project(actions.on_text(|path| Action::RemoveProject(PathBuf::from(path))));
+    nav.on_close_session(actions.on_session(Action::CloseSession));
     nav.on_set_project_sort({
         let actions = actions.clone();
         move |sort| {

@@ -574,6 +574,19 @@ pub struct WaitingItem {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenItem {
+    pub project_name: String,
+    pub project_folder: String,
+    pub session_id: String,
+    pub hosted_id: String,
+    pub title: String,
+    pub state: LiveState,
+    pub running: bool,
+    pub detail: String,
+    pub program: Program,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CardSessionItem {
     pub id: String,
     pub hosted_id: String,
@@ -797,6 +810,7 @@ pub struct Nav {
     pub waiting: Vec<WaitingItem>,
     pub needs_you: i32,
     pub cards: Vec<ProjectCard>,
+    pub open_sessions: Vec<OpenItem>,
     pub all_sessions: Vec<SwitcherItem>,
     pub new_project_parent: String,
     pub new_project_error: String,

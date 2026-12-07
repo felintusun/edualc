@@ -300,6 +300,8 @@ impl<F: Frontend> App<F> {
                     }
                     self.status.session_id = Some(session_id);
                     self.redraw.sessions = true;
+                    // A new session gets its id only now, after what you sent first.
+                    self.keep_open();
                 }
                 self.status.model = model;
                 // An agent program's adapter names the program's mode here too; the menu has it

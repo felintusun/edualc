@@ -1412,6 +1412,7 @@ mod tests {
                 attached: false,
                 approval: None,
             }],
+            open: Vec::new(),
         };
 
         presenter.render_nav(PlaceView::Project, "edualc", "/code/edualc", "", true);

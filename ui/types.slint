@@ -426,6 +426,21 @@ export struct WaitingItem {
     deny-label: string,
 }
 
+// A session you have open, as the start page lists it: running, or resting until you open it.
+export struct OpenItem {
+    project-name: string,
+    project-folder: string,
+    session-id: string,
+    hosted-id: string,
+    title: string,
+    state: LiveState,
+    // A process runs it now.
+    running: bool,
+    // How it is doing ("needs you", "working", "idle", "resting") and when it was last used.
+    detail: string,
+    program: Program,
+}
+
 // One recent or running session listed inside a start-page project card.
 export struct CardSessionItem {
     id: string,

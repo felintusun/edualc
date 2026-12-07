@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and takes
 // the callbacks; the components read them where they're shown.
 
-import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CleanupChoice, CommandItem, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CleanupChoice, CommandItem, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem,PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
 
 // The CLI process and the conversation it holds.
 export global Session {
@@ -396,6 +396,8 @@ export global Nav {
     // The "need you" inline approval popover is open.
     in-out property <bool> needs-you-open;
     in property <[ProjectCard]> cards;
+    // The sessions you have open, in the order you opened them.
+    in property <[OpenItem]> open-sessions;
     in property <[SwitcherItem]> all-sessions;
     in property <string> new-project-parent;
     in property <string> new-project-error;
@@ -431,6 +433,8 @@ export global Nav {
     callback toggle-pin-project(string);
     callback toggle-hide-project(string);
     callback remove-project(string);
+    // Takes a session off the open ones by its id, ending its process if edualc runs it.
+    callback close-session(string);
     callback set-project-sort(ProjectSort);
     callback toggle-show-hidden-projects;
     callback toggle-show-all-projects;

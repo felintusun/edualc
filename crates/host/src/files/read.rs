@@ -16,6 +16,7 @@ use crate::provider::Backend;
 use crate::sessions::{
     ClaudeHome, LiveKind, LiveSession, LiveStatus, MessagingName, ProjectInfo, SessionInfo,
 };
+use crate::settings::OpenSession;
 use crate::{sessions, snapshots};
 
 use super::Outbox;
@@ -147,7 +148,7 @@ pub async fn answer(
     }
     let external = match &read {
         Read::Live => query_catalog(&catalog, true).await,
-        Read::Projects | Read::Overview | Read::Sessions { .. } | Read::Saved(_) => {
+        Read::Projects | Read::Overview { .. } | Read::Sessions { .. } | Read::Saved(_) => {
             query_catalog(&catalog, false).await
         }
         Read::Transcript { .. }
@@ -194,8 +195,8 @@ fn read_for(
     match read {
         Read::Live => Answer::Live(merge_live(sessions::live(home), external)),
         Read::Projects => Answer::Projects(merge_projects(sessions::projects(home), external)),
-        Read::Overview => {
-            let overviews: Vec<ProjectOverview> =
+        Read::Overview { open } => {
+            let mut overviews: Vec<ProjectOverview> =
                 merge_projects(sessions::projects(home), external)
                     .into_iter()
                     .map(|project| {
@@ -210,6 +211,7 @@ fn read_for(
                         }
                     })
                     .collect();
+            add_open(home, &mut overviews, &open, external);
             Answer::Overview(chunk_overview(request, overviews, pieces))
         }
         Read::Sessions { cwd, limit, known } => {
@@ -370,31 +372,75 @@ fn merge_sessions(
             continue;
         }
         seen_ids.insert(ext.id.clone());
-        let (brain_mod, last_said) = if ext.backend == Backend::Agy {
-            match brain::last_said(&ext.id) {
-                Some((brain_mod, said)) => (Some(brain_mod), Some(said)),
-                None => (
-                    brain::steps_file(&ext.id)
-                        .and_then(|path| path.metadata().ok()?.modified().ok()),
-                    None,
-                ),
-            }
-        } else {
-            (None, None)
-        };
-        let modified = brain_mod.max(ext.modified);
-        merged.push(SessionInfo {
-            backend: ext.backend,
-            id: ext.id.clone(),
-            title: ext.title.clone(),
-            modified,
-            worktree: sessions::linked_worktree(&ext.cwd),
-            last_said,
-        });
+        merged.push(external_info(ext));
     }
     merged.sort_by_key(|session| std::cmp::Reverse(session.modified));
     merged.truncate(limit);
     merged
+}
+
+fn external_info(ext: &ExternalSession) -> SessionInfo {
+    let (brain_mod, last_said) = if ext.backend == Backend::Agy {
+        match brain::last_said(&ext.id) {
+            Some((brain_mod, said)) => (Some(brain_mod), Some(said)),
+            None => (
+                brain::steps_file(&ext.id).and_then(|path| path.metadata().ok()?.modified().ok()),
+                None,
+            ),
+        }
+    } else {
+        (None, None)
+    };
+    SessionInfo {
+        backend: ext.backend,
+        id: ext.id.clone(),
+        title: ext.title.clone(),
+        modified: brain_mod.max(ext.modified),
+        worktree: sessions::linked_worktree(&ext.cwd),
+        last_said,
+    }
+}
+
+/// Puts each open session that no project lists yet under the project it was opened in, so
+/// the start page can name it however old it is. One with no transcript left isn't added.
+fn add_open(
+    home: &ClaudeHome,
+    overviews: &mut Vec<ProjectOverview>,
+    open: &[OpenSession],
+    external: &[ExternalSession],
+) {
+    for kept in open {
+        let listed = overviews.iter().any(|project| {
+            project
+                .sessions
+                .iter()
+                .any(|session| session.id == kept.session)
+        });
+        if listed {
+            continue;
+        }
+        let found = match kept.backend {
+            Backend::Claude => sessions::one(home, &kept.folder, &kept.session),
+            Backend::Agy | Backend::Opencode => external
+                .iter()
+                .find(|ext| ext.id == kept.session)
+                .map(external_info),
+        };
+        let Some(found) = found else {
+            continue;
+        };
+        match overviews
+            .iter_mut()
+            .find(|project| project.path == kept.folder)
+        {
+            Some(project) => project.sessions.push(found),
+            None => overviews.push(ProjectOverview {
+                path: kept.folder.clone(),
+                modified: found.modified,
+                sessions: vec![found],
+            }),
+        }
+    }
 }
 
 /// Opens a session's changes as the keeper wrote them.
@@ -530,6 +576,88 @@ mod tests {
             ids,
             [(new_ext_id, Backend::Opencode), (local_id, Backend::Agy),]
         );
+        std::fs::remove_dir_all(&dir).expect("scratch cleaned");
+    }
+
+    #[test]
+    fn open_sessions_are_named_however_old_they_are() {
+        let dir = std::env::temp_dir().join(format!("edualc-open-{}", std::process::id()));
+        let home = ClaudeHome::moved_to(dir.clone());
+        let cwd = dir.join("app");
+        let write = |id: &SessionId, title: &str| {
+            let transcript = sessions::transcript_path(&home, &cwd, id);
+            std::fs::create_dir_all(transcript.parent().expect("a folder")).expect("a project");
+            let line = serde_json::json!({ "type": "summary", "summary": title });
+            std::fs::write(&transcript, format!("{line}\n")).expect("a transcript");
+            transcript
+        };
+        let old = SessionId::new_random();
+        std::fs::File::options()
+            .write(true)
+            .open(write(&old, "Old work"))
+            .and_then(|file| file.set_modified(SystemTime::now() - Duration::from_secs(3600)))
+            .expect("written an hour ago");
+        for newer in 0..OVERVIEW_SESSIONS {
+            write(&SessionId::new_random(), &format!("Newer {newer}"));
+        }
+        let mut overviews = vec![ProjectOverview {
+            path: cwd.clone(),
+            modified: None,
+            sessions: sessions::list(&home, &cwd, OVERVIEW_SESSIONS, Vec::new()),
+        }];
+        let listed = |overviews: &[ProjectOverview], id: &SessionId| -> Vec<(PathBuf, String)> {
+            overviews
+                .iter()
+                .flat_map(|project| {
+                    project
+                        .sessions
+                        .iter()
+                        .filter(|session| &session.id == id)
+                        .map(|session| (project.path.clone(), session.title.clone()))
+                })
+                .collect()
+        };
+        assert_eq!(listed(&overviews, &old), [], "older than the newest five");
+
+        let elsewhere = dir.join("elsewhere");
+        let opencode = SessionId::for_external(Backend::Opencode, "ses_open");
+        let gone = SessionId::new_random();
+        let open = [
+            OpenSession {
+                session: old.clone(),
+                folder: cwd.clone(),
+                backend: Backend::Claude,
+            },
+            OpenSession {
+                session: opencode.clone(),
+                folder: elsewhere.clone(),
+                backend: Backend::Opencode,
+            },
+            OpenSession {
+                session: gone.clone(),
+                folder: cwd.clone(),
+                backend: Backend::Claude,
+            },
+        ];
+        let external = [ExternalSession {
+            backend: Backend::Opencode,
+            raw_id: "ses_open".to_owned(),
+            id: opencode.clone(),
+            cwd: elsewhere.clone(),
+            title: "Opencode work".to_owned(),
+            modified: Some(SystemTime::now()),
+        }];
+        add_open(&home, &mut overviews, &open, &external);
+
+        assert_eq!(
+            listed(&overviews, &old),
+            [(cwd.clone(), "Old work".to_owned())]
+        );
+        assert_eq!(
+            listed(&overviews, &opencode),
+            [(elsewhere, "Opencode work".to_owned())]
+        );
+        assert_eq!(listed(&overviews, &gone), [], "no transcript left");
         std::fs::remove_dir_all(&dir).expect("scratch cleaned");
     }
 

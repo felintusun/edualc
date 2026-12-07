@@ -282,6 +282,26 @@ pub fn list(
         .collect()
 }
 
+/// Returns what session `id`'s transcript says of it, found as [`find_transcript`] finds it;
+/// `None` if there is none, or it holds no prompt.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn one(home: &ClaudeHome, cwd: &Path, id: &SessionId) -> Option<SessionInfo> {
+    let path = find_transcript(home, cwd, id)?;
+    let modified = path
+        .metadata()
+        .and_then(|metadata| metadata.modified())
+        .ok();
+    let found = summary(&path)?;
+    Some(SessionInfo {
+        backend: backend_of(&path),
+        id: id.clone(),
+        title: found.title,
+        modified,
+        worktree: found.worktree,
+        last_said: found.last_said,
+    })
+}
+
 /// Lists every folder Claude Code was used in that still exists, most recent first.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn projects(home: &ClaudeHome) -> Vec<ProjectInfo> {

@@ -343,6 +343,8 @@ pub enum Action {
     OpenSessionFolder(SessionId),
     /// Ends a session edualc's daemon runs, here or in another window.
     EndSession(SessionId),
+    /// Takes a session off the open ones on the start page.
+    CloseSession(SessionId),
     /// Unfolds or folds older earlier sessions on the project page.
     ToggleOlderSessions,
     /// Starts a provider self-cleanup session in the current project.
@@ -1294,6 +1296,7 @@ impl<F: Frontend> App<F> {
             built_overview: overview::Built {
                 cards: Vec::new(),
                 waiting: Vec::new(),
+                open: Vec::new(),
             },
             command_matches: Vec::new(),
             recall: Recall::Writing,
@@ -1642,6 +1645,7 @@ impl<F: Frontend> App<F> {
                     self.chat.error("Lost the edualc daemon.");
                 }
             }
+            Action::CloseSession(id) => self.close_session(id),
             Action::ToggleOlderSessions => {
                 self.show_older_sessions = !self.show_older_sessions;
                 self.redraw.sessions = true;
@@ -2784,6 +2788,79 @@ mod tests {
     }
 
     #[test]
+    fn a_session_you_send_in_stays_open_until_you_close_it() {
+        let (mut driven, generation) = started();
+        let changed = |sent: Vec<ToDaemon>| -> Vec<settings::Change> {
+            sent.into_iter()
+                .filter_map(|message| {
+                    if let ToDaemon::ChangeSettings(change) = message {
+                        Some(change)
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        };
+        let id = SessionId::new_random();
+        let init = |cwd: &PathBuf| Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::System(wire::System::Init {
+                session_id: id.clone(),
+                model: "claude-opus-5-5".to_owned(),
+                permission_mode: Mode::Known(PermissionMode::Default),
+                cwd: cwd.clone(),
+            })),
+        };
+        driven.sent();
+
+        driven.take(Event::Action(Action::Send("Count the lines".to_owned())));
+        assert_eq!(changed(driven.sent()), [], "a new session has no id yet");
+        driven.take(init(&driven.cwd.clone()));
+        let open = settings::OpenSession {
+            session: id.clone(),
+            folder: driven.cwd.clone(),
+            backend: provider::Backend::Claude,
+        };
+        assert_eq!(
+            changed(driven.sent()),
+            [settings::Change::KeepOpen(open.clone())]
+        );
+
+        driven.take(Event::Action(Action::Send("And the words".to_owned())));
+        driven.take(init(&driven.cwd.clone()));
+        assert_eq!(changed(driven.sent()), [], "kept once");
+        assert_eq!(driven.app.settings.open_sessions, [open]);
+
+        // Left for the start page, it runs on in the daemon, which no window shows it in.
+        driven.take(Event::Action(Action::OpenStart));
+        let hosted = Hosted {
+            id: ipc::HostedId::default().next(),
+            session: id.clone(),
+            cwd: driven.cwd.clone(),
+            backend: provider::Backend::Claude,
+            sign_in: provider::SignInWith::Account,
+            attached: false,
+            parent: None,
+            doing: String::new(),
+            steps: 0,
+            state: ipc::HostedState::Idle,
+        };
+        driven.take(Event::Hosted(vec![hosted.clone()]));
+        driven.sent();
+
+        driven.take(Event::Action(Action::CloseSession(id.clone())));
+        let sent = driven.sent();
+        assert!(
+            sent.iter().any(
+                |message| matches!(message, ToDaemon::EndHosted { hosted: ended } if *ended == hosted.id)
+            ),
+            "{sent:?}"
+        );
+        assert_eq!(changed(sent), [settings::Change::Close(id)]);
+        assert_eq!(driven.app.settings.open_sessions, []);
+    }
+
+    #[test]
     fn an_agents_request_is_answered_with_its_choices() {
         let (mut driven, generation) = started();
         driven.take(Event::Action(Action::Send("Count the lines".to_owned())));
@@ -3732,7 +3809,7 @@ mod tests {
         assert!(sent.iter().any(|msg| matches!(
             msg,
             ToDaemon::Read {
-                read: Read::Overview,
+                read: Read::Overview { .. },
                 ..
             }
         )));

@@ -23,6 +23,7 @@ impl<F: Frontend> App<F> {
             marks: &self.settings.project_marks,
             recent: &self.settings.recent_projects,
             sort: self.settings.project_sort,
+            open: &self.settings.open_sessions,
         };
         self.built_overview = overview::build_with(
             &self.overview,
@@ -56,7 +57,8 @@ impl<F: Frontend> App<F> {
 
     pub(super) fn load_overview(&mut self) {
         if self.listing_overview.wanted() {
-            self.read(Read::Overview, Reading::Overview);
+            let open = self.settings.open_sessions.clone();
+            self.read(Read::Overview { open }, Reading::Overview);
         }
     }
 

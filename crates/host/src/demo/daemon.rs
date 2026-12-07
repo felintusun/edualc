@@ -96,7 +96,7 @@ fn read_for(outbox: &Sender<FromDaemon>, request: ActId, read: Read) {
     let answer = match read {
         Read::Live => Answer::Live(demo::running()),
         Read::Projects => Answer::Projects(demo::projects()),
-        Read::Overview => Answer::Overview(demo::overview()),
+        Read::Overview { .. } => Answer::Overview(demo::overview()),
         Read::Sessions { cwd, limit, .. } => {
             let mut sessions = demo::saved(&cwd);
             sessions.truncate(limit);

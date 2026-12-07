@@ -4,16 +4,16 @@ use crate::external::wire;
 use crate::ids::SessionId;
 use crate::overview;
 use crate::present::model::{
-    CardSessionItem, CommandItem, DiffLine, ProjectCard, ProjectItem, ProjectSort, SwitcherItem,
-    WaitingItem,
+    CardSessionItem, CommandItem, DiffLine, OpenItem, ProjectCard, ProjectItem, ProjectSort,
+    SwitcherItem, WaitingItem,
 };
 use crate::present::{Command, Frontend};
-use crate::sessions::{self, ProjectInfo};
+use crate::sessions::{self, LiveStatus, ProjectInfo};
 use crate::settings;
 use crate::tools::shortened_path;
 
 use super::transcript::diff_kind;
-use super::{Presenter, index_for_slint, live_state};
+use super::{Presenter, index_for_slint, live_state, program_shown};
 
 /// How many recent project cards stay visible on the start page when `show_all` is off.
 pub(super) const COMPACT_PROJECTS: usize = 9;
@@ -90,6 +90,8 @@ impl<F: Frontend> Presenter<F> {
                 waiting_item
             })
             .collect();
+
+        self.nav.open_sessions = built.open.iter().map(open_item).collect();
 
         let hidden_count = built.cards.iter().filter(|card| card.hidden).count();
         let eligible: Vec<&overview::Card> = built
@@ -290,6 +292,35 @@ impl<F: Frontend> Presenter<F> {
             })
             .collect();
         self.composer.commands = items;
+    }
+}
+
+fn open_item(item: &overview::OpenItem) -> OpenItem {
+    let doing = match item.state {
+        Some(LiveStatus::Waiting) => "needs you",
+        Some(LiveStatus::Busy) => "working",
+        Some(LiveStatus::Idle) => "idle",
+        Some(LiveStatus::Other) => "running",
+        None => "resting",
+    };
+    let age = sessions::age(item.modified);
+    OpenItem {
+        project_name: item.project_name.clone(),
+        project_folder: item.project_path.to_string_lossy().into_owned(),
+        session_id: item.opens.session().as_str().to_owned(),
+        hosted_id: item
+            .opens
+            .hosted()
+            .map_or_else(String::new, |id| id.to_string()),
+        title: item.title.clone(),
+        state: live_state(item.state),
+        running: item.state.is_some(),
+        detail: if age.is_empty() {
+            doing.to_owned()
+        } else {
+            format!("{doing} · {age}")
+        },
+        program: program_shown(item.program),
     }
 }
 

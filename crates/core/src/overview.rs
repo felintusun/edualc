@@ -11,7 +11,7 @@ use crate::ids::SessionId;
 use crate::ipc::{Hosted, HostedId, HostedState, ProjectOverview};
 use crate::provider::{Program, SignInWith};
 use crate::sessions::{self, LiveSession, LiveStatus, SessionInfo};
-use crate::settings::{ProjectMark, ProjectSort, RecentProject};
+use crate::settings::{OpenSession, ProjectMark, ProjectSort, RecentProject};
 
 const CARD_SESSIONS: usize = 5;
 
@@ -20,6 +20,7 @@ pub struct Options<'a> {
     pub marks: &'a BTreeMap<PathBuf, ProjectMark>,
     pub recent: &'a [RecentProject],
     pub sort: ProjectSort,
+    pub open: &'a [OpenSession],
 }
 
 impl Options<'_> {
@@ -103,10 +104,25 @@ pub struct WaitingItem {
     pub approval: Option<crate::ipc::PendingApproval>,
 }
 
+/// A session you have open, as the start page lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenItem {
+    pub opens: SessionRef,
+    pub project_path: PathBuf,
+    pub project_name: String,
+    pub title: String,
+    /// How its process is doing; `None` while none runs it.
+    pub state: Option<LiveStatus>,
+    pub modified: Option<SystemTime>,
+    pub program: Program,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Built {
     pub cards: Vec<Card>,
     pub waiting: Vec<WaitingItem>,
+    /// In the order you opened them.
+    pub open: Vec<OpenItem>,
 }
 
 pub fn cards(
@@ -128,6 +144,7 @@ pub fn build(
         marks: &BTreeMap::new(),
         recent: &[],
         sort: ProjectSort::default(),
+        open: &[],
     };
     build_with(projects, live, hosted, home, &options)
 }
@@ -270,7 +287,61 @@ pub fn build_with(
             ))
     });
 
-    Built { cards, waiting }
+    let open = options
+        .open
+        .iter()
+        .map(|kept| open_item(kept, projects, live, hosted))
+        .collect();
+
+    Built {
+        cards,
+        waiting,
+        open,
+    }
+}
+
+/// Returns open session `kept` as its process, if one runs it, and its transcript say.
+fn open_item(
+    kept: &OpenSession,
+    projects: &[ProjectOverview],
+    live: &[LiveSession],
+    hosted: &[Hosted],
+) -> OpenItem {
+    let running_here = hosted.iter().find(|item| item.session == kept.session);
+    let running_elsewhere = live.iter().find(|item| item.id == kept.session);
+    let saved = projects
+        .iter()
+        .flat_map(|project| &project.sessions)
+        .find(|session| session.id == kept.session);
+    let state = match running_here.map(|item| &item.state) {
+        Some(HostedState::Waiting { .. }) => Some(LiveStatus::Waiting),
+        Some(HostedState::Busy) => Some(LiveStatus::Busy),
+        Some(HostedState::Idle) => {
+            Some(running_elsewhere.map_or(LiveStatus::Idle, |item| item.status))
+        }
+        None => running_elsewhere.map(|item| item.status),
+    };
+    let title = running_elsewhere
+        .and_then(|item| item.title.clone())
+        .or_else(|| saved.map(|session| session.title.clone()))
+        .or_else(|| running_elsewhere.map(|item| item.name.clone()))
+        .unwrap_or_else(|| {
+            let id = kept.session.as_str();
+            format!("Session {}", uuid_head(id).unwrap_or(id))
+        });
+    OpenItem {
+        opens: running_here
+            .map_or_else(|| SessionRef::Session(kept.session.clone()), SessionRef::of),
+        project_path: kept.folder.clone(),
+        project_name: sessions::folder_name(&kept.folder),
+        title,
+        state,
+        modified: saved.and_then(|session| session.modified),
+        program: Program::of(
+            kept.backend,
+            running_here.map_or(SignInWith::Account, |item| item.sign_in),
+        ),
+    }
 }
 
 fn collect_projects(
@@ -751,6 +822,70 @@ mod tests {
     }
 
     #[test]
+    fn open_sessions_stay_in_their_order_running_or_resting() {
+        let open_in = |number: u128, folder: &str| OpenSession {
+            session: session_id(number),
+            folder: PathBuf::from(folder),
+            backend: Backend::Claude,
+        };
+        let open = [
+            open_in(7, "/code/app"),
+            open_in(8, "/code/app"),
+            open_in(9, "/code/tool"),
+            open_in(10, "/code/gone"),
+        ];
+        let projects = [
+            project("/code/app", 300, vec![saved(7, "Resting one", 120, None)]),
+            project("/code/tool", 300, vec![saved(9, "Saved title", 250, None)]),
+        ];
+        let hosted = [hosted_session(
+            1,
+            8,
+            "/code/app",
+            HostedState::Waiting {
+                question: "Allow Bash: ls".to_owned(),
+                since: time(290),
+                approval: None,
+            },
+        )];
+        let live = [live_session(9, "/code/tool", LiveStatus::Busy)];
+        let options = Options {
+            marks: &BTreeMap::new(),
+            recent: &[],
+            sort: ProjectSort::default(),
+            open: &open,
+        };
+        let built = build_with(&projects, &live, &hosted, None, &options);
+        let shown: Vec<(&str, &str, Option<LiveStatus>, bool)> = built
+            .open
+            .iter()
+            .map(|item| {
+                (
+                    item.title.as_str(),
+                    item.project_name.as_str(),
+                    item.state,
+                    item.opens.hosted().is_some(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("Resting one", "app", None, false),
+                // Nothing names it but its id.
+                ("Session 00000000", "app", Some(LiveStatus::Waiting), true),
+                // A terminal's process says its own title.
+                ("Title 9", "tool", Some(LiveStatus::Busy), false),
+                ("Session 00000000", "gone", None, false),
+            ]
+        );
+        assert_eq!(
+            built.open.first().and_then(|item| item.modified),
+            Some(time(120))
+        );
+    }
+
+    #[test]
     fn needs_you_comes_first_and_orders_projects_by_count_and_recency() {
         let projects = [
             project(
@@ -923,6 +1058,7 @@ mod tests {
                 marks: &marks,
                 recent: &recent,
                 sort: ProjectSort::PinnedFirst,
+                open: &[],
             },
         );
         let order: Vec<(&str, bool, bool)> = pinned_first
@@ -949,6 +1085,7 @@ mod tests {
                 marks: &marks,
                 recent: &recent,
                 sort: ProjectSort::Recent,
+                open: &[],
             },
         );
         let recent_names: Vec<&str> = recent_only.cards.iter().map(|c| c.name.as_str()).collect();

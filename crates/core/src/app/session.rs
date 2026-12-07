@@ -6,10 +6,12 @@ use crate::agent::Agent;
 use crate::chat::Chat;
 use crate::external::wire::TranscriptLine;
 use crate::ids::SessionId;
-use crate::ipc::{self, Hosted, Read, Target};
+use crate::ipc::{self, Hosted, Read, Target, ToDaemon};
+use crate::link;
 use crate::present::Frontend;
 use crate::provider::{self, Resume};
 use crate::sessions;
+use crate::settings::{Change, OpenSession};
 
 use super::{
     ApiKeyKept, App, ClaudeTrustAsk, INITIALIZE, LimitWait, Location, Modes, Reading, Recall,
@@ -42,6 +44,43 @@ impl<F: Frontend> App<F> {
                 }
             }
         }
+    }
+
+    /// Keeps the session shown open once you used it, so the start page lists it until you
+    /// close it, also after a restart.
+    pub(super) fn keep_open(&mut self) {
+        let Some(session) = self.status.session_id.clone() else {
+            return;
+        };
+        let Some(folder) = self.location.cwd().map(Path::to_path_buf) else {
+            return;
+        };
+        if !self.process.as_ref().is_some_and(Agent::used) {
+            return;
+        }
+        let open = OpenSession {
+            session,
+            folder,
+            backend: self.status.backend,
+        };
+        if !self.settings.open_sessions.contains(&open) {
+            self.change_settings(Change::KeepOpen(open));
+        }
+    }
+
+    /// Takes session `id` off the open ones. Its process ends if edualc runs it and no window
+    /// shows it; one shown runs on there.
+    pub(super) fn close_session(&mut self, id: SessionId) {
+        if let Some(hosted) = self
+            .hosted
+            .iter()
+            .find(|hosted| hosted.session == id && !hosted.attached)
+            && link::send(&self.link, ToDaemon::EndHosted { hosted: hosted.id }).is_err()
+        {
+            self.chat.error("Lost the edualc daemon.");
+        }
+        self.change_settings(Change::Close(id));
+        self.refresh_overview();
     }
 
     /// Leaves the session shown for another, letting go of its process.

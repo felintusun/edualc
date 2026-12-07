@@ -1,11 +1,11 @@
-// The start page: sessions waiting for you across projects, project cards to pick up from,
-// and ways to open a folder or start a new project.
+// The start page: sessions waiting for you across projects, the sessions you have open, project
+// cards to pick up from, and ways to open a folder or start a new project.
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { CardSessionItem, FocusArea, LiveState, ProjectCard, ProjectSort, WaitingItem } from "types.slint";
+import { CardSessionItem, FocusArea, LiveState, OpenItem, ProjectCard, ProjectSort, WaitingItem } from "types.slint";
 import { Focus, Nav, Sessions } from "state.slint";
-import { AreaFence, Caption, Field, Icon, IconButton, LiveDot, Pressable, Small, TextButton, Title } from "widgets.slint";
+import { AreaFence, Caption, Field, Icon, IconButton, LiveDot, Pressable, ProgramMark, Small, TextButton, Title } from "widgets.slint";
 
 // Modal dialog to open any recent project or type / browse to any folder path.
 export component OpenFolderDialog inherits Rectangle {
@@ -373,6 +373,75 @@ component ProjectCardView inherits Rectangle {
     }
 }
 
+// A session you have open: opening it continues it, running or not; the cross beside it closes
+// it. It sits beside the row's button, so clicking it never opens the session.
+component OpenSessionRow inherits Rectangle {
+    in property <OpenItem> item;
+
+    background: Theme.card;
+    border-radius: Theme.radius-m;
+    border-width: 1px;
+    border-color: root.item.state == LiveState.waiting ? Theme.warning-text : Theme.divider;
+
+    HorizontalLayout {
+        padding-right: Theme.space-xs;
+        spacing: Theme.space-xs;
+        Pressable {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            accessible-label: root.item.project-name + ", " + root.item.title + ", " + root.item.detail;
+            clicked => { Nav.jump-to(root.item.project-folder, root.item.session-id, root.item.hosted-id); }
+            HorizontalLayout {
+                padding: Theme.space-s;
+                spacing: Theme.space-s;
+                Rectangle {
+                    width: Theme.icon-small;
+                    if root.item.running: LiveDot {
+                        state: root.item.state;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: Theme.space-xs;
+                        Text {
+                            text: root.item.title;
+                            color: root.item.state == LiveState.waiting ? Theme.warning-text
+                                : root.item.running ? Theme.text : Theme.text-secondary;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            accessible-role: none;
+                        }
+                        ProgramMark {
+                            program: root.item.program;
+                        }
+                    }
+                    Caption {
+                        text: root.item.project-name + " · " + root.item.detail;
+                        overflow: elide;
+                        min-width: 0px;
+                        accessible-role: none;
+                    }
+                }
+            }
+        }
+        IconButton {
+            width: Theme.chip;
+            height: Theme.chip;
+            y: (parent.height - self.height) / 2;
+            icon-size: Theme.icon-small;
+            icon: @image-url("@lucide/x.svg");
+            tint: Theme.text-tertiary;
+            label: "Close " + root.item.title;
+            clicked => { Nav.close-session(root.item.session-id); }
+        }
+    }
+}
+
 export component StartPage inherits Rectangle {
     callback open-new-project;
     callback open-folder-dialog;
@@ -666,6 +735,27 @@ export component StartPage inherits Rectangle {
                                     y: (parent.height - self.height) / 2;
                                     clicked => { Nav.jump-to(item.project-folder, item.session-id, item.hosted-id); }
                                 }
+                            }
+                        }
+                    }
+
+                    if Nav.open-sessions.length > 0 && root.filter == "": VerticalLayout {
+                        spacing: Theme.space-s;
+                        Text {
+                            text: "Open";
+                            color: Theme.text;
+                            font-weight: 600;
+                        }
+                        open-grid := FlexboxLayout {
+                            flex-direction: FlexboxLayoutDirection.row;
+                            flex-wrap: FlexboxLayoutWrap.wrap;
+                            alignment: LayoutAlignment.start;
+                            spacing: Theme.space-xs;
+                            property <int> cols: open-grid.width >= 65rem ? 3 : open-grid.width >= 42rem ? 2 : 1;
+                            property <length> row-width: (open-grid.width - (self.cols - 1) * Theme.space-xs) / self.cols;
+                            for item in Nav.open-sessions: OpenSessionRow {
+                                item: item;
+                                width: open-grid.row-width;
                             }
                         }
                     }

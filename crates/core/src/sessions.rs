@@ -19,7 +19,7 @@ pub use claude::{
     transcript_path, written_transcript,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use claude::{list, live, projects, read_lines_from};
+pub use claude::{list, live, one, projects, read_lines_from};
 pub use names::{MessagingName, PetName};
 pub use titles::{assistant_sentence, first_sentence, worktree_of};
 

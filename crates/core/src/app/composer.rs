@@ -174,6 +174,7 @@ impl<F: Frontend> App<F> {
         self.start_listening();
         let shell_rows = std::mem::take(&mut self.shell_rows);
         self.write(|process| process.prompt(prompt, &shell_rows, images, text));
+        self.keep_open();
         if scroll {
             self.view.scroll_to_end();
         }
@@ -301,6 +302,7 @@ impl<F: Frontend> App<F> {
             return;
         }
         self.write(|process| process.run_shell(command));
+        self.keep_open();
         self.view.scroll_to_end();
     }
 
