@@ -188,6 +188,8 @@ appears beside it.
 - **Clean up** on a project page starts a session for whichever program you pick, asks it to review
   the project's older sessions without touching running ones, proposes what to archive, compact or
   remove, and waits for your approval before running that program's own cleanup commands.
+- **The session's title in the top bar** lists the project's running sessions; pick one to
+  switch to it.
 - **Ctrl+K inside a session** opens a quick switcher across every session in every project.
   **Alt+Left** (or **Alt+Up**) steps back to the project page, and from there to the start page.
 - **N need you** in the top bar (or **Alt+N** from anywhere) opens an inline approval popover for

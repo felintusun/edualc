@@ -2,8 +2,8 @@
 // controls on desktop. Also exports `TasksChip` and `ContextMeter` for the in-chat controls.
 
 import { Theme } from "theme.slint";
-import { FocusArea, LiveState, PlaceView, TaskKind } from "types.slint";
-import { Focus, Nav, Peek, Preferences, Session, Usage } from "state.slint";
+import { FocusArea, LiveState, PlaceView, SessionRowKind, TaskKind } from "types.slint";
+import { Focus, Nav, Peek, Preferences, Session, Sessions, Usage } from "state.slint";
 import { AreaFence, Caption, Icon, IconButton, LiveDot, Meter, Pressable, Small, TextButton } from "widgets.slint";
 import { HeronMark } from "heron.slint";
 
@@ -176,6 +176,128 @@ export component ContextMeter inherits HorizontalLayout {
     }
 }
 
+// The session's title; a click lists the project's running sessions to switch to.
+component SessionSwitch inherits Pressable {
+    in property <length> window-height;
+    property <string> title: Nav.session-title != "" ? Nav.session-title : Session.title;
+    height: Theme.chip;
+    min-width: min(label.preferred-width, 6rem);
+    max-width: 20rem;
+    border-radius: Theme.radius-m;
+    accessible-label: root.title + ", switch session";
+    clicked => { list.show(); }
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-xs;
+        spacing: Theme.space-xs;
+        label := Text {
+            text: root.title;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: 0px;
+            accessible-role: none;
+        }
+        Icon {
+            source: @image-url("@lucide/chevron-down.svg");
+            tint: Theme.text-tertiary;
+            width: Theme.icon-small;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    list := PopupWindow {
+        x: max(-root.absolute-position.x + Theme.space-s, min(0px, root.width - self.width));
+        y: root.height + Theme.space-xs;
+        width: 320px;
+        height: min(rows.preferred-height, max(0px, root.window-height - root.absolute-position.y - root.height - Theme.space-m));
+        close-policy: close-on-click-outside;
+        FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    list.close();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        Rectangle {
+            clip: true;
+            background: Theme.surface;
+            border-radius: Theme.radius-m;
+            border-width: 1px;
+            border-color: Theme.divider;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: Theme.shadow;
+            rows := VerticalLayout {
+                padding: Theme.space-xs;
+                spacing: 2px;
+                for row in Sessions.rows: Pressable {
+                    visible: row.kind == SessionRowKind.running;
+                    height: row.kind == SessionRowKind.running ? Theme.row-tall : 0px;
+                    selected: row.selected;
+                    accessible-label: row.title + ", " + row.detail;
+                    clicked => {
+                        list.close();
+                        Sessions.open(row.id);
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.space-s;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-s;
+                        LiveDot {
+                            state: row.state;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            Text {
+                                text: row.title;
+                                color: row.state == LiveState.waiting ? Theme.warning-text : Theme.text;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                            Caption {
+                                text: row.detail;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+                        }
+                    }
+                }
+                Pressable {
+                    height: Theme.row;
+                    accessible-label: "All sessions in " + Nav.project-name;
+                    clicked => {
+                        list.close();
+                        Nav.open-project-page(Nav.project-folder);
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.space-s;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-s;
+                        Icon {
+                            source: @image-url("@lucide/list.svg");
+                            tint: Theme.text-secondary;
+                            width: Theme.icon-small;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Small {
+                            text: "All sessions in " + Nav.project-name;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component TopBar inherits Rectangle {
     in property <length> window-height;
     in property <bool> maximized;
@@ -300,14 +422,9 @@ export component TopBar inherits Rectangle {
                 vertical-alignment: center;
                 accessible-role: none;
             }
-            if Nav.view == PlaceView.session: Text {
-                text: Nav.session-title != "" ? Nav.session-title : Session.title;
-                font-weight: 600;
-                color: Theme.text;
-                vertical-alignment: center;
-                overflow: elide;
-                min-width: min(self.preferred-width, 6rem);
-                max-width: 18rem;
+            if Nav.view == PlaceView.session: SessionSwitch {
+                window-height: root.window-height;
+                y: (parent.height - self.height) / 2;
             }
             if Nav.needs-you > 0: Pressable {
                 selected: Nav.needs-you-open;

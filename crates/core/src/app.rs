@@ -4989,6 +4989,30 @@ mod tests {
         assert_eq!(test.latest_nav().view, PlaceView::Session);
     }
 
+    #[test]
+    fn a_session_opened_from_a_filtered_list_lists_every_running_session() {
+        let mut test = TestApp::start(None, Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        let proj = PathBuf::from("/tmp/proj-switch");
+        let id = SessionId::new_random();
+        test.send(Event::Action(Action::EnterProject(proj.clone())));
+        test.send(Event::SessionsListed {
+            cwd: proj,
+            sessions: vec![sessions::SessionInfo {
+                backend: provider::Backend::Opencode,
+                id: id.clone(),
+                title: "Chat".to_owned(),
+                modified: None,
+                worktree: None,
+                last_said: None,
+            }],
+        });
+        test.send(Event::Action(Action::FilterSessions("Chat".to_owned())));
+
+        test.send(Event::Action(Action::OpenSession(id)));
+        assert_eq!(test.app.session_filter, "");
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn let_go_clears_attached_so_reopening_hosted_session_attaches() {
