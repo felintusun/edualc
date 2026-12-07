@@ -112,6 +112,10 @@ export global Session {
     callback open-worktree;
     // Moves the session to a window of its own.
     callback pop-out;
+    // The session can be named (Claude Code's `/rename`); the dialog asking for the name is open.
+    in property <bool> can-rename;
+    in-out property <bool> rename-dialog;
+    callback rename(string);
     // A web page, in the browser.
     callback open-url(string);
     // The text bigger (1), smaller (-1), or back to the desktop's size (0).

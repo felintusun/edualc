@@ -910,6 +910,7 @@ impl Translator {
             | wire::ControlRequest::SideQuestion { .. }
             | wire::ControlRequest::ApplyFlagSettings { .. }
             | wire::ControlRequest::GetSettings
+            | wire::ControlRequest::RenameSession { .. }
             | wire::ControlRequest::GetUsage => {
                 vec![failure(
                     request_id,

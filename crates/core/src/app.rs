@@ -390,6 +390,8 @@ pub enum Action {
     ChooseMode(usize),
     /// Picks an effort level, by its place among the levels the model takes.
     ChooseEffort(usize),
+    /// Names the session shown: its title here and in the program's own lists.
+    RenameSession(String),
     DraftEdited(String),
     /// Puts a command from the list matching the draft into the draft.
     PickCommand(usize),
@@ -885,6 +887,8 @@ pub enum Request {
     Effort(wire::EffortLevel),
     /// The settings in force, for the effort.
     Settings,
+    /// The session's new name.
+    Rename(String),
     Interrupt,
     StopTask(wire::TaskId),
     /// What the command followed in the side panel printed.
@@ -1750,6 +1754,7 @@ impl<F: Frontend> App<F> {
             Action::ChooseModel(index) => self.choose_model(index),
             Action::ChooseMode(index) => self.choose_mode(index),
             Action::ChooseEffort(index) => self.choose_effort(index),
+            Action::RenameSession(title) => self.rename_session(&title),
             Action::DraftEdited(draft) => self.draft_edited(&draft),
             Action::PickCommand(index) => self.pick_command(index),
             Action::RecallOlder => self.recall_older(),
@@ -2921,6 +2926,51 @@ mod tests {
             .iter()
             .map(|item| item.title.to_string())
             .collect()
+    }
+
+    // Claude Code 2.1.329 took this request behind a pipe, and wrote the name to the transcript
+    // as `custom-title` and `agent-name`.
+    #[test]
+    fn a_session_is_named_through_its_process() {
+        let (mut driven, generation) = started();
+        let id = SessionId::new_random();
+        driven.take(Event::Agent {
+            generation,
+            output: Output::Event(agent::Event::System(wire::System::Init {
+                session_id: id.clone(),
+                model: "claude-opus-5-5".to_owned(),
+                permission_mode: Mode::Known(PermissionMode::Default),
+                cwd: driven.cwd.clone(),
+            })),
+        });
+        assert!(driven.session().can_rename);
+        driven.sent();
+
+        driven.take(Event::Action(Action::Send("/rename".to_owned())));
+        assert!(driven.commands().contains(&present::Command::AskRename));
+        assert_eq!(control_requests(&driven), [], "nothing named yet");
+
+        driven.take(Event::Action(Action::Send(
+            "/rename  SP-2727 thumbprint pinning ".to_owned(),
+        )));
+        let asked = control_requests(&driven);
+        assert_eq!(
+            asked.iter().map(|(_, request)| request).collect::<Vec<_>>(),
+            [&serde_json::json!({
+                "subtype": "rename_session",
+                "title": "SP-2727 thumbprint pinning",
+                "source": "host",
+                "session_id": id.to_string(),
+            })]
+        );
+        answer(
+            &mut driven,
+            generation,
+            &asked,
+            "rename_session",
+            serde_json::Value::Null,
+        );
+        assert_eq!(driven.session().title, "SP-2727 thumbprint pinning");
     }
 
     #[test]

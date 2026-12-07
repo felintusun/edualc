@@ -5,7 +5,7 @@ use crate::chat::Body;
 use crate::decode::Picture;
 use crate::external::wire;
 use crate::ids::PromptId;
-use crate::present::{Frontend, Menu};
+use crate::present::{Command, Frontend, Menu};
 
 use super::{App, Doing, LimitWait, SentPrompt, SignIn, TrustGate};
 
@@ -98,6 +98,19 @@ impl<F: Frontend> App<F> {
             return;
         }
         if self.watch.is_some() {
+            return;
+        }
+        // Named here, so the window's lists take the name at once.
+        if let Some(title) = text.strip_prefix("/rename")
+            && (title.is_empty() || title.starts_with(char::is_whitespace))
+            && self.status.capabilities().rename
+        {
+            self.put_draft("");
+            if title.trim().is_empty() {
+                self.view.command(Command::AskRename);
+            } else {
+                self.rename_session(title);
+            }
             return;
         }
         // Behind a pipe these print their usage; the terminal opens a picker, as the menus do.

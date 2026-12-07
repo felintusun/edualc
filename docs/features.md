@@ -213,6 +213,12 @@ transcript can continue it anyway. A session that isn't open in any window ends 
 without activity, or when you shut down edualc's daemon; it stays under **Open** on the start page
 until you close it.
 
+### Rename
+
+**Rename** in a Claude Code session's top bar, or `/rename`, names the session. Claude Code keeps
+the name in the session's transcript, so the lists here, Claude Code's `/resume` and other
+sessions messaging it all know it by that name. `/rename SP-2727 pinning` names it at once.
+
 ### Pop out
 
 **Pop out** in a session's top bar moves the session to a window of its own, and the window you

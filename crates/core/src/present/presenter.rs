@@ -582,6 +582,7 @@ impl<F: Frontend> Presenter<F> {
         session.can_fork = caps.fork;
         // A session pops out by its id; the browser demo is one page.
         session.can_pop_out = status.session_id.is_some() && cfg!(not(target_arch = "wasm32"));
+        session.can_rename = caps.rename && status.session_id.is_some();
         self.sessions.program = program_shown(crate::provider::Program::of(
             status.backend,
             status.sign_in_with,

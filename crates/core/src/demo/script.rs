@@ -336,6 +336,7 @@ impl Session {
             ControlRequest::StopTask { .. }
             | ControlRequest::GetTaskOutput { .. }
             | ControlRequest::SetProgramMode { .. }
+            | ControlRequest::RenameSession { .. }
             | ControlRequest::GetUsage => self.out.respond(request_id, &nothing),
         }
         None

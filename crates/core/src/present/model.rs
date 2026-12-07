@@ -694,6 +694,7 @@ pub struct Session {
     pub can_go_to_window: bool,
     pub worktree_name: String,
     pub worktree_branch: String,
+    pub can_rename: bool,
 }
 
 /// The `Composer` global's state.

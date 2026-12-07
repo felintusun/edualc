@@ -2633,6 +2633,102 @@ component DeleteSessionDialog inherits Rectangle {
     }
 }
 
+// Naming the session shown, as Claude Code's `/rename`: the name its lists, `/resume` and other
+// sessions know it by. Enter names it, Esc leaves it as it was.
+component RenameSessionDialog inherits Rectangle {
+    property <FocusArea> fence-area: FocusArea.page;
+    function submit() {
+        if name-field.text != "" {
+            Session.rename(name-field.text);
+            Session.rename-dialog = false;
+        }
+    }
+
+    border-radius: Theme.radius-l;
+    border-width: 1px;
+    border-color: Theme.divider;
+    background: Theme.surface;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Theme.shadow;
+    clip: true;
+    TouchArea { }
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Session.rename-dialog = false;
+                return accept;
+            }
+            return reject;
+        }
+        content := VerticalLayout {
+            padding: Theme.space-l;
+            spacing: Theme.space-s;
+            first-fence := AreaFence {
+                area: root.fence-area;
+                crossed => {
+                    if !Focus.going-round {
+                        Focus.going-round = true;
+                        last-fence.focus();
+                        Focus.step(false);
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                Icon {
+                    source: @image-url("@lucide/pencil-line.svg");
+                    tint: Theme.agent;
+                    y: (parent.height - self.height) / 2;
+                }
+                Title {
+                    text: "Rename session";
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                }
+            }
+            Small {
+                text: "Other sessions, and Claude Code's /resume, know it by this name too.";
+                wrap: word-wrap;
+                min-width: 0px;
+            }
+            name-field := Field {
+                placeholder: "A name, such as SP-2727 thumbprint pinning";
+                init => {
+                    self.text = Session.title;
+                    self.focus();
+                }
+                accepted => { root.submit(); }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.space-s;
+                padding-top: Theme.space-s;
+                TextButton {
+                    text: "Cancel";
+                    clicked => { Session.rename-dialog = false; }
+                }
+                TextButton {
+                    text: "Rename";
+                    primary: name-field.text != "";
+                    enabled: name-field.text != "";
+                    clicked => { root.submit(); }
+                }
+            }
+            last-fence := AreaFence {
+                area: root.fence-area;
+                crossed => {
+                    if !Focus.going-round {
+                        Focus.going-round = true;
+                        first-fence.focus();
+                        Focus.step(true);
+                    }
+                }
+            }
+        }
+    }
+}
+
 // A Claude Code session to continue, while the keyring keeps an API key: the user picks
 // whether it signs in as they do in the terminal, or with the key, billed by the token.
 component SignInChoiceBar inherits Rectangle {
@@ -3328,6 +3424,31 @@ export component AppWindow inherits Window {
                                         window-height: root.height;
                                     }
                                     if Session.context != "": ContextMeter { }
+                                }
+                                if Session.can-rename: Pressable {
+                                    height: Theme.chip;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Theme.radius-m;
+                                    accessible-label: "Rename the session (/rename)";
+                                    clicked => { Session.rename-dialog = true; }
+                                    HorizontalLayout {
+                                        padding-left: Theme.space-s;
+                                        padding-right: Theme.space-s;
+                                        spacing: Theme.space-xs;
+                                        Icon {
+                                            source: @image-url("@lucide/pencil-line.svg");
+                                            tint: Theme.text-secondary;
+                                            width: Theme.icon-small;
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                        if !root.tight: Text {
+                                            text: "Rename";
+                                            color: Theme.text-secondary;
+                                            font-size: 1rem * Theme.small;
+                                            vertical-alignment: center;
+                                            accessible-role: none;
+                                        }
+                                    }
                                 }
                                 if Session.can-pop-out: Pressable {
                                     height: Theme.chip;
@@ -4140,6 +4261,24 @@ export component AppWindow inherits Window {
                 scroll-event(event) => { return accept; }
             }
             delete-session-dialog := DeleteSessionDialog {
+                width: min(parent.width - 2 * Theme.space-xl, 520px);
+                height: min(parent.height - 2 * Theme.space-xl, self.preferred-height);
+                x: (parent.width - self.width) / 2;
+                y: max(Theme.space-m, (parent.height - self.height) / 3);
+            }
+        }
+        // Naming the session shown.
+        if Session.rename-dialog: Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            background: Theme.dim;
+            TouchArea {
+                clicked => { Session.rename-dialog = false; }
+                scroll-event(event) => { return accept; }
+            }
+            RenameSessionDialog {
                 width: min(parent.width - 2 * Theme.space-xl, 520px);
                 height: min(parent.height - 2 * Theme.space-xl, self.preferred-height);
                 x: (parent.width - self.width) / 2;

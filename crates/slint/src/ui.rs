@@ -749,6 +749,7 @@ impl Frontend for SlintFrontend {
                 window.global::<slint_ui::Session>().set_effort_index(index);
             }
             Command::RequestAttention => request_attention(window.window()),
+            Command::AskRename => window.global::<slint_ui::Session>().set_rename_dialog(true),
             Command::OpenMenu(menu) => {
                 let session = window.global::<slint_ui::Session>();
                 match menu {

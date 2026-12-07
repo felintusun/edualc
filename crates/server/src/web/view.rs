@@ -341,6 +341,8 @@ impl Frontend for PageFrontend {
             Command::OpenMenu(Menu::Effort) => page.write().effort_menu += 1,
             // A page has no taskbar button to mark; notifications tell of other sessions.
             Command::RequestAttention => {}
+            // The page has no rename dialog: the command waits in the draft for the name.
+            Command::AskRename => draft.set("/rename ".to_owned()),
             Command::Reviewing(reviewing) => page.write().reviewing = reviewing,
             Command::ComposerHeight(height) => page.write().composer_height = height,
             Command::TextSize(pixels) => page.write().text_size = pixels,

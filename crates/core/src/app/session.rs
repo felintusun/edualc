@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::agent::Agent;
 use crate::chat::Chat;
-use crate::external::wire::TranscriptLine;
+use crate::external::wire::{ControlRequest, RenameSource, TranscriptLine};
 use crate::ids::SessionId;
 use crate::ipc::{self, Hosted, Read, Target, ToDaemon};
 use crate::link;
@@ -66,6 +66,44 @@ impl<F: Frontend> App<F> {
         if !self.settings.open_sessions.contains(&open) {
             self.change_settings(Change::KeepOpen(open));
         }
+    }
+
+    /// Names the session shown `title`, through its process, which keeps the name in the
+    /// session's transcript: the session lists here, Claude Code's `/resume` and other sessions
+    /// then know it by that name.
+    pub(super) fn rename_session(&mut self, title: &str) {
+        let title = title.trim();
+        if title.is_empty() || self.watch.is_some() || !self.status.capabilities().rename {
+            return;
+        }
+        let Some(session_id) = self.status.session_id.clone() else {
+            self.chat
+                .info("A new session is named once it has started; send it something first.");
+            self.view.scroll_to_end();
+            return;
+        };
+        // A session resting since it was opened has no process yet: it starts to take the name.
+        if !self.ensure_process() {
+            self.chat
+                .info("The session is named once it runs; trust its folder first.");
+            self.view.scroll_to_end();
+            return;
+        }
+        let request = ControlRequest::RenameSession {
+            title: title.to_owned(),
+            source: RenameSource::Host,
+            session_id,
+        };
+        self.request(request, Request::Rename(title.to_owned()));
+    }
+
+    /// Takes the name the process kept for the session.
+    pub(super) fn renamed(&mut self, title: String) {
+        self.status.title = Some(title);
+        self.redraw.sessions = true;
+        // The lists read the name back from the transcript.
+        self.load_sessions();
+        self.refresh_overview();
     }
 
     /// Takes session `id` off the open ones. Its process ends if edualc runs it and no window

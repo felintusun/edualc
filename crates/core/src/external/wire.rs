@@ -1098,6 +1098,14 @@ pub struct FlagSettings {
     pub effort: EffortLevel,
 }
 
+/// Who chose a session's name (`rename_session`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RenameSource {
+    /// You, in the window: Claude Code counts it as your own rename.
+    Host,
+}
+
 /// What `get_settings` answers, as far as the window reads it.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SettingsAnswer {
@@ -1837,6 +1845,14 @@ pub enum ControlRequest {
     },
     /// Asks for the settings in force, answered as [`SettingsAnswer`].
     GetSettings,
+    /// Names the session, as `/rename` does: its title in the session lists, and the name
+    /// other sessions know it by.
+    RenameSession {
+        title: String,
+        source: RenameSource,
+        /// Refused if the process has moved on to another session meanwhile.
+        session_id: SessionId,
+    },
     /// One of an agent program's own modes, which only its adapter takes.
     SetProgramMode {
         mode: ModeId,

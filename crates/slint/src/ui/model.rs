@@ -1130,6 +1130,9 @@ pub(super) fn apply_session(
     if old.is_none_or(|old| old.worktree_branch != new.worktree_branch) {
         global.set_worktree_branch(new.worktree_branch.to_slint(images));
     }
+    if old.is_none_or(|old| old.can_rename != new.can_rename) {
+        global.set_can_rename(new.can_rename.to_slint(images));
+    }
 }
 
 /// Brings the `Composer` global in line with `new`, setting what differs from `old` (all,

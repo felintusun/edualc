@@ -114,6 +114,8 @@ pub enum Command {
     EffortIndex(i32),
     /// Opens one of the composer's menus, as `/model` or `/effort` asks.
     OpenMenu(Menu),
+    /// Asks for the session's new name, as a bare `/rename` does.
+    AskRename,
     /// Asks for your attention for the window, as its session waits on you: the desktop
     /// marks it (Windows flashes its taskbar button) until you come to it, and does nothing
     /// while you are in it.

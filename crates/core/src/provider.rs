@@ -39,6 +39,8 @@ pub struct Capabilities {
     pub delete_session: bool,
     /// Takes an effort level for its model apart from the model, as Claude Code's `/effort`.
     pub effort: bool,
+    /// Names a session at your word, as Claude Code's `/rename`.
+    pub rename: bool,
 }
 
 /// The program a session runs: Claude Code, Google's Antigravity CLI, or opencode. edualcd's
@@ -115,6 +117,7 @@ impl Backend {
                 editable_queue: false,
                 delete_session: false,
                 effort: true,
+                rename: true,
             },
             Self::Agy => Capabilities {
                 transcripts: true,
@@ -132,6 +135,7 @@ impl Backend {
                 delete_session: true,
                 // agy names a model with its effort, as a model of its own.
                 effort: false,
+                rename: false,
             },
             Self::Opencode => Capabilities {
                 transcripts: true,
@@ -148,6 +152,7 @@ impl Backend {
                 editable_queue: true,
                 delete_session: true,
                 effort: false,
+                rename: false,
             },
         }
     }

@@ -575,6 +575,11 @@ impl<F: Frontend> App<F> {
             (Request::Settings, Err(error)) => {
                 tracing::warn!(%error, "the session didn't say its settings");
             }
+            (Request::Rename(title), Ok(_)) => self.renamed(title),
+            (Request::Rename(title), Err(error)) => {
+                self.chat
+                    .error(format!("Couldn't name the session “{title}”: {error}"));
+            }
             (Request::Mode(mode), Ok(_)) => {
                 self.status.modes.chose(&mode);
                 self.status.mode_choice = Some(mode);

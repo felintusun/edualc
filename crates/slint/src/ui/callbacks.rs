@@ -170,6 +170,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     session.on_choose_model(actions.on_index(Action::ChooseModel));
     session.on_choose_mode(actions.on_index(Action::ChooseMode));
     session.on_choose_effort(actions.on_index(Action::ChooseEffort));
+    session.on_rename(actions.on_text(Action::RenameSession));
     session.on_open_url(actions.on_text(Action::OpenUrl));
     session.on_continue_here(actions.on(|| Action::ContinueHere));
     session.on_go_to_window(actions.on(|| Action::GoToWindow));
