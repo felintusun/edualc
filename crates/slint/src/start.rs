@@ -78,7 +78,7 @@ enum DirError {
 /// Reads the folder a command line names, relative to where edualc was started.
 fn folder(text: &str) -> Result<Folder, DirError> {
     Folder::at(PathBuf::from(text)).map_err(|error| match error {
-        FolderError::Missing(_) if !text.contains('/') => DirError::Prompt {
+        FolderError::Missing(_) if !text.contains(std::path::is_separator) => DirError::Prompt {
             prompt: text.to_owned(),
             source: error,
         },
@@ -279,6 +279,11 @@ mod tests {
         Args::try_parse_from(std::iter::once("edualc").chain(line.split_whitespace()))
     }
 
+    /// A folder that is there, as a command line names it: the system's temporary folder.
+    fn a_folder() -> String {
+        std::env::temp_dir().display().to_string()
+    }
+
     #[test]
     fn the_command_line_holds_together() {
         Args::command().debug_assert();
@@ -290,7 +295,8 @@ mod tests {
             let shown = args(line).map(|_| ()).map_err(|error| error.kind());
             assert_eq!(shown, Err(clap::error::ErrorKind::DisplayHelp), "{line}");
         }
-        for line in ["--version", "-V", "/tmp --version"] {
+        let in_a_folder = format!("{} --version", a_folder());
+        for line in ["--version", "-V", in_a_folder.as_str()] {
             let shown = args(line).map(|_| ()).map_err(|error| error.kind());
             assert_eq!(shown, Err(clap::error::ErrorKind::DisplayVersion), "{line}");
         }
@@ -299,8 +305,9 @@ mod tests {
     #[test]
     fn arguments_read_like_claudes() {
         let id = "ee79c043-bfa7-44c0-82b6-509839a05c22";
+        let folder = a_folder();
         let parsed = args(&format!(
-            "--model haiku --permission-mode plan -r {id} /tmp hello"
+            "--model haiku --permission-mode plan -r {id} {folder} hello"
         ))
         .expect("valid arguments");
         assert_eq!(parsed.mode, Some(app::PermissionMode::Plan));
@@ -308,7 +315,7 @@ mod tests {
         assert_eq!(parsed.resume, SessionId::try_from(id.to_owned()).ok());
         assert_eq!(
             parsed.dir.map(Folder::into_path),
-            PathBuf::from("/tmp").canonicalize().ok()
+            dunce::canonicalize(&folder).ok()
         );
         assert_eq!(parsed.prompt.as_deref(), Some("hello"));
         assert!(args("--resume").is_err());
@@ -317,7 +324,7 @@ mod tests {
         assert!(args("--resume ../../etc/x").is_err());
         assert!(args("--bogus").is_err());
         assert!(args("--permission-mode sometimes").is_err());
-        assert!(args("/tmp hello extra").is_err());
+        assert!(args(&format!("{folder} hello extra")).is_err());
         let joined = args("--model=opus --permission-mode=acceptEdits").expect("valid arguments");
         assert_eq!(joined.model.as_deref(), Some("opus"));
         assert_eq!(joined.mode, Some(app::PermissionMode::AcceptEdits));
@@ -375,8 +382,8 @@ mod tests {
     fn a_folder_is_worked_in_as_named_and_none_opens_the_start_page() {
         assert_eq!(folder_for("", None).expect("the start page"), None);
         assert_eq!(
-            folder_for("/tmp", None).expect("a folder"),
-            PathBuf::from("/tmp").canonicalize().ok()
+            folder_for(&a_folder(), None).expect("a folder"),
+            dunce::canonicalize(a_folder()).ok()
         );
     }
 
@@ -397,11 +404,12 @@ mod tests {
         let resume = format!("--resume {id}");
         assert_eq!(
             folder_for(&resume, Some(&claude)).expect("a session"),
-            started.canonicalize().ok()
+            dunce::canonicalize(&started).ok()
         );
         assert_eq!(
-            folder_for(&format!("{resume} /tmp"), Some(&claude)).expect("a session elsewhere"),
-            PathBuf::from("/tmp").canonicalize().ok()
+            folder_for(&format!("{resume} {}", a_folder()), Some(&claude))
+                .expect("a session elsewhere"),
+            dunce::canonicalize(a_folder()).ok()
         );
         assert!(matches!(
             folder_for(

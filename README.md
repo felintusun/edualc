@@ -25,9 +25,9 @@ More in [docs/features.md](docs/features.md).
 
 ## Install
 
-edualc runs on Linux with Wayland; macOS support is under way
-([#17](https://github.com/felintusun/edualc/pull/17)). You need at least one of Claude Code, agy
-or opencode, signed in. There is no release yet. On Arch, run
+edualc runs on Linux with Wayland, and on Windows with Claude Code alone; macOS support is under
+way ([#17](https://github.com/felintusun/edualc/pull/17)). You need at least one of Claude Code,
+agy or opencode, signed in. There is no release yet. On Arch, run
 `makepkg -si` in [`dist/aur/edualc-git`](dist/aur/edualc-git). Elsewhere:
 
 ```sh
@@ -35,7 +35,8 @@ cargo install --locked --git https://github.com/felintusun/edualc edualc
 cargo install --locked --git https://github.com/felintusun/edualc edualc-server --features server
 ```
 
-Install `wl-clipboard` to paste images.
+Install `wl-clipboard` to paste images. On Windows, `edualc.exe` and `edualcd.exe` go side by
+side, as `cargo install` puts them.
 
 ## Use
 
@@ -45,12 +46,13 @@ edualc --resume SESSION
 edualc --backend agy DIR
 ```
 
-Settings are in `~/.config/edualc/config.toml`. edualcd, the daemon behind the window, can also
+Settings are in `~/.config/edualc/config.toml` (on Windows `%APPDATA%\edualc\config.toml`). edualcd, the daemon behind the window, can also
 serve it to a browser or an Android phone: see [docs/remote.md](docs/remote.md).
 
 ## Limits
 
 - Jumping to another session's window needs niri.
+- On Windows: no agy or opencode, no notifications, and the image decoder isn't sandboxed.
 - No `@` file mentions yet, and images are pasted, not dropped.
 - opencode doesn't report usage.
 - Slint is built from a fork until what edualc needs is released.

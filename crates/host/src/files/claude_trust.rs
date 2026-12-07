@@ -69,7 +69,7 @@ pub(crate) fn trusted_for_claude_code(
     folder: &Path,
 ) -> Result<bool, ClaudeTrustError> {
     let config = home.global_config();
-    let path = std::fs::canonicalize(config).unwrap_or_else(|_| config.to_owned());
+    let path = dunce::canonicalize(config).unwrap_or_else(|_| config.to_owned());
     Ok(read_claude_json(&path)?
         .projects
         .get(&claude_project_key(folder))
@@ -122,10 +122,24 @@ fn read_claude_json(path: &Path) -> Result<ClaudeJsonWhole, ClaudeTrustError> {
 /// Returns the key Claude Code 2.1.323 keeps a folder's record under: the real path of the
 /// git repository it is in, or of the folder itself outside one.
 fn claude_project_key(folder: &Path) -> PathBuf {
-    let real = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
-    real.ancestors()
+    let real = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
+    let key = real
+        .ancestors()
         .find(|place| place.join(".git").exists())
-        .map_or_else(|| real.clone(), Path::to_path_buf)
+        .unwrap_or(&real);
+    as_claude_writes_it(key)
+}
+
+/// Returns a key as Claude Code 2.1.329 writes it on Windows: `C:/code/app`, with forward
+/// slashes. Found by the path all the same, as Windows takes either slash.
+#[cfg(windows)]
+fn as_claude_writes_it(key: &Path) -> PathBuf {
+    PathBuf::from(key.to_string_lossy().replace('\\', "/"))
+}
+
+#[cfg(not(windows))]
+fn as_claude_writes_it(key: &Path) -> PathBuf {
+    key.to_path_buf()
 }
 
 /// Claude Code's lock on its config, as it takes it: a folder beside the file while held.
@@ -186,7 +200,7 @@ fn trust_in(
 ) -> Result<ClaudeTrust, ClaudeTrustError> {
     let _lock = ClaudeLock::take(config, waits)?;
     // A link (a dotfiles repository's, say) is followed, and the file it names written.
-    let path = std::fs::canonicalize(config).unwrap_or_else(|_| config.to_owned());
+    let path = dunce::canonicalize(config).unwrap_or_else(|_| config.to_owned());
     let mut whole = read_claude_json(&path)?;
     // Claude Code reads a folder's settings by its own record alone: trust on a folder above it
     // doesn't count.
@@ -299,7 +313,14 @@ mod tests {
         assert!(lock.exists(), "Claude Code's lock is left as it is");
 
         let long_ago = std::time::SystemTime::now() - CLAUDE_LOCK_STALE * 2;
-        std::fs::File::open(&lock)
+        let mut opening = std::fs::OpenOptions::new();
+        opening.read(true);
+        // Windows opens a folder only for its backups' sake (`FILE_FLAG_BACKUP_SEMANTICS`), and
+        // sets its time only through a handle that may write.
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(opening.write(true), 0x0200_0000);
+        opening
+            .open(&lock)
             .and_then(|held| held.set_modified(long_ago))
             .expect("the lock made old");
         assert!(matches!(
@@ -319,9 +340,15 @@ mod tests {
         for folder in [&inside, &repository.join(".git"), &outside] {
             std::fs::create_dir_all(folder).expect("a scratch folder");
         }
-        let real = |path: &Path| std::fs::canonicalize(path).expect("real");
+        let real = |path: &Path| dunce::canonicalize(path).expect("real");
         assert_eq!(claude_project_key(&inside), real(&repository));
         assert_eq!(claude_project_key(&outside), real(&outside));
+        // Written into `~/.claude.json` as Claude Code writes its keys there.
+        let written = serde_json::to_string(&claude_project_key(&outside)).expect("a key");
+        #[cfg(windows)]
+        assert!(!written.contains('\\'), "{written}");
+        #[cfg(not(windows))]
+        assert!(written.starts_with("\"/"), "{written}");
         std::fs::remove_dir_all(&dir).expect("the scratch folder goes");
     }
 }

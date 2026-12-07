@@ -14,10 +14,10 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-rustix.workspace = true
 tokio.workspace = true
 postcard.workspace = true
 dirs.workspace = true
+dunce.workspace = true
 uuid.workspace = true
 jiff = { version = "0.2.38", features = ["serde"] }
 # An agy session's inbox token, cleared from memory once dropped.
@@ -38,13 +38,22 @@ strum = { version = "0.28", features = ["derive"] }
 # A program's own settings file, read with its comments, and changed where a key is and otherwise
 # left as written: its order, formatting and comments.
 jsonc-parser = { version = "0.34", features = ["cst", "serde"] }
-# The Anthropic API key, kept in the desktop's keyring (the Secret Service) rather than a file;
-# its D-Bus (zbus) is already built for a dependency.
-oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 axum.workspace = true
 rcgen.workspace = true
 rustls.workspace = true
 tokio-rustls.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+# The Anthropic API key, kept in the desktop's keyring (the Secret Service) rather than a file;
+# its D-Bus (zbus) is already built for a dependency.
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
+
+[target.'cfg(windows)'.dependencies]
+# The Anthropic API key, kept in Windows' Credential Manager.
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+# A window's watches on the files it shows (ReadDirectoryChangesW), where Linux has inotify.
+notify = { version = "8", default-features = false }
 
 [dev-dependencies]
 proptest.workspace = true

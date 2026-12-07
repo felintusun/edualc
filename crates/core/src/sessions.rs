@@ -188,7 +188,8 @@ pub fn belongs_to_project(session_cwd: &Path, project_cwd: &Path) -> bool {
 /// that can't be resolved is in no repository.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn same_repository(caller: &Path, target: &Path) -> bool {
-    let (Ok(caller), Ok(target)) = (caller.canonicalize(), target.canonicalize()) else {
+    let (Ok(caller), Ok(target)) = (dunce::canonicalize(caller), dunce::canonicalize(target))
+    else {
         return false;
     };
     if target == caller
@@ -214,7 +215,7 @@ fn git_common_dir(path: &Path) -> Option<PathBuf> {
             continue;
         };
         if metadata.is_dir() {
-            return Some(dot_git.canonicalize().unwrap_or(dot_git));
+            return Some(dunce::canonicalize(&dot_git).unwrap_or(dot_git));
         }
         if !metadata.is_file() {
             continue;
@@ -233,9 +234,9 @@ fn git_common_dir(path: &Path) -> Option<PathBuf> {
             } else {
                 gitdir.join(trimmed)
             };
-            return Some(resolved.canonicalize().unwrap_or(resolved));
+            return Some(dunce::canonicalize(&resolved).unwrap_or(resolved));
         }
-        return Some(gitdir.canonicalize().unwrap_or(gitdir));
+        return Some(dunce::canonicalize(&gitdir).unwrap_or(gitdir));
     }
     None
 }

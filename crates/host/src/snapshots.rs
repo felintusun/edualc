@@ -2,6 +2,7 @@
 //! `~/.local/state/edualc/changes/`, written by the [`keep`] task alone.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -52,9 +53,12 @@ fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
     }
 }
 
-/// Returns where the changes are kept.
+/// Returns where the changes are kept: in the state folder, or where there is none (macOS,
+/// Windows) the local data folder, as the settings' state is.
 pub fn home() -> Option<PathBuf> {
-    dirs::state_dir().map(|state| state.join("edualc").join("changes"))
+    dirs::state_dir()
+        .or_else(dirs::data_local_dir)
+        .map(|state| state.join("edualc").join("changes"))
 }
 
 /// A file as a snapshot saw it.
@@ -517,11 +521,11 @@ fn keep_blob(home: &Path, id: &ContentId, bytes: &[u8]) -> Result<(), Error> {
 }
 
 fn private_folder(folder: &Path) -> Result<(), Error> {
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(folder)
-        .map_err(io(folder))
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(folder).map_err(io(folder))
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, Error> {
@@ -853,7 +857,12 @@ mod tests {
                 .into_iter()
                 .map(|file| {
                     (
-                        file.path.display().to_string(),
+                        // As git writes it, whatever the system's separator.
+                        file.path
+                            .components()
+                            .map(|part| part.as_os_str().to_string_lossy())
+                            .collect::<Vec<_>>()
+                            .join("/"),
                         file.kind,
                         file.who,
                         file.review,

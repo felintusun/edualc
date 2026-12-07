@@ -1,15 +1,18 @@
-//! What `/proc` says about a process: who started it, when, and what it runs.
+//! What the system says about a process: who started it, when, and what it runs. `/proc` on
+//! Linux; on Windows, what `sysinfo` asks Windows.
 
 use std::path::Path;
 
-/// From `/proc/<pid>/stat`.
+/// From `/proc/<pid>/stat`, or Windows' view of the process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stat {
     pub parent: u32,
-    /// Ticks after boot: with the pid, it names one process, as pids are reused.
+    /// With the pid, it names one process, as pids are reused. On Linux the ticks after boot;
+    /// on Windows the seconds since the Unix epoch.
     pub started: String,
 }
 
+#[cfg(not(windows))]
 pub fn stat(pid: u32) -> Option<Stat> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // The command (field 2) may hold spaces and ends in `)`; field 4 is the parent, field 22
@@ -22,12 +25,14 @@ pub fn stat(pid: u32) -> Option<Stat> {
 }
 
 /// Returns whether process `pid` runs and is the one that started at `started`.
+#[cfg(not(windows))]
 pub fn is_running(pid: u32, started: &str) -> bool {
     stat(pid).is_some_and(|stat| stat.started == started)
 }
 
 /// Returns whether process `pid` runs Claude Code: the native `claude`, or Node running the
 /// npm package.
+#[cfg(not(windows))]
 pub fn runs_claude(pid: u32) -> bool {
     let named = std::fs::read_to_string(format!("/proc/{pid}/comm"))
         .is_ok_and(|command| command.trim_end() == "claude");
@@ -37,26 +42,118 @@ pub fn runs_claude(pid: u32) -> bool {
                 .split(|&byte| byte == 0)
                 .take(2)
                 .map(|argument| Path::new(std::str::from_utf8(argument).unwrap_or("")))
-                .any(|argument| {
-                    argument
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().starts_with("claude"))
-                        || argument.components().any(|part| {
-                            part.as_os_str() == "claude-code" || part.as_os_str() == "claude"
-                        })
-                })
+                .any(is_claudes)
         })
+}
+
+/// Returns whether a program or script on a command line is Claude Code's.
+fn is_claudes(argument: &Path) -> bool {
+    argument
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("claude"))
+        || argument
+            .components()
+            .any(|part| part.as_os_str() == "claude-code" || part.as_os_str() == "claude")
+}
+
+/// Asks Windows about process `pid` alone.
+#[cfg(windows)]
+fn process<Answer>(pid: u32, answer: impl FnOnce(&sysinfo::Process) -> Answer) -> Option<Answer> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let pid = sysinfo::Pid::from_u32(pid);
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        false,
+        ProcessRefreshKind::nothing()
+            .with_exe(UpdateKind::OnlyIfNotSet)
+            .with_cmd(UpdateKind::OnlyIfNotSet),
+    );
+    system.process(pid).map(answer)
+}
+
+#[cfg(windows)]
+pub fn stat(pid: u32) -> Option<Stat> {
+    process(pid, |process| {
+        Some(Stat {
+            parent: process.parent()?.as_u32(),
+            started: process.start_time().to_string(),
+        })
+    })
+    .flatten()
+}
+
+/// The 100 ns ticks from 1601, where Windows counts time from, to 1970.
+#[cfg(windows)]
+const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
+#[cfg(windows)]
+const TICKS_PER_SECOND: u64 = 10_000_000;
+
+/// Returns whether process `pid` runs and is the one that started at `started`: as Claude Code
+/// 2.1.329 writes it on Windows (`procStart`), the process's creation time in 100 ns ticks from
+/// 1601. Windows is asked to the second, so a pid taken again within the same second passes.
+#[cfg(windows)]
+pub fn is_running(pid: u32, started: &str) -> bool {
+    let Some(started_secs) = started
+        .parse::<u64>()
+        .ok()
+        .and_then(|ticks| ticks.checked_sub(UNIX_EPOCH_TICKS))
+        .map(|ticks| ticks / TICKS_PER_SECOND)
+    else {
+        return false;
+    };
+    process(pid, |process| process.start_time() == started_secs).unwrap_or(false)
+}
+
+/// Returns whether process `pid` runs Claude Code: the native `claude.exe`, or Node running the
+/// npm package.
+#[cfg(windows)]
+pub fn runs_claude(pid: u32) -> bool {
+    process(pid, |process| {
+        process.exe().is_some_and(is_claudes)
+            || process
+                .cmd()
+                .iter()
+                .take(2)
+                .any(|argument| is_claudes(Path::new(argument)))
+    })
+    .unwrap_or(false)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(not(windows))]
     #[test]
     fn this_process_reads_back() {
         let own = stat(std::process::id()).expect("our own stat");
         assert!(is_running(std::process::id(), &own.started));
         assert!(!is_running(std::process::id(), "0"));
         assert!(!runs_claude(std::process::id()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn this_process_reads_back() {
+        let own = stat(std::process::id()).expect("our own stat");
+        let started_secs: u64 = own.started.parse().expect("seconds");
+        // As Claude Code writes it: ticks from 1601, here half a second into that second.
+        let ticks =
+            (started_secs * TICKS_PER_SECOND + UNIX_EPOCH_TICKS + TICKS_PER_SECOND / 2).to_string();
+        assert!(is_running(std::process::id(), &ticks));
+        let a_second_later = (started_secs + 1) * TICKS_PER_SECOND + UNIX_EPOCH_TICKS;
+        assert!(!is_running(std::process::id(), &a_second_later.to_string()));
+        assert!(!is_running(std::process::id(), "0"));
+        assert!(!runs_claude(std::process::id()));
+    }
+
+    #[test]
+    fn claudes_programs_are_told_apart() {
+        assert!(is_claudes(Path::new("claude")));
+        assert!(is_claudes(Path::new(
+            "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"
+        )));
+        assert!(!is_claudes(Path::new("/usr/bin/node")));
     }
 }

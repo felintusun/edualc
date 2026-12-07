@@ -6,8 +6,68 @@ use crate::ids::RequestId;
 
 /// Returns the `claude` to run: `$CLAUDE_BIN` as the daemon was started with, or the one on
 /// `PATH`.
+#[cfg(not(windows))]
 pub fn program() -> std::ffi::OsString {
     std::env::var_os("CLAUDE_BIN").unwrap_or_else(|| "claude".into())
+}
+
+/// Returns the `claude` to run: `$CLAUDE_BIN` as the daemon was started with, else the first
+/// `claude.exe` or `claude.cmd` on `PATH`. Windows runs a program by its name only with `.exe`,
+/// and npm installs Claude Code as `claude.cmd`, which starts the `claude.exe` in its package:
+/// that one is run, so that ending it ends Claude Code and not only the shell around it.
+#[cfg(windows)]
+pub fn program() -> std::ffi::OsString {
+    if let Some(named) = std::env::var_os("CLAUDE_BIN") {
+        return named;
+    }
+    let found = std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path).find_map(|folder| on_windows::claude_in(&folder))
+    });
+    found.map_or_else(|| "claude".into(), std::path::PathBuf::into_os_string)
+}
+
+#[cfg(windows)]
+mod on_windows {
+    use std::path::{Path, PathBuf};
+
+    /// Where npm's `claude.cmd` finds `claude.exe`, from the folder it is in, as Claude Code
+    /// 2.1.329's package lays it out.
+    const NPM_PACKAGE_PROGRAM: &str = r"node_modules\@anthropic-ai\claude-code\bin\claude.exe";
+
+    /// Returns the `claude` in `folder`: its `claude.exe`, or the program npm's `claude.cmd`
+    /// there starts, or that `claude.cmd` itself if its package is laid out otherwise.
+    pub(super) fn claude_in(folder: &Path) -> Option<PathBuf> {
+        let program = folder.join("claude.exe");
+        if program.is_file() {
+            return Some(program);
+        }
+        let shim = folder.join("claude.cmd");
+        if !shim.is_file() {
+            return None;
+        }
+        let packaged = folder.join(NPM_PACKAGE_PROGRAM);
+        Some(if packaged.is_file() { packaged } else { shim })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn npms_shim_is_seen_through_to_its_program() {
+            let folder = std::env::temp_dir().join(format!("edualc-claude-{}", std::process::id()));
+            let packaged = folder.join(NPM_PACKAGE_PROGRAM);
+            std::fs::create_dir_all(packaged.parent().expect("a folder")).expect("a package");
+            assert_eq!(claude_in(&folder), None, "nothing there yet");
+            std::fs::write(folder.join("claude.cmd"), "@ECHO off").expect("a shim");
+            assert_eq!(claude_in(&folder), Some(folder.join("claude.cmd")));
+            std::fs::write(&packaged, "").expect("its program");
+            assert_eq!(claude_in(&folder), Some(packaged));
+            std::fs::write(folder.join("claude.exe"), "").expect("a program");
+            assert_eq!(claude_in(&folder), Some(folder.join("claude.exe")));
+            std::fs::remove_dir_all(&folder).expect("the scratch folder goes");
+        }
+    }
 }
 
 /// Converts a parsed Claude `stream-json` message into a provider-neutral agent event, returning

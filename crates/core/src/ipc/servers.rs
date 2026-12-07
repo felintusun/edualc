@@ -2,6 +2,7 @@
 //! whoever holds it run the agents as the user on that machine.
 
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
@@ -152,11 +153,11 @@ impl Servers {
             source,
         };
         if let Some(folder) = path.parent() {
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(folder)
-                .map_err(io)?;
+            let mut builder = std::fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            builder.mode(0o700);
+            builder.create(folder).map_err(io)?;
         }
         let text = serde_json::to_vec_pretty(self).map_err(|source| Error::Unreadable {
             path: path.clone(),

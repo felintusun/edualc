@@ -1,14 +1,20 @@
-//! A window's watches on the files it shows, with inotify.
+//! A window's watches on the files it shows, with inotify on Linux and ReadDirectoryChangesW
+//! (through `notify`) on Windows.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
+#[cfg(unix)]
 use std::mem::MaybeUninit;
+#[cfg(unix)]
 use std::os::fd::OwnedFd;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(unix)]
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+#[cfg(unix)]
 use rustix::io::Errno;
 use tokio::sync::mpsc;
 
@@ -25,18 +31,13 @@ pub enum Order {
     Unwatch(Watched),
 }
 
-/// Keeps a window's watches in one inotify instance, named as the window named them, until the
-/// window's orders end. A thread of its own reads what inotify notices; it ends with the actor,
-/// when the pipe it waits on beside inotify closes.
+/// Keeps a window's watches in one kernel's watches, named as the window named them, until the
+/// window's orders end. What the kernel notices comes on a thread of its own, which ends with
+/// the actor.
 pub async fn watch(home: ClaudeHome, mut orders: mpsc::Receiver<Order>, outbox: Outbox) {
-    // Not blocking, so the thread reads all there is each time `poll` wakes it.
-    let started = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).and_then(|inotify| {
-        let reading = rustix::io::fcntl_dupfd_cloexec(&inotify, 0)?;
-        let (waits, _held) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
-        Ok((inotify, reading, waits, _held))
-    });
-    // `_held` is the pipe's other end, closed as this returns: the thread wakes, and ends.
-    let (inotify, reading, ending, _held) = match started {
+    let (noticing, mut noticed) = mpsc::channel(QUEUE);
+    // `_ending` is held until this returns, which ends the thread that reads what is noticed.
+    let (kernel, _ending) = match Kernel::start(noticing) {
         Ok(started) => started,
         Err(error) => {
             tracing::warn!(%error, "a window's watches go unnoticed");
@@ -44,9 +45,7 @@ pub async fn watch(home: ClaudeHome, mut orders: mpsc::Receiver<Order>, outbox: 
             return;
         }
     };
-    let (noticing, mut noticed) = mpsc::channel(QUEUE);
-    std::thread::spawn(move || read(&reading, &ending, &noticing));
-    let mut watches = Watches::new(Inotify(inotify));
+    let mut watches = Watches::new(kernel);
     let mut retrying = tokio::time::interval(RETRY);
     retrying.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -92,6 +91,7 @@ const RETRY: Duration = Duration::from_secs(5);
 
 /// What a folder watched is watched for: anything written, made, removed or moved in it, and
 /// its own moving away.
+#[cfg(unix)]
 const FOLDER_FLAGS: WatchFlags = WatchFlags::CREATE
     .union(WatchFlags::MODIFY)
     .union(WatchFlags::DELETE)
@@ -104,20 +104,46 @@ const FOLDER_FLAGS: WatchFlags = WatchFlags::CREATE
 trait Folders {
     /// Watches `folder`, or adds to what is watched there already; returns its descriptor,
     /// the same for each watch on one folder.
-    fn add(&mut self, folder: &Path) -> Result<i32, Errno>;
+    fn add(&mut self, folder: &Path) -> std::io::Result<i32>;
     /// Lets go of the watch on `descriptor`.
     fn remove(&mut self, descriptor: i32);
     fn is_folder(&self, path: &Path) -> bool;
 }
 
+/// The kernel's watches on this system.
+#[cfg(unix)]
+type Kernel = Inotify;
+#[cfg(windows)]
+type Kernel = windows::Notify;
+
 /// The folders as an inotify instance watches them, and as they are on disk.
+#[cfg(unix)]
 #[derive(Debug)]
 struct Inotify(OwnedFd);
 
+#[cfg(unix)]
+impl Inotify {
+    /// Makes an instance, and starts the thread that sends on what it notices to `noticing`.
+    /// The thread ends once the descriptor returned beside it closes.
+    fn start(noticing: mpsc::Sender<HashSet<Noticed>>) -> Result<(Self, OwnedFd), Errno> {
+        // Not blocking, so the thread reads all there is each time `poll` wakes it.
+        let inotify = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
+        let reading = rustix::io::fcntl_dupfd_cloexec(&inotify, 0)?;
+        let (ending, held) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
+        std::thread::spawn(move || read(&reading, &ending, &noticing));
+        Ok((Self(inotify), held))
+    }
+}
+
+#[cfg(unix)]
 impl Folders for Inotify {
-    fn add(&mut self, folder: &Path) -> Result<i32, Errno> {
+    fn add(&mut self, folder: &Path) -> std::io::Result<i32> {
         // Added to what is watched there already for another of the window's watches.
-        inotify::add_watch(&self.0, folder, FOLDER_FLAGS | WatchFlags::MASK_ADD)
+        Ok(inotify::add_watch(
+            &self.0,
+            folder,
+            FOLDER_FLAGS | WatchFlags::MASK_ADD,
+        )?)
     }
 
     fn remove(&mut self, descriptor: i32) {
@@ -387,13 +413,16 @@ struct Noticed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Left {
     /// Removed or unmounted, so inotify let go of its watch.
+    #[cfg(unix)]
     Gone,
-    /// Moved, taking its watch along, which we must let go of.
+    /// Moved, taking its watch along, which we must let go of. On Windows, gone any way: its
+    /// watcher is ours to drop.
     Moved,
 }
 
 /// Sends on what inotify notices, a batch at a time, until the actor closes its end of
 /// `ending`.
+#[cfg(unix)]
 fn read(inotify: &OwnedFd, ending: &OwnedFd, noticing: &mpsc::Sender<HashSet<Noticed>>) {
     use rustix::event::{PollFd, PollFlags, poll};
     let mut buffer = [MaybeUninit::<u8>::uninit(); 4096];
@@ -431,6 +460,7 @@ fn read(inotify: &OwnedFd, ending: &OwnedFd, noticing: &mpsc::Sender<HashSet<Not
 }
 
 /// Returns all that a non-blocking `inotify` has queued for now.
+#[cfg(unix)]
 fn queued(inotify: &OwnedFd, buffer: &mut [MaybeUninit<u8>]) -> Result<HashSet<Noticed>, Errno> {
     let mut reader = inotify::Reader::new(inotify, buffer);
     let mut batch = HashSet::new();
@@ -460,6 +490,191 @@ fn queued(inotify: &OwnedFd, buffer: &mut [MaybeUninit<u8>]) -> Result<HashSet<N
     }
 }
 
+/// The kernel's watches on Windows: a `notify` watcher on each folder, which calls back on a
+/// thread of its own with what it noticed there.
+#[cfg(windows)]
+mod windows {
+    use std::collections::{HashMap, HashSet};
+    use std::path::{Path, PathBuf};
+
+    use notify::Watcher as _;
+    use tokio::sync::mpsc;
+
+    use super::{Folders, Left, Noticed, OVERFLOW};
+
+    /// The folders watched, by path, with the descriptor each was given and its watcher, which
+    /// stops watching when dropped.
+    pub(super) struct Notify {
+        noticing: mpsc::Sender<HashSet<Noticed>>,
+        folders: HashMap<PathBuf, (i32, notify::RecommendedWatcher)>,
+        last: i32,
+    }
+
+    impl std::fmt::Debug for Notify {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter
+                .debug_struct("Notify")
+                .field("folders", &self.folders.keys().collect::<Vec<_>>())
+                .field("last", &self.last)
+                .finish_non_exhaustive()
+        }
+    }
+
+    impl Notify {
+        /// Starts watching nothing yet; what each watcher notices goes to `noticing`. There is
+        /// no thread to end beside it: each watcher's ends as it is dropped.
+        pub(super) fn start(
+            noticing: mpsc::Sender<HashSet<Noticed>>,
+        ) -> std::io::Result<(Self, ())> {
+            Ok((
+                Self {
+                    noticing,
+                    folders: HashMap::new(),
+                    last: 0,
+                },
+                (),
+            ))
+        }
+    }
+
+    impl Folders for Notify {
+        fn add(&mut self, folder: &Path) -> std::io::Result<i32> {
+            if let Some(&(descriptor, _)) = self.folders.get(folder) {
+                return Ok(descriptor);
+            }
+            let descriptor = self
+                .last
+                .checked_add(1)
+                .ok_or_else(|| std::io::Error::other("no descriptor is left for another watch"))?;
+            let noticing = self.noticing.clone();
+            let watched = folder.to_owned();
+            let mut watcher = notify::recommended_watcher(move |event| {
+                let batch = noticed_in(&watched, descriptor, event);
+                if !batch.is_empty() && noticing.blocking_send(batch).is_err() {
+                    tracing::debug!("a window's watches ended");
+                }
+            })
+            .map_err(std::io::Error::other)?;
+            watcher
+                .watch(folder, notify::RecursiveMode::NonRecursive)
+                .map_err(std::io::Error::other)?;
+            self.last = descriptor;
+            self.folders
+                .insert(folder.to_owned(), (descriptor, watcher));
+            Ok(descriptor)
+        }
+
+        fn remove(&mut self, descriptor: i32) {
+            self.folders
+                .retain(|_, &mut (watched, _)| watched != descriptor);
+        }
+
+        fn is_folder(&self, path: &Path) -> bool {
+            path.is_dir()
+        }
+    }
+
+    /// Returns what `event`, from the watcher on `folder`, says was noticed there, as inotify
+    /// would have told it.
+    fn noticed_in(
+        folder: &Path,
+        descriptor: i32,
+        event: notify::Result<notify::Event>,
+    ) -> HashSet<Noticed> {
+        let itself = |left| Noticed {
+            descriptor,
+            name: None,
+            left,
+        };
+        let event = match event {
+            Ok(event) => event,
+            Err(error) => {
+                // A watcher that fails watches nothing more: placed afresh, as a folder moved.
+                tracing::debug!(%error, folder = %folder.display(), "a watch failed");
+                return HashSet::from([itself(Some(Left::Moved))]);
+            }
+        };
+        if event.need_rescan() {
+            return HashSet::from([Noticed {
+                descriptor: OVERFLOW,
+                name: None,
+                left: None,
+            }]);
+        }
+        event
+            .paths
+            .iter()
+            .map(|path| {
+                if path == folder {
+                    // `notify` tells the folder itself removed once its handle fails.
+                    itself((!folder.is_dir()).then_some(Left::Moved))
+                } else {
+                    Noticed {
+                        descriptor,
+                        name: path.file_name().map(std::ffi::OsStr::to_os_string),
+                        left: None,
+                    }
+                }
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn event(kind: notify::EventKind, paths: &[&str]) -> notify::Result<notify::Event> {
+            Ok(paths.iter().fold(notify::Event::new(kind), |event, path| {
+                event.add_path(PathBuf::from(path))
+            }))
+        }
+
+        #[test]
+        fn what_notify_tells_is_read_as_inotify_tells_it() {
+            let folder = Path::new(r"C:\h\p");
+            let written = noticed_in(
+                folder,
+                3,
+                event(
+                    notify::EventKind::Modify(notify::event::ModifyKind::Any),
+                    &[r"C:\h\p\s.jsonl"],
+                ),
+            );
+            assert_eq!(
+                written,
+                HashSet::from([Noticed {
+                    descriptor: 3,
+                    name: Some("s.jsonl".into()),
+                    left: None,
+                }])
+            );
+            let gone = noticed_in(
+                folder,
+                3,
+                event(
+                    notify::EventKind::Remove(notify::event::RemoveKind::Any),
+                    &[r"C:\h\p"],
+                ),
+            );
+            assert_eq!(
+                gone,
+                HashSet::from([Noticed {
+                    descriptor: 3,
+                    name: None,
+                    left: Some(Left::Moved),
+                }])
+            );
+            let rescan = noticed_in(
+                folder,
+                3,
+                Ok(notify::Event::new(notify::EventKind::Other)
+                    .set_flag(notify::event::Flag::Rescan)),
+            );
+            assert!(rescan.iter().all(|noticed| noticed.descriptor == OVERFLOW));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -476,9 +691,9 @@ mod tests {
     }
 
     impl Folders for Kernel {
-        fn add(&mut self, folder: &Path) -> Result<i32, Errno> {
+        fn add(&mut self, folder: &Path) -> std::io::Result<i32> {
             if !self.folders.contains(folder) {
-                return Err(Errno::NOENT);
+                return Err(std::io::ErrorKind::NotFound.into());
             }
             if let Some(&descriptor) = self.watched.get(folder) {
                 return Ok(descriptor);
@@ -700,6 +915,7 @@ mod tests {
 
     // The kernel queues what inotify notices during the call that does it, so each read here
     // follows the change it is about.
+    #[cfg(unix)]
     #[test]
     fn inotify_tells_a_file_made_renamed_over_and_its_folder_moved_or_removed() {
         let dir = std::env::temp_dir().join(format!("edualc-inotify-{}", std::process::id()));

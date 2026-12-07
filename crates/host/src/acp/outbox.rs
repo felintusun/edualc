@@ -1,27 +1,43 @@
 //! What an ACP session sends to other sessions with edualc's messaging tool, posted into their
-//! inboxes as Claude Code's own sessions post.
+//! inboxes as Claude Code's own sessions post. The posting is Linux's alone (see `acp`).
 
+#[cfg(unix)]
 use std::ffi::OsStr;
+#[cfg(unix)]
 use std::io::{Read as _, Write as _};
+#[cfg(unix)]
 use std::os::fd::OwnedFd;
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use rustix::fs::{FileType, Mode, OFlags};
+#[cfg(unix)]
 use zeroize::Zeroizing;
 
+#[cfg(unix)]
 use crate::external::claude_files::{InboxLine, InboxMessage, SessionKey, SessionRecord};
+#[cfg(unix)]
 use crate::external::wire::UserContent;
+#[cfg(unix)]
 use crate::process;
-use crate::sessions::{ClaudeHome, MessagingName};
+#[cfg(unix)]
+use crate::sessions::ClaudeHome;
+use crate::sessions::MessagingName;
 
 /// A message longer than this isn't posted.
 const MESSAGE_CHARS: usize = 64 * 1024;
+#[cfg(unix)]
 const RECORD_BYTES: u64 = 64 * 1024;
+#[cfg(unix)]
 const KEY_BYTES: u64 = 4 * 1024;
 /// How long posting into an inbox may take.
+#[cfg(unix)]
 const POSTING: Duration = Duration::from_secs(2);
 
 /// Whether the sending ACP session asks before actions or runs in an auto-approve mode.
@@ -371,12 +387,14 @@ fn closes_envelope(after: &str) -> bool {
 
 /// Where Claude Code keeps the records of running sessions, and the folders their inboxes
 /// may be in.
+#[cfg(unix)]
 #[derive(Debug, Clone)]
 pub(super) struct Places {
     pub(super) sessions: PathBuf,
     pub(super) inboxes: Vec<PathBuf>,
 }
 
+#[cfg(unix)]
 impl Places {
     /// Returns your places: `~/.claude/sessions`, and `$XDG_RUNTIME_DIR/cc-socks` or the folder
     /// in /tmp Claude Code takes when that path is too long for a socket.
@@ -395,6 +413,7 @@ impl Places {
 
 /// Carries out a call for the session `sender`: lists the running sessions, or posts a
 /// message into one's inbox.
+#[cfg(unix)]
 pub(super) fn carry_out(places: &Places, sender: &MessagingName, job: &Job) -> Outcome {
     match job {
         Job::List => Outcome::Listed(
@@ -419,6 +438,7 @@ pub(super) fn carry_out(places: &Places, sender: &MessagingName, job: &Job) -> O
 
 /// Posts `arguments.message`, in the envelope that names its sender (see [`envelope`]), into
 /// the inbox of the session it names.
+#[cfg(unix)]
 fn send(
     places: &Places,
     sender: &MessagingName,
@@ -467,6 +487,7 @@ fn send(
 
 /// Returns the inbox of session `sender`, as its record among the running ones gives it, for
 /// the sessions it writes to to answer at; `None` unless exactly one record gives it.
+#[cfg(unix)]
 fn own_inbox(
     places: &Places,
     records: &[SessionRecord],
@@ -483,6 +504,7 @@ fn own_inbox(
 
 /// Returns the authenticated session name of `pid` from its running record in `sessions`, if
 /// `pid` is still the process that wrote it.
+#[cfg(unix)]
 pub(super) fn verified_sender(sessions: &Path, pid: u32) -> Option<String> {
     let folder = open_folder(sessions)?;
     let file = format!("{pid}.json");
@@ -494,6 +516,7 @@ pub(super) fn verified_sender(sessions: &Path, pid: u32) -> Option<String> {
 }
 
 /// Reads the records of sessions whose process runs and started when the record says.
+#[cfg(unix)]
 fn running(places: &Places) -> Vec<SessionRecord> {
     let Some(folder) = open_folder(&places.sessions) else {
         return Vec::new();
@@ -519,6 +542,7 @@ fn running(places: &Places) -> Vec<SessionRecord> {
 
 /// Returns whether the record's inbox is a socket of yours, named for its process, in a folder
 /// Claude Code keeps inboxes in.
+#[cfg(unix)]
 fn inbox_ok(places: &Places, record: &SessionRecord) -> bool {
     let socket = &record.messaging_socket_path;
     let named = socket.file_name() == Some(OsStr::new(&format!("{}.sock", record.pid)));
@@ -533,6 +557,7 @@ fn inbox_ok(places: &Places, record: &SessionRecord) -> bool {
 
 /// Reads the token the record's session takes in its inbox, from its key file
 /// (`<pid>.<64 hex>.key`), whose start matches the record's.
+#[cfg(unix)]
 fn peer_token(places: &Places, record: &SessionRecord) -> Option<Zeroizing<String>> {
     let folder = open_folder(&places.sessions)?;
     let prefix = format!("{}.", record.pid);
@@ -564,6 +589,7 @@ fn peer_token(places: &Places, record: &SessionRecord) -> Option<Zeroizing<Strin
         .map(|key| key.peer_token)
 }
 
+#[cfg(unix)]
 fn open_folder(path: &Path) -> Option<OwnedFd> {
     rustix::fs::open(
         path,
@@ -575,6 +601,7 @@ fn open_folder(path: &Path) -> Option<OwnedFd> {
 
 /// Reads `name` in the opened `folder`, if it is a regular file, not a link, of at most
 /// `limit` bytes.
+#[cfg(unix)]
 fn read_regular(folder: &OwnedFd, name: &OsStr, limit: u64) -> Option<String> {
     let file = rustix::fs::openat(
         folder,
@@ -598,6 +625,7 @@ fn read_regular(folder: &OwnedFd, name: &OsStr, limit: u64) -> Option<String> {
 
 /// Posts one message into an inbox as Claude Code's own sessions do: the token, then the
 /// message as a user line. What holds the token is cleared from memory once written.
+#[cfg(unix)]
 fn post(socket: &Path, token: &str, content: &str) -> std::io::Result<()> {
     let mut stream = UnixStream::connect(socket)?;
     stream.set_write_timeout(Some(POSTING))?;
@@ -612,7 +640,7 @@ fn post(socket: &Path, token: &str, content: &str) -> std::io::Result<()> {
     stream.shutdown(std::net::Shutdown::Write)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use serde_json::{Value, json};

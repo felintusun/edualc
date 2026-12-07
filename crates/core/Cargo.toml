@@ -32,6 +32,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 # Line diffs for Edit and Write tool calls.
 similar = "3"
 dirs.workspace = true
+dunce.workspace = true
 thiserror.workspace = true
 strum = { version = "0.28", features = ["derive"] }
 tracing.workspace = true
@@ -54,13 +55,21 @@ petname = { version = "3.2", default-features = false, features = ["default-word
 # The Anthropic API key on its way to the daemon, cleared from memory once dropped.
 zeroize = { version = "1.9", features = ["serde"] }
 
-# What runs on Linux only: processes, sockets and the desktop a page has none of.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# inotify, the daemon's Unix socket, its folder's checks.
+# What runs on Linux: the daemon's Unix socket, its folder's checks, the confined decoder.
+[target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 seccompiler.workspace = true
 libc.workspace = true
 landlock.workspace = true
+
+# What runs on Windows: other processes' parents and start times, which Linux reads in /proc,
+# and the daemon's token for its loopback line (`ipc::loopback`).
+[target.'cfg(windows)'.dependencies]
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+getrandom = { version = "0.4", features = ["std"] }
+
+# What runs on a desktop or phone: processes, sockets and the desktop a page has none of.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio.workspace = true
 postcard.workspace = true
 # A form's fields in the order an ACP agent gives them (`external::acp::FormSchema`); already

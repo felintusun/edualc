@@ -465,10 +465,12 @@ mod tests {
              \nsrc/lib.rs, line 12: fn b() {}\nName it better.\n\
              \nsrc/lib.rs, removed line 4: old();\nKeep this call.\n"
         );
-        // A file outside the session's folder (a worktree elsewhere) goes by its whole path.
+        // A file outside the session's folder (a worktree elsewhere) goes by its whole path,
+        // joined as the system joins paths (on Windows with a backslash).
+        let whole = std::path::Path::new("/code/beep").join("src/lib.rs");
         assert!(
             message(&comments, Some(std::path::Path::new("/elsewhere")))
-                .contains("/code/beep/src/lib.rs, line 12")
+                .contains(&format!("{}, line 12", whole.display()))
         );
     }
 }

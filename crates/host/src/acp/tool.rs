@@ -2,7 +2,9 @@
 //! the adapter.
 
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::io::{BufRead as _, BufReader, Write as _};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
@@ -10,7 +12,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::external::acp::{JsonRpc, Reply, RpcErrorBody};
+#[cfg(unix)]
 use crate::external::mcp;
+#[cfg(unix)]
 use crate::external::tool_input::{SendMessageInput, StartSessionInput};
 use crate::provider::Backend;
 
@@ -250,6 +254,7 @@ fn listing(allow_spawn: bool) -> Listing {
 }
 
 /// Runs the tool until the agent closes its input.
+#[cfg(unix)]
 pub fn run() -> std::process::ExitCode {
     let Some(socket) = std::env::args_os().nth(2).map(PathBuf::from) else {
         eprintln!("edualc: the messaging tool needs the adapter's socket");
@@ -317,6 +322,7 @@ pub fn run() -> std::process::ExitCode {
 }
 
 /// Passes a call to the adapter and returns its answer.
+#[cfg(unix)]
 fn called(socket: &std::path::Path, params: Value, allow_spawn: bool) -> Answer {
     let unreadable = || Answer {
         text: super::outbox::Refusal::Unreadable.to_string(),
@@ -376,6 +382,7 @@ fn called(socket: &std::path::Path, params: Value, allow_spawn: bool) -> Answer 
 }
 
 /// Returns the protocol version the agent asked for, else the tool's own.
+#[cfg(unix)]
 fn protocol_version(params: Value) -> String {
     match serde_json::from_value::<Option<mcp::InitializeParams>>(params) {
         Ok(Some(mcp::InitializeParams {
@@ -394,6 +401,7 @@ fn protocol_version(params: Value) -> String {
     }
 }
 
+#[cfg(unix)]
 fn asked(socket: &std::path::Path, request: &Request) -> std::io::Result<Answer> {
     let mut stream = UnixStream::connect(socket)?;
     let line = serde_json::to_string(request)?;
@@ -403,7 +411,7 @@ fn asked(socket: &std::path::Path, request: &Request) -> std::io::Result<Answer>
     Ok(serde_json::from_str(&answer)?)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

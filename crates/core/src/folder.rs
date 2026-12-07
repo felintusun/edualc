@@ -26,8 +26,10 @@ impl Folder {
     pub fn typed(text: &str, home: Option<&Path>) -> Result<Self, FolderError> {
         let text = text.trim();
         let path = match (text.strip_prefix('~'), home) {
-            (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
-                home.join(rest.trim_start_matches('/'))
+            (Some(rest), Some(home))
+                if rest.is_empty() || rest.starts_with(std::path::is_separator) =>
+            {
+                home.join(rest.trim_start_matches(std::path::is_separator))
             }
             _ => PathBuf::from(text),
         };
@@ -36,7 +38,7 @@ impl Folder {
 
     /// Reads the folder at `path`, as the folder picker gives it.
     pub fn at(path: PathBuf) -> Result<Self, FolderError> {
-        match path.canonicalize() {
+        match dunce::canonicalize(&path) {
             Ok(canonical) if canonical.is_dir() => Ok(Self(canonical)),
             Ok(_) => Err(FolderError::NotAFolder(path)),
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
@@ -66,7 +68,13 @@ mod tests {
         let inner = scratch.join("work");
         std::fs::create_dir_all(&inner).expect("a scratch folder");
         std::fs::write(scratch.join("notes.txt"), "").expect("a scratch file");
-        let canonical = inner.canonicalize().expect("a canonical path");
+        let canonical = dunce::canonicalize(&inner).expect("a canonical path");
+        // As Claude Code writes paths: `C:\…` on Windows, never `\\?\C:\…`.
+        assert!(
+            !canonical.to_string_lossy().starts_with(r"\\?\"),
+            "{}",
+            canonical.display()
+        );
 
         let opened = |text: &str| Folder::typed(text, Some(&scratch)).map(Folder::into_path);
         assert_eq!(opened("~/work").ok(), Some(canonical.clone()));
@@ -76,7 +84,7 @@ mod tests {
         );
         assert_eq!(
             opened("~").ok(),
-            Some(scratch.canonicalize().expect("a canonical path"))
+            Some(dunce::canonicalize(&scratch).expect("a canonical path"))
         );
         assert!(
             matches!(opened("~/gone"), Err(FolderError::Missing(path)) if path == scratch.join("gone"))

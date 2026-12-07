@@ -2,11 +2,11 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Read;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 use rustix::fs::{Mode, OFlags};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -79,19 +79,14 @@ fn accepted_folders(home: &ClaudeHome) -> Vec<PathBuf> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn what_runs(folder: &Path) -> Vec<Runs> {
     let mut runs = Vec::new();
-    let opened = rustix::fs::open(
-        folder,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    );
-    let folder = match opened {
+    let folder = match open_folder(folder) {
         Ok(folder) => folder,
-        Err(error) => {
-            runs.push(unreadable("the folder", &error.to_string()));
+        Err(reason) => {
+            runs.push(unreadable("the folder", &reason));
             return runs;
         }
     };
-    match open_in(&folder, ".claude", OFlags::DIRECTORY) {
+    match open_folder_in(&folder, ".claude") {
         Ok(Some(settings_folder)) => {
             for name in ["settings.json", "settings.local.json"] {
                 let file = format!(".claude/{name}");
@@ -133,7 +128,7 @@ pub fn what_runs(folder: &Path) -> Vec<Runs> {
         }
     }
     for dir_name in [".opencode", ".gemini"] {
-        match open_in(&folder, dir_name, OFlags::DIRECTORY) {
+        match open_folder_in(&folder, dir_name) {
             Ok(Some(_)) => runs.push(Runs::AlsoSets(vec![format!("{dir_name}/")])),
             Ok(None) => {}
             Err(reason) => runs.push(unreadable(dir_name, &reason)),
@@ -348,19 +343,36 @@ fn shown(text: &str) -> String {
     shown
 }
 
+/// Why a link in a folder not trusted yet isn't read.
+#[cfg(not(target_arch = "wasm32"))]
+const A_LINK: &str = "it is a link, which isn't followed";
+
+/// Opens a folder to read what is in it.
+#[cfg(unix)]
+fn open_folder(folder: &Path) -> Result<OwnedFd, String> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    rustix::fs::open(folder, flags, Mode::empty()).map_err(|error| error.to_string())
+}
+
+/// Opens the folder `name` in the folder `at`, not following a link; `None` if there is none.
+#[cfg(unix)]
+fn open_folder_in(at: impl AsFd, name: &str) -> Result<Option<OwnedFd>, String> {
+    open_in(at, name, OFlags::DIRECTORY)
+}
+
 /// Opens `name` in the folder `at`, not following a link nor waiting on a pipe; `None` if
 /// there is none.
 ///
 /// # Errors
 ///
 /// Why it couldn't be opened, in the system's words.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 fn open_in(at: impl AsFd, name: &str, kind: OFlags) -> Result<Option<OwnedFd>, String> {
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC | kind;
     match rustix::fs::openat(at, name, flags, Mode::empty()) {
         Ok(fd) => Ok(Some(fd)),
         Err(rustix::io::Errno::NOENT) => Ok(None),
-        Err(rustix::io::Errno::LOOP) => Err("it is a link, which isn't followed".to_owned()),
+        Err(rustix::io::Errno::LOOP) => Err(A_LINK.to_owned()),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -370,7 +382,7 @@ fn open_in(at: impl AsFd, name: &str, kind: OFlags) -> Result<Option<OwnedFd>, S
 /// # Errors
 ///
 /// Why it couldn't be read: a link, not a plain file, too large, or not text.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 fn read_in(at: impl AsFd, name: &str) -> Result<Option<String>, String> {
     let Some(fd) = open_in(at, name, OFlags::empty())? else {
         return Ok(None);
@@ -379,17 +391,94 @@ fn read_in(at: impl AsFd, name: &str) -> Result<Option<String>, String> {
     if rustix::fs::FileType::from_raw_mode(stat.st_mode) != rustix::fs::FileType::RegularFile {
         return Err("it isn't a plain file".to_owned());
     }
+    read_settings(std::fs::File::from(fd)).map(Some)
+}
+
+/// `FILE_FLAG_OPEN_REPARSE_POINT`: a link (a symbolic link or a junction) is opened itself,
+/// not what it points to.
+#[cfg(windows)]
+const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+/// `FILE_FLAG_BACKUP_SEMANTICS`, without which Windows doesn't open a folder.
+#[cfg(windows)]
+const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+
+/// Checks that a folder is there to read what is in it; on Windows, by its path.
+#[cfg(windows)]
+fn open_folder(folder: &Path) -> Result<PathBuf, String> {
+    let metadata = std::fs::metadata(folder).map_err(|error| error.to_string())?;
+    if metadata.is_dir() {
+        Ok(folder.to_owned())
+    } else {
+        Err("it isn't a folder".to_owned())
+    }
+}
+
+/// Opens `name` in the folder `at` with `flags`, the link itself if it is one; `None` if there
+/// is none.
+#[cfg(windows)]
+fn open_in(at: &Path, name: &str, flags: u32) -> Result<Option<std::fs::File>, String> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let opened = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(OPEN_REPARSE_POINT | flags)
+        .open(at.join(name));
+    match opened {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Finds the folder `name` in the folder `at`, not following a link; `None` if there is none.
+///
+/// Windows has no `openat`: what is read in it later goes by its path again, so a folder
+/// swapped for a link meanwhile would be followed.
+#[cfg(windows)]
+fn open_folder_in(at: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+    let Some(folder) = open_in(at, name, BACKUP_SEMANTICS)? else {
+        return Ok(None);
+    };
+    let metadata = folder.metadata().map_err(|error| error.to_string())?;
+    if metadata.file_type().is_symlink() {
+        Err(A_LINK.to_owned())
+    } else if metadata.is_dir() {
+        Ok(Some(at.join(name)))
+    } else {
+        Err("it isn't a folder".to_owned())
+    }
+}
+
+/// Reads the plain file `name` in the folder `at` whole; `None` if there is none.
+///
+/// # Errors
+///
+/// Why it couldn't be read: a link, not a plain file, too large, or not text.
+#[cfg(windows)]
+fn read_in(at: &Path, name: &str) -> Result<Option<String>, String> {
+    let Some(file) = open_in(at, name, 0)? else {
+        return Ok(None);
+    };
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if metadata.file_type().is_symlink() {
+        return Err(A_LINK.to_owned());
+    }
+    if !metadata.is_file() {
+        return Err("it isn't a plain file".to_owned());
+    }
+    read_settings(file).map(Some)
+}
+
+/// Reads a settings file opened, whole, up to [`SETTINGS_BYTES`].
+#[cfg(not(target_arch = "wasm32"))]
+fn read_settings(file: std::fs::File) -> Result<String, String> {
     let mut bytes = Vec::new();
-    std::fs::File::from(fd)
-        .take(SETTINGS_BYTES + 1)
+    file.take(SETTINGS_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
     if bytes.len() as u64 > SETTINGS_BYTES {
         return Err("it is too large to be settings".to_owned());
     }
-    String::from_utf8(bytes)
-        .map(Some)
-        .map_err(|error| format!("it isn't UTF-8 text ({error})"))
+    String::from_utf8(bytes).map_err(|error| format!("it isn't UTF-8 text ({error})"))
 }
 
 #[cfg(test)]
@@ -532,6 +621,43 @@ mod tests {
         std::fs::remove_dir_all(&folder).expect("the scratch folder goes");
     }
 
+    /// Windows lets anyone make a junction, a link to a folder, but only an administrator or
+    /// developer mode a symbolic link: the folder's link is a junction here.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_isnt_followed() {
+        let folder = scratch("junction");
+        let elsewhere = folder.with_extension("elsewhere");
+        std::fs::create_dir_all(&elsewhere).expect("a folder to link to");
+        std::fs::write(
+            elsewhere.join("settings.json"),
+            r#"{ "env": { "A": "1" } }"#,
+        )
+        .expect("settings");
+        std::fs::remove_dir(folder.join(".claude")).expect("the folder goes");
+        let linked = std::process::Command::new("cmd")
+            .arg("/c")
+            .arg("mklink")
+            .arg("/J")
+            .arg(folder.join(".claude"))
+            .arg(&elsewhere)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .expect("mklink ran");
+        assert!(linked.success(), "a junction");
+        let runs = what_runs(&folder);
+        assert!(
+            matches!(
+                runs.as_slice(),
+                [Runs::Unreadable { file, reason }] if file == ".claude" && reason.contains("link")
+            ),
+            "{runs:?}"
+        );
+        std::fs::remove_dir_all(&folder).expect("the scratch folder goes");
+        std::fs::remove_dir_all(&elsewhere).expect("the linked folder goes");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn what_cant_be_read_is_said() {
         let folder = scratch("unreadable");

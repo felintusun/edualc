@@ -807,6 +807,7 @@ mod tests {
         (dir, paths)
     }
 
+    #[cfg(unix)]
     fn mode(path: &Path) -> u32 {
         let metadata = std::fs::metadata(path).expect("the file is there");
         std::os::unix::fs::PermissionsExt::mode(&metadata.permissions()) & 0o777
@@ -980,8 +981,11 @@ new_projects_in = \"/work\"
         assert_eq!(kept.zoom_percent, 120);
         assert!(!paths.config.with_extension("toml.new").exists());
         assert!(!paths.state.with_extension("json.new").exists());
-        assert_eq!(mode(&paths.config), 0o600);
-        assert_eq!(mode(&paths.state), 0o600);
+        #[cfg(unix)]
+        {
+            assert_eq!(mode(&paths.config), 0o600);
+            assert_eq!(mode(&paths.state), 0o600);
+        }
         std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 

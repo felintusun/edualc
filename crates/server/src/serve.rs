@@ -160,8 +160,18 @@ fn host_of(ip: IpAddr) -> String {
     }
 }
 
+#[cfg(not(windows))]
 fn machine_name() -> Option<String> {
     std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+}
+
+/// Returns this machine's name, as Windows sets it for every process.
+#[cfg(windows)]
+fn machine_name() -> Option<String> {
+    std::env::var("COMPUTERNAME")
         .ok()
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty())

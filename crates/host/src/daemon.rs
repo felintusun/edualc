@@ -65,6 +65,7 @@ pub struct Options {
 pub fn run(options: Options) -> std::process::ExitCode {
     // Closed to the user's other processes: its memory, and the descriptors it holds (the
     // claude processes' and the image decoder's pipes). Windows check it by user, not program.
+    #[cfg(unix)]
     if let Err(error) =
         rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
     {
@@ -1016,18 +1017,75 @@ mod tests {
         );
     }
 
-    fn running(program: &str, args: &[&str]) -> spawn::Spawned {
-        let mut command = tokio::process::Command::new(program);
+    fn running(mut command: tokio::process::Command) -> spawn::Spawned {
         command
-            .args(args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(true);
         spawn::Spawned {
-            child: command.spawn().expect("cat runs"),
-            cwd: PathBuf::from("/tmp"),
+            child: command.spawn().expect("the program runs"),
+            cwd: std::env::temp_dir(),
         }
+    }
+
+    /// A program that prints `line` and ends.
+    #[cfg(unix)]
+    fn printing(line: &str) -> spawn::Spawned {
+        let mut command = tokio::process::Command::new("printf");
+        command.args(["%s\\n", line]);
+        running(command)
+    }
+
+    /// A program that prints `line` and ends. `cmd`'s `echo` prints the rest of its line as it
+    /// is, so the line goes unquoted.
+    #[cfg(windows)]
+    fn printing(line: &str) -> spawn::Spawned {
+        let mut command = tokio::process::Command::new("cmd");
+        command.raw_arg(format!("/d /c echo {line}"));
+        running(command)
+    }
+
+    /// A program that prints `line`, then reads a line of its input and ends.
+    #[cfg(unix)]
+    fn printing_then_reading(line: &str) -> spawn::Spawned {
+        let mut command = tokio::process::Command::new("sh");
+        command.args([
+            "-c",
+            "printf '%s\\n' \"$1\"; head -n1 >/dev/null",
+            "_",
+            line,
+        ]);
+        running(command)
+    }
+
+    /// A program that prints `line`, then reads a line of its input and ends.
+    #[cfg(windows)]
+    fn printing_then_reading(line: &str) -> spawn::Spawned {
+        let mut command = tokio::process::Command::new("cmd");
+        command.raw_arg(format!("/d /c echo {line}& set /p read="));
+        running(command)
+    }
+
+    /// A program that runs for 30 s and reads nothing of its input.
+    #[cfg(unix)]
+    fn sleeping() -> spawn::Spawned {
+        let mut command = tokio::process::Command::new("sleep");
+        command.arg("30");
+        running(command)
+    }
+
+    /// A program that runs for 30 s and reads nothing of its input.
+    #[cfg(windows)]
+    fn sleeping() -> spawn::Spawned {
+        let mut command = tokio::process::Command::new("powershell");
+        command.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Start-Sleep 30",
+        ]);
+        running(command)
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -1046,14 +1104,7 @@ mod tests {
             keeper,
         };
         Session::new(HostedId::default().next())
-            .event_loop(
-                place(),
-                running("printf", &["%s\\n", &init]),
-                commands,
-                None,
-                None,
-                reporting,
-            )
+            .event_loop(place(), printing(&init), commands, None, None, reporting)
             .await;
         let Ok(snapshots::Job::Renamed { from, to }) = jobs.try_recv() else {
             panic!("the keeper hears the agent's id");
@@ -1082,7 +1133,7 @@ mod tests {
         Session::with_backend(hosted, crate::provider::Backend::Agy)
             .event_loop(
                 place,
-                running("printf", &["%s\\n", &init]),
+                printing(&init),
                 commands,
                 None,
                 Some(super::session::SpawnReply {
@@ -1127,15 +1178,7 @@ mod tests {
         }
         .encode()
         .expect("encodes");
-        let process = running(
-            "sh",
-            &[
-                "-c",
-                "printf '%s\\n' \"$1\"; head -n1 >/dev/null",
-                "_",
-                asked,
-            ],
-        );
+        let process = printing_then_reading(asked);
         let attach = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(50)).await;
             orders
@@ -1175,14 +1218,7 @@ mod tests {
         let place = place();
         let session = tokio::spawn(async move {
             Session::new(HostedId::default().next())
-                .event_loop(
-                    place,
-                    running("sleep", &["30"]),
-                    commands,
-                    None,
-                    None,
-                    reporting(),
-                )
+                .event_loop(place, sleeping(), commands, None, None, reporting())
                 .await
         });
         // More than a pipe holds: its writing waits on the process for good.
@@ -1209,13 +1245,20 @@ mod tests {
         }
         assert!(matches!(
             told.last(),
-            Some(FromDaemon::Ended { key: ended, code: None }) if *ended == key
+            Some(FromDaemon::Ended { key: ended, code: KILLED }) if *ended == key
         ));
     }
 
+    /// The code a killed process ends with: none on Linux, where a signal ended it; on Windows
+    /// the one tokio's kill (`TerminateProcess`) gives it.
+    #[cfg(unix)]
+    const KILLED: Option<i32> = None;
+    #[cfg(windows)]
+    const KILLED: Option<i32> = Some(1);
+
     #[tokio::test(flavor = "current_thread")]
     async fn a_process_input_unread_is_bounded_by_its_bytes() {
-        let mut process = running("sleep", &["30"]).child;
+        let mut process = sleeping().child;
         let mut input = Input::start(process.stdin.take().expect("its input"));
         let longest = "x".repeat(crate::ipc::MAX_LINE);
         for _ in 0..QUEUED_BYTES / crate::ipc::MAX_LINE {

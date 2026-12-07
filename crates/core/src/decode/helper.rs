@@ -1,17 +1,25 @@
-//! The helper process that decodes images, confined (see the parent module): Linux only, as
-//! in the browser demo the page is the sandbox and images are decoded where they are shown.
+//! The helper process that decodes images (see the parent module), as in the browser demo the
+//! page is the sandbox and images are decoded where they are shown. On Linux it confines
+//! itself; on Windows it is a process of its own and no more.
 
+#[cfg(unix)]
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+use std::path::PathBuf;
 use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
+#[cfg(unix)]
 use landlock::{
     ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, Ruleset, RulesetAttr, Scope,
 };
+#[cfg(unix)]
 use rustix::fs::{Mode, OFlags};
+#[cfg(unix)]
 use rustix::process::{DumpableBehavior, Resource, Rlimit};
+#[cfg(unix)]
 use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
     SeccompRule,
@@ -25,11 +33,13 @@ use super::{
 };
 
 /// The newest Landlock this helper knows.
+#[cfg(unix)]
 const ABI_KNOWN: ABI = ABI::V9;
 
 /// How long a decode may take, and the helper's own processor time.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// The helper's address space: decoding's allocations and the program around them.
+#[cfg(unix)]
 const MAX_ADDRESS_SPACE_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Why the helper gave no image.
@@ -57,18 +67,28 @@ pub enum Error {
     Refused(#[from] Refusal),
 }
 
-/// The helper: this program, as it runs.
-const HELPER: &str = "/proc/self/exe";
+/// Returns the helper: this program, as it runs. On Linux by `/proc`, which still names it once
+/// a new build replaced it on disk.
+#[cfg(unix)]
+fn helper() -> Result<PathBuf, Error> {
+    Ok(PathBuf::from("/proc/self/exe"))
+}
+
+/// Returns the helper: this program, as it runs.
+#[cfg(windows)]
+fn helper() -> Result<PathBuf, Error> {
+    std::env::current_exe().map_err(Error::Start)
+}
 
 /// Has the helper decode `bytes`, to send.
 pub async fn decode(bytes: &[u8]) -> Result<Picture, Error> {
-    let answer = exchange(std::path::Path::new(HELPER), Job::Send, bytes).await?;
+    let answer = exchange(&helper()?, Job::Send, bytes).await?;
     checked(&answer)
 }
 
 /// Has the helper decode `bytes`, to show.
 pub async fn show(bytes: &[u8]) -> Result<Pixels, Error> {
-    let answer = exchange(std::path::Path::new(HELPER), Job::Show, bytes).await?;
+    let answer = exchange(&helper()?, Job::Show, bytes).await?;
     checked_shown(&answer)
 }
 
@@ -81,9 +101,15 @@ async fn exchange(program: &std::path::Path, job: Job, bytes: &[u8]) -> Result<V
         Job::Send => MAX_ANSWER_BYTES,
         Job::Show => MAX_SHOWN_ANSWER_BYTES,
     };
-    let mut child = tokio::process::Command::new(program)
-        .arg(job.as_ref())
-        .env_clear()
+    let mut command = tokio::process::Command::new(program);
+    command.arg(job.as_ref()).env_clear();
+    // Windows loads parts of itself from where `SystemRoot` says, some of them as a process
+    // starts.
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        command.env("SystemRoot", root);
+    }
+    let mut child = command
         .current_dir("/")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -176,9 +202,13 @@ fn checked_shown(answer: &[u8]) -> Result<Pixels, Error> {
     }
 }
 
-/// Runs as the helper: confines itself, makes the bytes on its standard input into what `job`
-/// asks, and writes one answer on its standard output.
+/// Runs as the helper: confines itself (on Linux), makes the bytes on its standard input into
+/// what `job` asks, and writes one answer on its standard output.
 pub fn run(job: Job) -> ExitCode {
+    // TODO: on Windows the helper isn't confined: a restricted token or an AppContainer would
+    // do what Landlock and seccomp do here. Until then, a crafted image that gets past the image
+    // crate runs as you, in a process of its own.
+    #[cfg(unix)]
     if let Err(error) = confine() {
         // Nothing is read unconfined; the daemon sees the failure (stderr is for a person
         // running it by hand).
@@ -222,6 +252,7 @@ pub fn run(job: Job) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+#[cfg(unix)]
 #[derive(Debug, thiserror::Error)]
 enum ConfineError {
     #[error("{0}")]
@@ -240,6 +271,7 @@ enum ConfineError {
 /// earlier: closed to other processes; holding nothing but its standard streams; no file,
 /// socket or signal (Landlock); bounded (rlimits); and last only the system calls decoding
 /// makes, with no memory made executable (seccomp).
+#[cfg(unix)]
 fn confine() -> Result<(), ConfineError> {
     rustix::process::set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
     only_standard_streams()?;
@@ -272,6 +304,7 @@ fn confine() -> Result<(), ConfineError> {
 
 /// Refuses to go on with any descriptor but the standard streams: one inherited by mistake
 /// could reach what the rest of the confinement keeps away.
+#[cfg(unix)]
 fn only_standard_streams() -> Result<(), ConfineError> {
     let listing = rustix::fs::open(
         "/proc/self/fd",
@@ -296,6 +329,7 @@ fn only_standard_streams() -> Result<(), ConfineError> {
 
 /// Builds the filter of the system calls the helper makes once confined: reading its input,
 /// writing its answer, memory (never executable), and ending. Any other kills it.
+#[cfg(unix)]
 fn filter() -> Result<BpfProgram, ConfineError> {
     let on_fd = |fd: u64| -> Result<SeccompRule, ConfineError> {
         Ok(SeccompRule::new(vec![SeccompCondition::new(
@@ -482,6 +516,7 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_confined_helper_is_killed_reaching_for_a_file() {
         use std::os::unix::process::ExitStatusExt;

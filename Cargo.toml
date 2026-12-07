@@ -36,6 +36,9 @@ landlock = "0.4"
 tokio = { version = "1", features = ["rt", "net", "process", "io-util", "io-std", "signal", "sync", "time", "macros"] }
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 dirs = "7"
+# Canonical paths as Windows writes them (`C:\…`), not verbatim (`\\?\C:\…`), which Claude Code's
+# own paths would never equal; std's elsewhere.
+dunce = "1"
 uuid = { version = "1.29", default-features = false, features = ["std", "v4", "v5", "serde"] }
 # Code in colour: bat's grammars (two-face), parsed by syntect with its regex engine in Rust (no
 # Oniguruma to build). The colours are the theme's, not syntect's themes.

@@ -253,6 +253,9 @@ mod tests {
             .expect("handshake")
     }
 
+    /// What each end of an in-memory pair holds unread, as a socket's buffer would.
+    const PAIR_BUFFER: usize = 64 * 1024;
+
     /// The window's end over `stream`, its handshake done.
     async fn client<S>(stream: S) -> WebSocketStream<S>
     where
@@ -301,7 +304,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_ping_is_heard_as_no_message() {
-        let (window_end, daemon_end) = tokio::net::UnixStream::pair().expect("a socket pair");
+        let (window_end, daemon_end) = tokio::io::duplex(PAIR_BUFFER);
         let daemon = tokio::spawn(async move {
             let mut socket = accept(daemon_end).await;
             socket
@@ -324,7 +327,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_token_is_told() {
-        let (window_end, daemon_end) = tokio::net::UnixStream::pair().expect("a socket pair");
+        let (window_end, daemon_end) = tokio::io::duplex(PAIR_BUFFER);
         let daemon = tokio::spawn(async move {
             let mut socket = accept(daemon_end).await;
             let _auth: Auth = recv(&mut socket, &mut Deframer::default())
@@ -352,7 +355,7 @@ mod tests {
 
     #[tokio::test]
     async fn whole_messages_go_through() {
-        let (window_end, daemon_end) = tokio::net::UnixStream::pair().expect("a socket pair");
+        let (window_end, daemon_end) = tokio::io::duplex(PAIR_BUFFER);
         let daemon = tokio::spawn(async move {
             let mut socket = accept(daemon_end).await;
             let hello: ToDaemon = recv(&mut socket, &mut Deframer::default())

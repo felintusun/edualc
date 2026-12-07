@@ -6,12 +6,25 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use super::MAX_MESSAGE;
 
+/// What the system says went wrong with the daemon's folder and socket.
+#[cfg(unix)]
+type SystemError = rustix::io::Errno;
+#[cfg(windows)]
+type SystemError = std::io::Error;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[cfg(not(target_arch = "wasm32"))]
-    #[error("XDG_RUNTIME_DIR isn't set: there is no private place for the daemon's socket")]
+    #[cfg_attr(
+        unix,
+        error("XDG_RUNTIME_DIR isn't set: there is no private place for the daemon's socket")
+    )]
+    #[cfg_attr(
+        windows,
+        error("LOCALAPPDATA isn't set: there is no private place for the daemon's address")
+    )]
     NoRuntimeDir,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(unix)]
     #[error("{0} isn't the user's alone (it must be a folder they own, closed to others)")]
     NotPrivate(std::path::PathBuf),
     #[cfg(not(target_arch = "wasm32"))]
@@ -19,11 +32,11 @@ pub enum Error {
     Open {
         path: std::path::PathBuf,
         #[source]
-        source: rustix::io::Errno,
+        source: SystemError,
     },
     #[cfg(not(target_arch = "wasm32"))]
     #[error("the daemon's socket: {0}")]
-    Socket(#[source] rustix::io::Errno),
+    Socket(#[source] SystemError),
     #[cfg(not(target_arch = "wasm32"))]
     #[error("the daemon's socket: {0}")]
     Io(#[source] std::io::Error),
@@ -35,9 +48,12 @@ pub enum Error {
     Encode(#[source] postcard::Error),
     #[error("the other side hung up")]
     Closed,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(unix)]
     #[error("a peer that isn't this user's edualc (uid {uid}, pid {pid})")]
     Stranger { uid: u32, pid: i32 },
+    #[cfg(windows)]
+    #[error("a peer that didn't show the daemon's token")]
+    Stranger,
 }
 
 /// The largest frame: a message COBS-encoded, at most one byte more per 254, and its `0`.

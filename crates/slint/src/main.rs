@@ -1,5 +1,9 @@
 //! edualc's native window, drawn with Slint; built for the browser, the demo.
 
+// A release build on Windows is a window, not a console program: started from Explorer, it
+// opens no console beside it. What it prints, its help among it, then goes nowhere.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 // The app's modules, under the names this crate's modules know them by.
 use edualc_core::*;
 

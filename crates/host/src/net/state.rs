@@ -1,11 +1,16 @@
 //! What edualcd keeps between starts in a folder of the user's alone: its certificate, its key,
 //! and the token, read from there only so that no program edualcd runs inherits it.
 
-use std::fs::{DirBuilder, OpenOptions};
+#[cfg(unix)]
+use std::fs::DirBuilder;
+use std::fs::OpenOptions;
 use std::io::Write as _;
+#[cfg(unix)]
 use std::os::unix::fs::{
     DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
 };
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use crate::ipc::Token;
@@ -146,6 +151,7 @@ impl State {
 
 /// Returns the folder, made if it isn't there and checked to be yours alone. One of yours with
 /// looser permissions is closed to others first.
+#[cfg(unix)]
 fn folder() -> Result<PathBuf, Error> {
     let state = dirs::state_dir().ok_or(Error::NoHome)?;
     let folder = state.join(FOLDER);
@@ -172,6 +178,25 @@ fn folder() -> Result<PathBuf, Error> {
     Ok(folder)
 }
 
+/// Returns the folder in `%LOCALAPPDATA%`, made if it isn't there; Windows closes it to other
+/// users as it does all of `%LOCALAPPDATA%`. A link there is refused.
+#[cfg(windows)]
+fn folder() -> Result<PathBuf, Error> {
+    let folder = dirs::data_local_dir().ok_or(Error::NoHome)?.join(FOLDER);
+    std::fs::create_dir_all(&folder).map_err(|source| Error::Io {
+        path: folder.clone(),
+        source,
+    })?;
+    let metadata = std::fs::symlink_metadata(&folder).map_err(|source| Error::Io {
+        path: folder.clone(),
+        source,
+    })?;
+    if metadata.is_symlink() || !metadata.is_dir() {
+        return Err(Error::NotPrivate(folder));
+    }
+    Ok(folder)
+}
+
 /// Reads a file's bytes without following a link; `None` if it isn't there.
 fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
     let opened = OpenOptions::new()
@@ -179,6 +204,10 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
         .custom_flags(nofollow())
         .open(path);
     match opened {
+        #[cfg(windows)]
+        Ok(file) if file.metadata().is_ok_and(|metadata| metadata.is_symlink()) => {
+            Err(Error::NotPrivate(path.to_owned()))
+        }
         Ok(mut file) => {
             let mut bytes = Vec::new();
             std::io::Read::read_to_end(&mut file, &mut bytes).map_err(|source| Error::Io {
@@ -206,17 +235,23 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(io(error)),
     }
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-        .map_err(io)?;
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(path).map_err(io)?;
     file.write_all(bytes).map_err(io)?;
     file.sync_all().map_err(io)
 }
 
 /// Returns `O_NOFOLLOW` as `OpenOptions` takes it.
+#[cfg(unix)]
 fn nofollow() -> i32 {
     i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).unwrap_or_default()
+}
+
+/// Returns `FILE_FLAG_OPEN_REPARSE_POINT`: a link is opened itself, and then refused.
+#[cfg(windows)]
+fn nofollow() -> u32 {
+    0x0020_0000
 }

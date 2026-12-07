@@ -1,11 +1,15 @@
 //! The desktop the native window is on: links, notifications, the clipboard's image, the folder
-//! picker and other programs' windows.
+//! picker and other programs' windows. On Linux through the desktop's portals and services; on
+//! Windows through its shell and clipboard.
 
+#[cfg(unix)]
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use tokio::io::AsyncReadExt;
 
 use crate::app::Event;
@@ -15,8 +19,10 @@ use crate::ipc::{ActId, PasteFailure, Pasted};
 use crate::present::Seat;
 
 /// How long the clipboard's owner gets to hand over what it holds.
+#[cfg(unix)]
 const CLIPBOARD: Duration = Duration::from_secs(5);
 /// The most of the clipboard's list of types we read: a few dozen names.
+#[cfg(unix)]
 const MAX_CLIPBOARD_TYPES_BYTES: usize = 64 * 1024;
 
 /// Returns whether other programs' windows can be found from here: only niri is asked.
@@ -92,10 +98,36 @@ async fn done(seat: Seat) -> Option<Event> {
     }
 }
 
+/// Opens a folder in Explorer.
+///
+/// # Errors
+/// What to tell: it isn't a folder, or Explorer didn't start.
+#[cfg(windows)]
+async fn open_folder(folder: &Path) -> Result<(), String> {
+    let shown = folder.display();
+    if !folder.is_dir() {
+        return Err(format!("couldn't open {shown}: it isn't a folder"));
+    }
+    // Explorer ends at once, the window it opens kept by the shell; it says nothing worth
+    // waiting for (it fails even when it opened the folder). Quoted always: Explorer reads a
+    // comma as the end of the path, and Rust quotes only a path with spaces. A Windows path
+    // holds no `"`.
+    let mut quoted = std::ffi::OsString::from("\"");
+    quoted.push(folder);
+    quoted.push("\"");
+    let mut command = std::process::Command::new("explorer");
+    std::os::windows::process::CommandExt::raw_arg(&mut command, quoted);
+    command
+        .spawn()
+        .map(drop)
+        .map_err(|error| format!("couldn't open {shown}: {error}"))
+}
+
 /// Opens a folder in the desktop's file manager through its portal.
 ///
 /// # Errors
 /// What to tell: the folder can't be opened, or the portal refused.
+#[cfg(unix)]
 async fn open_folder(folder: &Path) -> Result<(), String> {
     let shown = folder.display();
     let opened =
@@ -118,6 +150,12 @@ async fn open_url(link: &str) -> Result<(), String> {
             "not opened: {link}\nOnly web links open from here; copy it to open it yourself."
         ));
     }
+    open_web_link(link).await
+}
+
+/// Opens a link checked to be a web page's or mail through the desktop's portal.
+#[cfg(unix)]
+async fn open_web_link(link: &str) -> Result<(), String> {
     let uri = ashpd::Uri::parse(link).map_err(|error| format!("couldn't open {link}: {error}"))?;
     ashpd::desktop::open_uri::OpenFileRequest::default()
         .send_uri(&uri)
@@ -126,7 +164,23 @@ async fn open_url(link: &str) -> Result<(), String> {
         .map_err(|error| format!("couldn't open {link}: {error}"))
 }
 
+/// Opens a link checked to be a web page's or mail with the program Windows opens it with.
+#[cfg(windows)]
+async fn open_web_link(link: &str) -> Result<(), String> {
+    webbrowser::open(link).map_err(|error| format!("couldn't open {link}: {error}"))
+}
+
+/// Shows a notification: not yet on Windows, where a toast needs edualc installed with a
+/// shortcut that names it.
+#[cfg(windows)]
+async fn notify(summary: &str, _body: &str) -> Result<(), std::convert::Infallible> {
+    // TODO: show it as a toast once edualc is installed on Windows with an AppUserModelID.
+    tracing::debug!(summary, "not shown: notifications aren't on Windows yet");
+    Ok(())
+}
+
 /// Shows a notification through the desktop's notification service.
+#[cfg(unix)]
 async fn notify(summary: &str, body: &str) -> zbus::Result<()> {
     // The body may hold markup for servers that take it; we show other sessions' words as text.
     let mut escaped = String::new();
@@ -170,6 +224,7 @@ async fn pick_folder() -> Option<PathBuf> {
 
 /// Reads the clipboard's image with `wl-paste` and has the confined helper decode it (see
 /// `decode`).
+#[cfg(unix)]
 async fn paste_image() -> Pasted {
     let listed = clipboard(&["--list-types"], MAX_CLIPBOARD_TYPES_BYTES).await?;
     let format = String::from_utf8_lossy(&listed)
@@ -181,7 +236,46 @@ async fn paste_image() -> Pasted {
     if bytes.len() > decode::MAX_INPUT_BYTES {
         return Err(PasteFailure::Refused(Refusal::TooManyBytes));
     }
-    decode::decode(&bytes).await.map_err(|error| match error {
+    decoded(&bytes).await
+}
+
+/// Reads the clipboard's image, as pixels, and has the helper make it one to send (see
+/// `decode`). The clipboard's bitmap is decoded here, in the window, to be written again as a
+/// PNG: Windows offers it in formats of its own.
+#[cfg(windows)]
+async fn paste_image() -> Pasted {
+    let clipboard_failure = |error: arboard::Error| {
+        if matches!(error, arboard::Error::ContentNotAvailable) {
+            PasteFailure::NoImage
+        } else {
+            PasteFailure::Clipboard(error.to_string())
+        }
+    };
+    let pixels = arboard::Clipboard::new()
+        .and_then(|mut clipboard| clipboard.get_image())
+        .map_err(clipboard_failure)?;
+    let (Ok(width), Ok(height)) = (u32::try_from(pixels.width), u32::try_from(pixels.height))
+    else {
+        return Err(PasteFailure::Refused(Refusal::TooLarge));
+    };
+    let image =
+        image::RgbaImage::from_raw(width, height, pixels.bytes.into_owned()).ok_or_else(|| {
+            PasteFailure::Clipboard("the clipboard's image doesn't hold together".to_owned())
+        })?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut png, image::ImageFormat::Png)
+        .map_err(|error| PasteFailure::Clipboard(error.to_string()))?;
+    let bytes = png.into_inner();
+    if bytes.len() > decode::MAX_INPUT_BYTES {
+        return Err(PasteFailure::Refused(Refusal::TooManyBytes));
+    }
+    decoded(&bytes).await
+}
+
+/// Has the helper make an image to send of the clipboard's `bytes`.
+async fn decoded(bytes: &[u8]) -> Pasted {
+    decode::decode(bytes).await.map_err(|error| match error {
         decode::Error::Refused(refusal) => PasteFailure::Refused(refusal),
         error @ (decode::Error::Start(_)
         | decode::Error::NoPipes
@@ -196,6 +290,7 @@ async fn paste_image() -> Pasted {
 }
 
 /// Runs `wl-paste` with `args` and reads what it gives, up to `limit` bytes.
+#[cfg(unix)]
 async fn clipboard(args: &[&str], limit: usize) -> Result<Vec<u8>, PasteFailure> {
     let failed = |error: std::io::Error| PasteFailure::Clipboard(error.to_string());
     let mut child = tokio::process::Command::new("wl-paste")

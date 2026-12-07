@@ -1,8 +1,12 @@
 //! The ACP adapter (`edualcd --agy-adapter`): runs agy or opencode over the Agent Client
 //! Protocol for the daemon, in place of `claude`, with the session's inbox for other sessions.
+//!
+//! The adapter talks to its tool and to other sessions over Unix sockets, so it runs on Linux
+//! alone; on Windows the daemon still lists and reads agy's and opencode's sessions.
 
 mod agents;
 pub(crate) mod brain;
+#[cfg(unix)]
 mod inbox;
 mod listing;
 pub(crate) mod outbox;
@@ -14,45 +18,79 @@ pub(crate) use agents::Agent;
 pub(crate) use listing::{ExternalSession, ListingError, delete_session, list_sessions};
 pub(crate) use quotas::{QuotaError, agy_quotas};
 
+#[cfg(unix)]
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::ops::ControlFlow;
+#[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt as _;
+#[cfg(unix)]
 use std::path::PathBuf;
 
-use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::io::AsyncWriteExt as _;
+#[cfg(unix)]
+use tokio::io::{AsyncBufReadExt as _, BufReader};
+#[cfg(unix)]
 use tokio::net::UnixListener;
+#[cfg(unix)]
 use tokio::net::unix::OwnedWriteHalf;
+#[cfg(unix)]
 use tokio::process::ChildStdin;
+#[cfg(unix)]
 use tokio::signal::unix::{Signal, SignalKind, signal};
+#[cfg(unix)]
 use tokio::sync::mpsc;
 
+#[cfg(unix)]
 use crate::agent;
+#[cfg(unix)]
 use crate::external::agy;
+#[cfg(unix)]
 use crate::external::tool_input::StartSessionInput;
+#[cfg(unix)]
 use crate::external::wire::{BackgroundTask, System};
+#[cfg(unix)]
 use crate::folder::{Folder, FolderError};
+#[cfg(unix)]
 use crate::ids::{RequestId, SessionId};
+#[cfg(unix)]
 use crate::ipc::{self, ActId, Channel, Deframer, FromDaemon, PROTOCOL, SpawnedSession, ToDaemon};
+#[cfg(unix)]
 use crate::link::{NotGreeted, greeted};
+#[cfg(unix)]
 use crate::provider::{Conversation, FolderConfiguration, Launch, Origin, SignInWith};
+#[cfg(unix)]
 use crate::sessions::{ClaudeHome, MessagingName, same_repository};
+#[cfg(unix)]
 use crate::settings::{self, PeerMessages};
+#[cfg(unix)]
 use crate::trust;
+#[cfg(unix)]
 use agents::on_path;
+#[cfg(unix)]
 use listing::resolve_conversation;
+#[cfg(unix)]
 use outbox::{Job, Outcome, Places, SendArguments};
+#[cfg(unix)]
 use quotas::quotas;
+#[cfg(unix)]
 use translate::{CallId, Effect, Start, ToolServer, Translator};
 
 /// The first argument that makes this program an ACP session's adapter.
 pub const ADAPTER_FLAG: &str = "--agy-adapter";
 /// The first argument that makes it the messaging tool an agent starts.
 pub const TOOL_FLAG: &str = "--agy-tool";
+/// Why agy and opencode don't run on Windows.
+#[cfg(windows)]
+pub(crate) const NOT_ON_WINDOWS: &str = "agy and opencode run through edualc's ACP adapter, which needs Unix sockets: not on Windows yet";
 /// What a message line from a peer or the tool may hold, at most.
+#[cfg(unix)]
 const QUEUE: usize = 256;
 /// How long the agent gets to end once its input closed, before it is killed.
+#[cfg(unix)]
 const GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 /// The adapter's command line, as `spawn` writes it.
+#[cfg(unix)]
 #[derive(Debug, clap::Parser)]
 #[command(name = "edualcd --agy-adapter", disable_help_flag = true)]
 struct Args {
@@ -77,10 +115,12 @@ struct Args {
     spawned_by: Option<String>,
 }
 
+#[cfg(unix)]
 fn session_id(id: &str) -> Result<SessionId, String> {
     SessionId::try_from(id.to_owned()).map_err(|error| error.to_string())
 }
 
+#[cfg(unix)]
 #[derive(Debug, thiserror::Error)]
 enum Error {
     #[error("{0}")]
@@ -116,6 +156,7 @@ enum Error {
 }
 
 /// Runs the adapter until the window's side closes or the agent ends.
+#[cfg(unix)]
 pub fn run_adapter() -> std::process::ExitCode {
     match adapter() {
         Ok(()) => std::process::ExitCode::SUCCESS,
@@ -127,11 +168,27 @@ pub fn run_adapter() -> std::process::ExitCode {
     }
 }
 
+/// Says the adapter doesn't run here, as the window shows what it says on stderr.
+#[cfg(windows)]
+pub fn run_adapter() -> std::process::ExitCode {
+    eprintln!("edualc: {NOT_ON_WINDOWS}");
+    std::process::ExitCode::FAILURE
+}
+
 /// Runs the messaging tool the agent starts (see [`tool`]).
+#[cfg(unix)]
 pub fn run_tool() -> std::process::ExitCode {
     tool::run()
 }
 
+/// Says the messaging tool doesn't run here.
+#[cfg(windows)]
+pub fn run_tool() -> std::process::ExitCode {
+    eprintln!("edualc: {NOT_ON_WINDOWS}");
+    std::process::ExitCode::FAILURE
+}
+
+#[cfg(unix)]
 fn adapter() -> Result<(), Error> {
     let args = <Args as clap::Parser>::try_parse_from(std::env::args_os().skip(1))?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -143,11 +200,13 @@ fn adapter() -> Result<(), Error> {
 
 /// The session's folder in the runtime folder, for the messaging tool's socket, removed when
 /// dropped.
+#[cfg(unix)]
 #[derive(Debug)]
 struct Own {
     folder: PathBuf,
 }
 
+#[cfg(unix)]
 impl Own {
     fn make(agent: Agent) -> Result<Self, Error> {
         let runtime = dirs::runtime_dir().ok_or(Error::NoRuntime)?;
@@ -164,6 +223,7 @@ impl Own {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Own {
     fn drop(&mut self) {
         if let Err(error) = std::fs::remove_dir_all(&self.folder) {
@@ -174,6 +234,7 @@ impl Drop for Own {
 
 /// Returns how you want other sessions' messages let in, as the settings say now. Settings
 /// that can't be read ask about each new sender, so that nobody comes in unasked.
+#[cfg(unix)]
 fn peer_messages() -> PeerMessages {
     match settings::load() {
         Ok(settings) => settings.peer_messages,
@@ -185,6 +246,7 @@ fn peer_messages() -> PeerMessages {
 }
 
 /// What the loop is told.
+#[cfg(unix)]
 #[derive(Debug)]
 enum Heard {
     Window(Option<String>),
@@ -199,6 +261,7 @@ enum Heard {
     Quotas(Option<RequestId>, Result<agy::Quotas, QuotaError>),
 }
 
+#[cfg(unix)]
 async fn adapt(args: Args) -> Result<(), Error> {
     let Args {
         agent,
@@ -314,6 +377,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
 
 /// Returns the session's id and how it starts: new with `session_id`, a fork of `fork`, or
 /// `resume` continued.
+#[cfg(unix)]
 async fn starting(
     agent: Agent,
     session_id: Option<SessionId>,
@@ -352,6 +416,7 @@ async fn starting(
 
 /// Tells the loop each line `read` gives, and its end, as `heard_as` makes them; `None` from
 /// it tells nothing.
+#[cfg(unix)]
 async fn hear_lines<Read>(
     read: Read,
     heard: mpsc::Sender<Heard>,
@@ -378,6 +443,7 @@ async fn hear_lines<Read>(
 
 /// Tells the loop each post to the session's inbox, with how you want new senders let in as
 /// the settings say when it comes.
+#[cfg(unix)]
 async fn hear_posts(mut posts: mpsc::Receiver<inbox::IncomingPost>, heard: mpsc::Sender<Heard>) {
     while let Some(post) = posts.recv().await {
         let peer_messages = tokio::task::spawn_blocking(peer_messages)
@@ -391,6 +457,7 @@ async fn hear_posts(mut posts: mpsc::Receiver<inbox::IncomingPost>, heard: mpsc:
 
 /// Tells the loop each call of edualc's tool, numbered as they come, with where its answer
 /// goes.
+#[cfg(unix)]
 async fn hear_tool_calls(tools: UnixListener, heard: mpsc::Sender<Heard>) {
     let mut next = 0;
     loop {
@@ -417,6 +484,7 @@ async fn hear_tool_calls(tools: UnixListener, heard: mpsc::Sender<Heard>) {
 }
 
 /// The signals that end the adapter: the daemon's end, a terminal's.
+#[cfg(unix)]
 #[derive(Debug)]
 struct Ending {
     terminate: Signal,
@@ -424,6 +492,7 @@ struct Ending {
     hangup: Signal,
 }
 
+#[cfg(unix)]
 impl Ending {
     fn listen() -> std::io::Result<Self> {
         Ok(Self {
@@ -443,6 +512,7 @@ impl Ending {
 }
 
 /// Where the translator's effects go.
+#[cfg(unix)]
 #[derive(Debug)]
 struct Out {
     window: tokio::io::Stdout,
@@ -469,6 +539,7 @@ struct Out {
     heard: mpsc::Sender<Heard>,
 }
 
+#[cfg(unix)]
 impl Out {
     /// Gives the translator what the loop heard, and returns what it says to do; `Break` once
     /// the agent has ended.
@@ -716,6 +787,7 @@ impl Out {
     }
 }
 
+#[cfg(unix)]
 #[derive(Debug, thiserror::Error)]
 enum SpawnSessionError {
     #[error(transparent)]
@@ -740,6 +812,7 @@ enum SpawnSessionError {
 
 /// Connects to the running daemon and asks it to start a detached session within the caller's
 /// project or git worktrees.
+#[cfg(unix)]
 fn spawn_in_daemon(
     claude: &ClaudeHome,
     default_cwd: &std::path::Path,
@@ -826,7 +899,7 @@ async fn write_line(
     to.flush().await
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

@@ -1,6 +1,9 @@
-//! The window's line to its daemon over the Unix socket, the daemon started if none runs.
+//! The window's line to its daemon (see `ipc`), the daemon started if none runs.
 
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -13,6 +16,11 @@ use crate::link::{Inbox, Link, NotGreeted, QUEUE, greeted};
 
 /// How long a daemon just started gets to listen.
 const DAEMON_START: Duration = Duration::from_secs(3);
+/// Windows' process creation flags (`CREATE_NO_WINDOW`, `CREATE_NEW_PROCESS_GROUP`).
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
@@ -102,15 +110,20 @@ pub(crate) fn run(line: Line, events: Sender<Event>) -> Result<Link, Error> {
 fn start_daemon(folder: &Folder) -> Result<(), Error> {
     let program = std::env::current_exe()
         .map_err(Error::Start)?
-        .with_file_name("edualcd");
+        .with_file_name(format!("edualcd{}", std::env::consts::EXE_SUFFIX));
     let log = folder.log_file()?;
-    let mut daemon = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(log)
-        .process_group(0)
-        .spawn()
-        .map_err(Error::Start)?;
+        .stderr(log);
+    #[cfg(unix)]
+    command.process_group(0);
+    // A console of its own that isn't shown, which the programs it runs share: a terminal's
+    // Ctrl+C doesn't reach it, and none of them opens a window.
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+    let mut daemon = command.spawn().map_err(Error::Start)?;
     // Reaped when it ends, which is after this window, as a rule.
     std::thread::spawn(move || {
         if let Err(error) = daemon.wait() {

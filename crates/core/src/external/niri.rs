@@ -1,21 +1,21 @@
 //! niri's IPC on `$NIRI_SOCKET`, typed with only the fields read, as the `niri-ipc` crate's
 //! types require fields older releases don't send.
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 use std::io::{BufRead, BufReader, Read, Write};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 /// How long niri gets to take a request or answer it; a compositor that doesn't answer in this
 /// time isn't waited for.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 const PATIENCE: Duration = Duration::from_secs(2);
 /// The longest reply read: a window list of thousands of windows fits.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 const MAX_REPLY_BYTES: u64 = 4 * 1024 * 1024;
 
 /// niri's id for a window, valid while it is open.
@@ -62,8 +62,14 @@ pub enum Error {
     Refused(String),
 }
 
+/// Asks niri one thing; niri, a Wayland compositor, doesn't run on Windows.
+#[cfg(windows)]
+pub fn ask(_request: &Request) -> Result<Response, Error> {
+    Err(Error::NotRunning)
+}
+
 /// Asks niri one thing, on a connection of its own.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 pub fn ask(request: &Request) -> Result<Response, Error> {
     let socket = std::env::var_os("NIRI_SOCKET").ok_or(Error::NotRunning)?;
     let mut stream = UnixStream::connect(socket).map_err(Error::Socket)?;
@@ -81,7 +87,7 @@ pub fn ask(request: &Request) -> Result<Response, Error> {
     parse_reply(&reply)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(unix, test))]
 fn parse_reply(reply: &str) -> Result<Response, Error> {
     match serde_json::from_str::<Result<Response, String>>(reply).map_err(Error::Answer)? {
         Ok(response) => Ok(response),

@@ -29,7 +29,7 @@ pub(crate) fn optional_path() -> impl ValueGenerator<Output = Option<PathBuf>> {
 
 /// Returns a generator of times the system can hold.
 pub(crate) fn system_time() -> impl ValueGenerator<Output = SystemTime> {
-    produce::<u64>().map_gen(|seconds| UNIX_EPOCH + Duration::from_secs(seconds % (1 << 40)))
+    produce::<u64>().map_gen(|seconds| UNIX_EPOCH + Duration::from_secs(seconds % LATEST_SECONDS))
 }
 
 /// Returns a generator of a path or the reason it wasn't read.
@@ -45,9 +45,17 @@ pub(crate) fn created_result() -> impl ValueGenerator<Output = Result<PathBuf, C
 
 /// Returns a generator of times that may be left out.
 pub(crate) fn optional_system_time() -> impl ValueGenerator<Output = Option<SystemTime>> {
-    produce::<Option<u64>>()
-        .map_gen(|seconds| seconds.map(|value| UNIX_EPOCH + Duration::from_secs(value % (1 << 40))))
+    produce::<Option<u64>>().map_gen(|seconds| {
+        seconds.map(|value| UNIX_EPOCH + Duration::from_secs(value % LATEST_SECONDS))
+    })
 }
+
+/// The latest time generated, in seconds after 1970. Windows counts time in 100 ns from 1601
+/// in 64 bits, to the year 30828; Linux goes further.
+#[cfg(not(windows))]
+const LATEST_SECONDS: u64 = 1 << 40;
+#[cfg(windows)]
+const LATEST_SECONDS: u64 = 1 << 34;
 
 /// Returns a generator of uuids.
 pub(crate) fn uuid() -> impl ValueGenerator<Output = uuid::Uuid> {

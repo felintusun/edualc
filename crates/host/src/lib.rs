@@ -3,6 +3,15 @@
 // The window's modules, under the names this crate's modules know them by.
 use edualc_core::*;
 
+// On Windows the daemon reads agy's and opencode's sessions, but their adapter doesn't run
+// (see `acp`): what only the adapter uses is compiled, and unused.
+#[cfg_attr(
+    windows,
+    expect(
+        dead_code,
+        reason = "the ACP adapter runs on Linux alone; Windows compiles what only it uses"
+    )
+)]
 mod acp;
 mod daemon;
 pub mod demo;
