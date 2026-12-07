@@ -27,10 +27,15 @@ pub(crate) fn available_backends() -> Vec<Backend> {
 }
 
 pub(crate) fn is_available(backend: Backend) -> bool {
+    program_path(backend).is_some()
+}
+
+/// Returns where `backend`'s program is: on PATH, or named by `CLAUDE_BIN`.
+pub(crate) fn program_path(backend: Backend) -> Option<PathBuf> {
     match backend {
-        Backend::Claude => find_executable(&claude::program()).is_some(),
-        Backend::Agy => find_executable(OsStr::new("agy")).is_some(),
-        Backend::Opencode => find_executable(OsStr::new("opencode")).is_some(),
+        Backend::Claude => find_executable(&claude::program()),
+        Backend::Agy => find_executable(OsStr::new("agy")),
+        Backend::Opencode => find_executable(OsStr::new("opencode")),
     }
 }
 
@@ -39,10 +44,7 @@ fn find_executable(program: &OsStr) -> Option<PathBuf> {
     if as_path.components().count() > 1 {
         return as_path.is_file().then(|| as_path.to_path_buf());
     }
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file())
+    crate::on_path::find(program)
 }
 
 fn working_dir(cwd: Option<PathBuf>) -> PathBuf {

@@ -1,0 +1,13 @@
+id: spawn-through-command
+valid:
+  - |
+    let mut command = crate::spawn::command(&program);
+  - |
+    mod tests { fn start() { let command = tokio::process::Command::new("sh"); } }
+invalid:
+  - |
+    let child = Command::new(program).spawn();
+  - |
+    let mut command = tokio::process::Command::new(&program);
+  - |
+    let output = std::process::Command::new("agy").output();

@@ -23,6 +23,8 @@ pub mod ipc;
 pub mod line;
 pub mod link;
 pub mod markdown;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod on_path;
 pub mod overview;
 pub mod plan;
 pub mod present;

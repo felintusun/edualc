@@ -1,0 +1,20 @@
+id: spawn-through-command
+snapshots:
+  "let child = Command::new(program).spawn();\n":
+    labels:
+    - source: Command::new
+      style: primary
+      start: 12
+      end: 24
+  "let mut command = tokio::process::Command::new(&program);\n":
+    labels:
+    - source: tokio::process::Command::new
+      style: primary
+      start: 18
+      end: 46
+  "let output = std::process::Command::new(\"agy\").output();\n":
+    labels:
+    - source: std::process::Command::new
+      style: primary
+      start: 13
+      end: 39

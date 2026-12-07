@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 
 use crate::external::acp::{AgyArguments, AgyQuestion, RpcError, SwarmAction, ToolCall};
 use crate::external::tool_input::{
@@ -106,7 +106,7 @@ impl Agent {
 
     /// Starts the agent's `program` in `cwd`, with ACP on its stdio.
     pub(super) fn start(self, program: &Path, cwd: &Path) -> std::io::Result<Child> {
-        Command::new(program)
+        crate::spawn::command(program)
             .args(self.arguments())
             .current_dir(cwd)
             .stdin(Stdio::piped())
@@ -174,13 +174,10 @@ impl Agent {
     }
 }
 
-/// Finds `program` on PATH.
+/// Finds `program` on PATH; on Windows npm's `opencode.cmd` too, which Windows runs through its
+/// shell.
 pub(super) fn on_path(program: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|path| {
-        std::env::split_paths(&path)
-            .map(|folder| folder.join(program))
-            .find(|candidate| candidate.is_file())
-    })
+    crate::on_path::find(std::ffi::OsStr::new(program))
 }
 
 /// Reads the arguments of tool call `name`, as far as the agent has given them. None yet, or

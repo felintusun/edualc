@@ -3,8 +3,6 @@
 use std::path::PathBuf;
 use std::process::Stdio;
 
-use tokio::process::Command;
-
 use crate::external::agy;
 
 use super::agents::{Agent, on_path};
@@ -40,7 +38,7 @@ pub(super) async fn quotas(agent: Agent, cwd: PathBuf) -> Result<agy::Quotas, Qu
         .quotas_arguments()
         .ok_or(QuotaError::NoQuotas(agent))?;
     let program = on_path(agent.program()).ok_or(QuotaError::NotOnPath(agent))?;
-    let run = Command::new(program)
+    let run = crate::spawn::command(program)
         .args(arguments)
         .current_dir(cwd)
         .stdin(Stdio::null())

@@ -1,0 +1,20 @@
+id: spawn-through-command
+language: Rust
+severity: error
+message: "edualcd starts a program through `spawn::command`, which opens no console window on Windows"
+note: "A plain Command::new flashes a console window up whenever edualcd, or a window with --standalone, starts a console program on Windows. Tests start what they like."
+files:
+  - "**/host/src/**"
+ignores:
+  - "**/host/src/spawn.rs"
+rule:
+  all:
+    - kind: scoped_identifier
+      regex: '^((tokio|std)::process::)?Command::new$'
+    - not:
+        inside:
+          stopBy: end
+          kind: mod_item
+          has:
+            field: name
+            regex: '^tests$'

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use tokio::io::{AsyncBufReadExt as _, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStdin, ChildStdout};
 
 use crate::external::acp::{
     ClientCall, ClientCapabilities, ClientInfo, DeleteSessionParams, ElicitationCapabilities,
@@ -238,7 +238,7 @@ pub(crate) async fn delete_session(agent: Agent, id: &SessionId) -> Result<(), D
     };
     match agent {
         Agent::Agy => {
-            let mut command = Command::new(&program);
+            let mut command = crate::spawn::command(&program);
             command
                 .args(["conversations", "clean", "--yes", id.as_str()])
                 .stdin(Stdio::null())
