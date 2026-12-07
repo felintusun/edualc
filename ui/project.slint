@@ -3,7 +3,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FocusArea, LiveState, Program, SessionRow, SessionRowKind } from "types.slint";
-import { Clipboard, Focus, Nav, Session, Sessions } from "state.slint";
+import { Clipboard, Focus, Nav, Preferences, Session, Sessions } from "state.slint";
 import { AgentCount, AreaFence, Caption, Field, Icon, IconButton, LiveDot, Pressable, ProgramMark, Small, TextButton, Title } from "widgets.slint";
 
 // One of a session menu's choices.
@@ -89,6 +89,16 @@ component SessionMenu inherits Rectangle {
                     clicked => {
                         menu.close();
                         Sessions.open-folder(root.entry.id);
+                    }
+                }
+                SessionMenuItem {
+                    visible: Preferences.open-in != "";
+                    height: Preferences.open-in != "" ? Theme.row : 0px;
+                    text: Preferences.open-in;
+                    icon: @image-url("@lucide/code.svg");
+                    clicked => {
+                        menu.close();
+                        Sessions.open-in-editor(root.entry.id);
                     }
                 }
                 // Not under an `if`: there, Slint 1.20 reads the parent's properties in a popup

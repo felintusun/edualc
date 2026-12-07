@@ -1649,6 +1649,21 @@ pub(super) fn apply_preferences(
     if old.is_none_or(|old| old.notifications != new.notifications) {
         global.set_notifications(new.notifications.to_slint(images));
     }
+    match old {
+        Some(old) if old.editors != new.editors => {
+            if let Some(model) = resync(&global.get_editors(), &old.editors, &new.editors, images) {
+                global.set_editors(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_editors(new.editors.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.editor_index != new.editor_index) {
+        global.set_editor_index(new.editor_index.to_slint(images));
+    }
+    if old.is_none_or(|old| old.open_in != new.open_in) {
+        global.set_open_in(new.open_in.to_slint(images));
+    }
     if old.is_none_or(|old| old.peer_messages != new.peer_messages) {
         global.set_peer_messages(new.peer_messages.to_slint(images));
     }

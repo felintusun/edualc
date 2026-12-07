@@ -110,6 +110,8 @@ export global Session {
     in property <string> worktree-branch;
     // Opens the worktree in this window.
     callback open-worktree;
+    // Opens the folder the session works in, its worktree if it has one, in your editor.
+    callback open-in-editor;
     // Moves the session to a window of its own.
     callback pop-out;
     // The session can be named (Claude Code's `/rename`); the dialog asking for the name is open.
@@ -206,6 +208,8 @@ export global Sessions {
     callback open(string);
     // A session's folder in the file manager, by the session's id.
     callback open-folder(string);
+    // A session's folder in your editor, by the session's id.
+    callback open-in-editor(string);
     // Ends a session edualc's daemon runs, by its id.
     callback end(string);
     // Unfolds or folds older earlier sessions in the project list.
@@ -471,6 +475,13 @@ export global Preferences {
     // Whether desktop notifications fire when another session starts waiting for you.
     in property <bool> notifications: true;
     callback set-notifications(bool);
+    // The editors a session's folder can open in, by name, and the place of the one it opens in
+    // (-1 for none).
+    in property <[string]> editors;
+    in property <int> editor-index: -1;
+    callback choose-editor(int);
+    // "Open in" and the editor's name; empty while there is no editor to open in.
+    in property <string> open-in;
     in property <PeerMessages> peer-messages;
     callback choose-peer-messages(PeerMessages);
     // The language text with Han characters alone is drawn in, as in use (the one chosen, or

@@ -307,8 +307,11 @@ impl Frontend for PageFrontend {
             Seat::Notify { summary, body } => platform::notify(&summary, &body),
             Seat::PasteImage => platform::paste_image(self.view),
             // The page doesn't offer these: a folder is typed, and a page opens no file manager
-            // and brings forward no other program's window.
-            Seat::PickFolder(_) | Seat::FocusWindowOf { .. } | Seat::OpenFolder(_) => {
+            // or editor and brings forward no other program's window.
+            Seat::PickFolder(_)
+            | Seat::FocusWindowOf { .. }
+            | Seat::OpenFolder(_)
+            | Seat::OpenInEditor { .. } => {
                 tracing::debug!(?seat, "not offered on a page");
             }
         }

@@ -187,6 +187,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     usage.on_refresh(actions.on(|| Action::RefreshUsage));
     usage.on_select_tab(actions.on_index(Action::SelectUsageTab));
     session.on_open_worktree(actions.on(|| Action::OpenWorktree));
+    session.on_open_in_editor(actions.on(|| Action::OpenInEditor));
     session.on_pop_out(actions.on(|| Action::PopOut));
     let theme = window.global::<Theme>();
     theme.on_choose_look({
@@ -238,6 +239,9 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
         let actions = actions.clone();
         move |enabled| actions.send(Action::Notifications(enabled))
     });
+    window
+        .global::<Preferences>()
+        .on_choose_editor(actions.on_index(Action::ChooseEditor));
     window
         .global::<Preferences>()
         .on_shut_down(actions.on(|| Action::ShutDown));
@@ -343,6 +347,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     });
     sessions.on_open(actions.on_session(Action::OpenSession));
     sessions.on_open_folder(actions.on_session(Action::OpenSessionFolder));
+    sessions.on_open_in_editor(actions.on_session(Action::OpenSessionInEditor));
     sessions.on_end(actions.on_session(Action::EndSession));
     sessions.on_toggle_older(actions.on(|| Action::ToggleOlderSessions));
     sessions.on_clean_up({

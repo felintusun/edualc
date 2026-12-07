@@ -11,6 +11,7 @@ use async_channel::{Receiver, Sender};
 use crate::agent::{Agent, Output};
 use crate::chat::{Change, Chat, ImageKey};
 use crate::decode::{Picture, Pixels};
+use crate::editor::Editor;
 use crate::external::wire::{self, ControlRequest, ToolName, TranscriptLine};
 use crate::folder::Folder;
 use crate::ids::{PromptId, RequestId, SessionId};
@@ -39,6 +40,7 @@ mod folder_trust;
 mod images;
 mod limits;
 mod modes;
+mod open_in;
 mod peek;
 mod places;
 mod process;
@@ -341,6 +343,10 @@ pub enum Action {
     OpenSession(SessionId),
     /// Opens the folder a session works in, its worktree if it has one, in the file manager.
     OpenSessionFolder(SessionId),
+    /// Opens the folder a session works in, its worktree if it has one, in your editor.
+    OpenSessionInEditor(SessionId),
+    /// Opens the folder the session shown works in, its worktree if it has one, in your editor.
+    OpenInEditor,
     /// Ends a session edualc's daemon runs, here or in another window.
     EndSession(SessionId),
     /// Takes a session off the open ones on the start page.
@@ -491,6 +497,8 @@ pub enum Action {
     PeerMessages(settings::PeerMessages),
     /// Turns desktop notifications when another session waits for you on or off.
     Notifications(bool),
+    /// Sets the editor folders open in, by its place among those offered.
+    ChooseEditor(usize),
     /// Reads each program's own default model and mode and asks each program for its options.
     LoadProgramDefaults,
     /// Writes a program's default model to its own settings file (`0` clears to program default).
@@ -1221,6 +1229,8 @@ pub struct App<F: Frontend> {
     default_backend: provider::Backend,
     /// The programs on PATH when the window connected.
     available_backends: Vec<provider::Backend>,
+    /// The editors on the window's PATH as it opened.
+    found_editors: Vec<Editor>,
     /// What the start-page project filter holds.
     start_filter: String,
     /// What the list of sessions is narrowed to.
@@ -1297,6 +1307,7 @@ impl<F: Frontend> App<F> {
             text_size: desktop_text_size,
             backends: available_backends,
             claude_home,
+            editors: found_editors,
         } = desktop_found;
         let mut view = Presenter::new(frontend, finds_windows);
         let (settings, settings_problem) = match settings {
@@ -1320,6 +1331,8 @@ impl<F: Frontend> App<F> {
         view.set_peer_messages(settings.peer_messages);
         view.set_notifications(settings.notifications);
         view.set_han_language(settings.han_language());
+        let editor_choices = open_in::Choices::of(&found_editors, settings.editor.as_ref());
+        view.set_editors(&editor_choices.offered, editor_choices.chosen);
         let location = match cwd {
             Some(cwd) => Location::Session(cwd),
             None => Location::Start,
@@ -1382,6 +1395,7 @@ impl<F: Frontend> App<F> {
             claude_home,
             default_backend: backend,
             available_backends,
+            found_editors,
             start_filter: String::new(),
             session_filter: String::new(),
             show_older_sessions: false,
@@ -1699,6 +1713,8 @@ impl<F: Frontend> App<F> {
                     self.view.seat(Seat::OpenFolder(folder));
                 }
             }
+            Action::OpenSessionInEditor(id) => self.open_session_in_editor(&id),
+            Action::OpenInEditor => self.open_in_editor(),
             Action::EndSession(id) => {
                 if let Some(hosted) = self.hosted.iter().find(|hosted| hosted.session == id)
                     && link::send(&self.link, ToDaemon::EndHosted { hosted: hosted.id }).is_err()
@@ -1916,6 +1932,7 @@ impl<F: Frontend> App<F> {
                 self.view.set_notifications(enabled);
                 self.change_settings(settings::Change::Notifications(enabled));
             }
+            Action::ChooseEditor(index) => self.choose_editor(index),
             Action::LoadProgramDefaults => self.load_program_defaults(),
             Action::SetProgramDefaultModel { backend, index } => {
                 self.set_program_default_model(backend, index);
@@ -2491,23 +2508,27 @@ pub struct Desktop {
     backends: Vec<provider::Backend>,
     /// Claude Code's folder, for a window on the daemon's machine, which can read it.
     claude_home: Option<ClaudeHome>,
+    /// The editors on this window's PATH; none where the window can't start programs.
+    editors: Vec<Editor>,
 }
 
 impl Desktop {
     /// Takes what the daemon told, the desktop's text size in logical pixels, whether other
-    /// programs' windows can be found here, and Claude Code's folder if this window shares the
-    /// daemon's machine.
+    /// programs' windows can be found here, Claude Code's folder if this window shares the
+    /// daemon's machine, and the editors it can start.
     pub fn of(
         greeting: &link::Greeting,
         text_size: f32,
         finds_windows: bool,
         claude_home: Option<ClaudeHome>,
+        editors: Vec<Editor>,
     ) -> Self {
         Self {
             finds_windows,
             text_size,
             backends: greeting.backends.clone(),
             claude_home,
+            editors,
         }
     }
 
@@ -2519,6 +2540,7 @@ impl Desktop {
             text_size,
             backends: vec![provider::Backend::Claude],
             claude_home: None,
+            editors: Vec::new(),
         }
     }
 }
@@ -2654,6 +2676,7 @@ mod tests {
                     text_size: 14.0,
                     backends: vec![provider::Backend::Claude],
                     claude_home: None,
+                    editors: Vec::new(),
                 },
                 Ok(Settings::default()),
                 Start {
@@ -4269,6 +4292,14 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     impl TestApp {
         fn start(cwd: Option<PathBuf>, settings: Settings) -> Self {
+            Self::start_with_editors(cwd, settings, Vec::new())
+        }
+
+        fn start_with_editors(
+            cwd: Option<PathBuf>,
+            settings: Settings,
+            editors: Vec<Editor>,
+        ) -> Self {
             let (events_tx, events_rx) = async_channel::bounded(64);
             let (link_tx, link_rx) = async_channel::bounded(link::QUEUE);
             let (nav_tx, nav_rx) = std::sync::mpsc::channel();
@@ -4289,6 +4320,7 @@ mod tests {
                     text_size: 14.0,
                     backends: vec![provider::Backend::Claude],
                     claude_home: None,
+                    editors,
                 },
                 Ok(settings),
                 Start {
@@ -5326,6 +5358,74 @@ mod tests {
             .map(|c| c.name.as_str())
             .collect();
         assert_eq!(names, ["init", "review"]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_folder_opens_in_the_editor_chosen_else_the_first_found() {
+        let cwd = PathBuf::from("/work/app");
+        let mut test = TestApp::start_with_editors(
+            Some(cwd.clone()),
+            Settings::default(),
+            vec![Editor::VsCode, Editor::Zed],
+        );
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        let preferences = test.latest_preferences();
+        assert_eq!(preferences.editors, ["VS Code", "Zed"]);
+        assert_eq!(preferences.editor_index, 0);
+        assert_eq!(preferences.open_in, "Open in VS Code");
+        test.drain_seats();
+        test.send(Event::Action(Action::OpenInEditor));
+        assert_eq!(
+            test.drain_seats(),
+            [Seat::OpenInEditor {
+                editor: Editor::VsCode,
+                folder: cwd.clone(),
+            }]
+        );
+
+        test.drain_daemon();
+        test.send(Event::Action(Action::ChooseEditor(1)));
+        assert!(test.drain_daemon().iter().any(|sent| matches!(
+            sent,
+            ToDaemon::ChangeSettings(settings::Change::Editor(Editor::Zed))
+        )));
+        assert_eq!(test.latest_preferences().editor_index, 1);
+        assert_eq!(test.latest_preferences().open_in, "Open in Zed");
+        test.send(Event::Action(Action::OpenInEditor));
+        assert_eq!(
+            test.drain_seats(),
+            [Seat::OpenInEditor {
+                editor: Editor::Zed,
+                folder: cwd,
+            }]
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_editor_kept_but_not_found_is_offered_and_none_offers_nothing() {
+        let cwd = PathBuf::from("/work/app");
+        let kate = Editor::Other(PathBuf::from("/opt/kate/bin/kate"));
+        let settings = Settings {
+            editor: Some(kate),
+            ..Settings::default()
+        };
+        let mut test = TestApp::start_with_editors(Some(cwd.clone()), settings, vec![Editor::Zed]);
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        let preferences = test.latest_preferences();
+        assert_eq!(preferences.editors, ["Zed", "kate"]);
+        assert_eq!(preferences.editor_index, 1);
+        assert_eq!(preferences.open_in, "Open in kate");
+
+        let mut test = TestApp::start(Some(cwd), Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        let preferences = test.latest_preferences();
+        assert!(preferences.editors.is_empty());
+        assert_eq!(preferences.open_in, "");
+        test.drain_seats();
+        test.send(Event::Action(Action::OpenInEditor));
+        assert_eq!(test.drain_seats(), []);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

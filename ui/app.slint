@@ -3420,6 +3420,31 @@ export component AppWindow inherits Window {
                                     }
                                     if Session.context != "": ContextMeter { }
                                 }
+                                if Preferences.open-in != "": Pressable {
+                                    height: Theme.chip;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Theme.radius-m;
+                                    accessible-label: Session.worktree-name != "" ? Preferences.open-in + ": the worktree " + Session.worktree-name : Preferences.open-in;
+                                    clicked => { Session.open-in-editor(); }
+                                    HorizontalLayout {
+                                        padding-left: Theme.space-s;
+                                        padding-right: Theme.space-s;
+                                        spacing: Theme.space-xs;
+                                        Icon {
+                                            source: @image-url("@lucide/code.svg");
+                                            tint: Theme.text-secondary;
+                                            width: Theme.icon-small;
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                        if !root.tight: Text {
+                                            text: Preferences.open-in;
+                                            color: Theme.text-secondary;
+                                            font-size: 1rem * Theme.small;
+                                            vertical-alignment: center;
+                                            accessible-role: none;
+                                        }
+                                    }
+                                }
                                 if Session.can-rename: Pressable {
                                     height: Theme.chip;
                                     y: (parent.height - self.height) / 2;

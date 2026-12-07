@@ -1,0 +1,76 @@
+//! Opening a session's folder in your editor.
+
+use std::path::PathBuf;
+
+use super::App;
+use crate::editor::Editor;
+use crate::ids::SessionId;
+use crate::present::{Frontend, Seat};
+use crate::settings;
+
+/// The editors Settings offers, and the one folders open in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Choices {
+    pub(super) offered: Vec<Editor>,
+    /// Its place in `offered`.
+    pub(super) chosen: Option<usize>,
+}
+
+impl Choices {
+    /// Offers the editors `found`, and the one `kept` in the settings if it isn't among them.
+    /// Folders open in the one kept, else in the first found.
+    pub(super) fn of(found: &[Editor], kept: Option<&Editor>) -> Self {
+        let mut offered = found.to_vec();
+        if let Some(kept) = kept
+            && !offered.contains(kept)
+        {
+            offered.push(kept.clone());
+        }
+        let chosen = match kept {
+            Some(kept) => offered.iter().position(|editor| editor == kept),
+            None => (!offered.is_empty()).then_some(0),
+        };
+        Self { offered, chosen }
+    }
+
+    fn chosen(&self) -> Option<&Editor> {
+        self.chosen.and_then(|index| self.offered.get(index))
+    }
+}
+
+impl<F: Frontend> App<F> {
+    fn editor_choices(&self) -> Choices {
+        Choices::of(&self.found_editors, self.settings.editor.as_ref())
+    }
+
+    pub(super) fn choose_editor(&mut self, index: usize) {
+        let Some(editor) = self.editor_choices().offered.get(index).cloned() else {
+            return;
+        };
+        self.change_settings(settings::Change::Editor(editor));
+        let choices = self.editor_choices();
+        self.view.set_editors(&choices.offered, choices.chosen);
+    }
+
+    pub(super) fn open_session_in_editor(&mut self, id: &SessionId) {
+        if let Some(folder) = self.session_folder(id) {
+            self.open_folder_in_editor(folder);
+        }
+    }
+
+    pub(super) fn open_in_editor(&mut self) {
+        let folder = match self.status.session_id.clone() {
+            Some(id) => self.session_folder(&id),
+            None => self.location.cwd().map(std::path::Path::to_path_buf),
+        };
+        if let Some(folder) = folder {
+            self.open_folder_in_editor(folder);
+        }
+    }
+
+    fn open_folder_in_editor(&mut self, folder: PathBuf) {
+        if let Some(editor) = self.editor_choices().chosen().cloned() {
+            self.view.seat(Seat::OpenInEditor { editor, folder });
+        }
+    }
+}

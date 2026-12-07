@@ -216,6 +216,20 @@ transcript can continue it anyway. A session that isn't open in any window ends 
 without activity, or when you shut down edualc's daemon; it stays under **Open** on the start page
 until you close it.
 
+### Open in your editor
+
+**Open in** in a session's top bar, or in a session's menu, opens the folder it works in, its
+worktree if it has one, in your editor or IDE. edualc looks for VS Code (`code`), Cursor, Zed,
+Sublime Text (`subl`), IntelliJ IDEA and RustRover on PATH as the window opens, and Settings →
+Sessions lists those it found; it uses the first until you choose one. Another program can be named
+in `config.toml`, by its path or its name on PATH:
+
+```toml
+editor = { other = "C:/Program Files/Notepad++/notepad++.exe" }
+```
+
+It gets the folder as its one argument. A window in a browser offers none.
+
 ### Rename
 
 **Rename** in a Claude Code session's top bar, or `/rename`, names the session. Claude Code keeps
@@ -425,8 +439,9 @@ The settings are in five tabs:
   it, comments too. Terminal sessions use the same defaults.
 - **Sessions:** whether desktop notifications fire when another session starts waiting for you,
   whether messages from other sessions come in at once or wait until you let each
-  new sender in (see [Messages that wait to be let in](#messages-that-wait-to-be-let-in)), and the
-  folder **New project…** makes new projects in.
+  new sender in (see [Messages that wait to be let in](#messages-that-wait-to-be-let-in)), the
+  editor folders open in (see [Open in your editor](#open-in-your-editor)), and the folder
+  **New project…** makes new projects in.
 - **Account:** your Claude Code sign-in details, and an Anthropic API key to store in your
   keyring or remove.
 - **Daemon:** shut down edualc's daemon. It runs the sessions of every window, and a newly

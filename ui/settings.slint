@@ -394,6 +394,22 @@ export component SettingsPanel inherits Rectangle {
                         height: Theme.space-m;
                     }
                     Heading {
+                        text: "Editor";
+                    }
+                    Explanation {
+                        text: Preferences.editors.length > 0
+                            ? "A session's menu and its top bar open its folder in it."
+                            : "None of VS Code, Cursor, Zed, Sublime Text, IntelliJ IDEA and RustRover is on PATH. Another can be named in config.toml (see the docs).";
+                    }
+                    for editor[index] in Preferences.editors: Choice {
+                        title: editor;
+                        chosen: index == Preferences.editor-index;
+                        clicked => { Preferences.choose-editor(index); }
+                    }
+                    Rectangle {
+                        height: Theme.space-m;
+                    }
+                    Heading {
                         text: "New projects";
                     }
                     HorizontalLayout {

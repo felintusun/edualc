@@ -314,6 +314,17 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.notifications = enabled;
     }
 
+    /// Offers the editors a folder can open in; `chosen` is the place of the one it opens in.
+    pub(crate) fn set_editors(&mut self, offered: &[crate::editor::Editor], chosen: Option<usize>) {
+        self.preferences.editors = offered.iter().map(crate::editor::Editor::name).collect();
+        self.preferences.editor_index = chosen
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1);
+        self.preferences.open_in = chosen
+            .and_then(|index| offered.get(index))
+            .map_or_else(String::new, |editor| format!("Open in {}", editor.name()));
+    }
+
     /// Updates the Programs tab rows in Settings from each installed program's saved defaults
     /// and choices.
     pub(crate) fn set_program_defaults(&mut self, entries: &[crate::app::ProgramDefaultState]) {

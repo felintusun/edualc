@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::cjk::CjkLanguage;
+use crate::editor::Editor;
 use crate::ids::SessionId;
 use crate::provider::Backend;
 
@@ -42,6 +43,8 @@ pub struct Settings {
     pub peer_messages: PeerMessages,
     /// Whether desktop notifications fire when another session starts waiting for you.
     pub notifications: bool,
+    /// The editor a session's folder opens in; `None` for the first one found on PATH.
+    pub editor: Option<Editor>,
     /// Project folders pinned, hidden or removed on the start page.
     #[cfg_attr(test, generator(crate::ipc::generate::project_marks()))]
     pub project_marks: BTreeMap<PathBuf, ProjectMark>,
@@ -168,6 +171,7 @@ impl Default for Settings {
             han_text: None,
             peer_messages: PeerMessages::default(),
             notifications: true,
+            editor: None,
             project_marks: BTreeMap::new(),
             project_sort: ProjectSort::default(),
             show_hidden_projects: false,
@@ -266,6 +270,7 @@ pub enum Change {
     NotForClaudeCode(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     PeerMessages(PeerMessages),
     Notifications(bool),
+    Editor(Editor),
     TogglePinProject(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     ToggleHideProject(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     /// Takes a folder off the start page, its files and transcripts kept, until it is opened
@@ -312,6 +317,7 @@ impl Settings {
             }
             Change::PeerMessages(peer_messages) => self.peer_messages = peer_messages,
             Change::Notifications(enabled) => self.notifications = enabled,
+            Change::Editor(editor) => self.editor = Some(editor),
             Change::TogglePinProject(folder) => self.toggle_mark(folder, ProjectMark::Pinned),
             Change::ToggleHideProject(folder) => self.toggle_mark(folder, ProjectMark::Hidden),
             Change::RemoveProject(folder) => {
@@ -358,6 +364,7 @@ struct Config {
     new_projects_in: Option<PathBuf>,
     peer_messages: PeerMessages,
     notifications: bool,
+    editor: Option<Editor>,
     project_sort: ProjectSort,
 }
 
@@ -380,6 +387,7 @@ impl From<&Settings> for Config {
             new_projects_in: settings.new_projects_in.clone(),
             peer_messages: settings.peer_messages,
             notifications: settings.notifications,
+            editor: settings.editor.clone(),
             project_sort: settings.project_sort,
         }
     }
@@ -398,6 +406,7 @@ enum ConfigKey {
     NewProjectsIn,
     PeerMessages,
     Notifications,
+    Editor,
     ProjectSort,
 }
 
@@ -447,6 +456,7 @@ impl Settings {
             han_text: config.han_text,
             peer_messages: config.peer_messages,
             notifications: config.notifications,
+            editor: config.editor,
             project_marks: state.project_marks,
             project_sort: config.project_sort,
             show_hidden_projects: state.show_hidden_projects,
@@ -470,6 +480,7 @@ impl Change {
             Self::NewProjectsIn(_) => Some(ConfigKey::NewProjectsIn),
             Self::PeerMessages(_) => Some(ConfigKey::PeerMessages),
             Self::Notifications(_) => Some(ConfigKey::Notifications),
+            Self::Editor(_) => Some(ConfigKey::Editor),
             Self::ProjectSort(_) => Some(ConfigKey::ProjectSort),
             Self::ComposerHeight(_)
             | Self::Trust(_)
@@ -552,6 +563,7 @@ impl From<Legacy> for Settings {
             han_text: legacy.han_text,
             peer_messages: legacy.peer_messages,
             notifications: true,
+            editor: None,
             project_marks,
             project_sort: legacy.project_sort,
             show_hidden_projects: legacy.show_hidden_projects,
@@ -970,6 +982,7 @@ new_projects_in = \"/work\"
             Change::NewProjectsIn(Some(PathBuf::from("/work"))),
             Change::PeerMessages(PeerMessages::LetAllIn),
             Change::Notifications(false),
+            Change::Editor(Editor::Other(PathBuf::from("/opt/kate/bin/kate"))),
             Change::ProjectSort(ProjectSort::Recent),
         ];
         let mut expected = Settings::default();
@@ -1025,6 +1038,18 @@ new_projects_in = \"/work\"
             assert_eq!(mode(&paths.state), 0o600);
         }
         std::fs::remove_dir_all(&dir).expect("cleaned up");
+    }
+
+    #[test]
+    fn an_editor_is_written_as_the_docs_show() {
+        let known: Config = toml_edit::de::from_str("editor = \"vscode\"").expect("parses");
+        assert_eq!(known.editor, Some(Editor::VsCode));
+        let other: Config =
+            toml_edit::de::from_str("editor = { other = \"/opt/kate/bin/kate\" }").expect("parses");
+        assert_eq!(
+            other.editor,
+            Some(Editor::Other(PathBuf::from("/opt/kate/bin/kate")))
+        );
     }
 
     #[test]

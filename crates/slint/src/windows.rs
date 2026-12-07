@@ -197,6 +197,8 @@ fn open(
         opener.text_size,
         crate::seat::finds_windows(),
         opener.claude.clone(),
+        std::env::var_os("PATH")
+            .map_or_else(Vec::new, |path| crate::editor::Editor::found_on(&path)),
     );
     let (events, received) = async_channel::unbounded();
     let link = connect::run(line, events.clone())?;

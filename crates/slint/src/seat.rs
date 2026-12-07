@@ -15,6 +15,7 @@ use tokio::io::AsyncReadExt;
 use crate::app::Event;
 use crate::decode::{self, Refusal};
 use crate::desktop;
+use crate::editor::Editor;
 use crate::ipc::{ActId, PasteFailure, Pasted};
 use crate::present::Seat;
 
@@ -99,7 +100,39 @@ async fn done(seat: Seat) -> Option<Event> {
             .err()
             .map(|error| Event::SeatFailed(error.to_string())),
         Seat::OpenFolder(folder) => open_folder(&folder).await.err().map(Event::SeatFailed),
+        Seat::OpenInEditor { editor, folder } => open_in_editor(&editor, &folder)
+            .err()
+            .map(Event::SeatFailed),
     }
+}
+
+/// Starts `editor` on `folder`.
+///
+/// # Errors
+/// What to tell: the editor isn't on PATH any more, or didn't start.
+fn open_in_editor(editor: &Editor, folder: &Path) -> Result<(), String> {
+    let name = editor.name();
+    let shown = folder.display();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let program = editor
+        .program_on(&path)
+        .ok_or_else(|| format!("couldn't open {shown} in {name}: it isn't on PATH"))?;
+    let mut command = std::process::Command::new(&program);
+    command
+        .arg(folder)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    // `CREATE_NO_WINDOW`: a launcher such as `code.cmd` runs in a console, which would flash up.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("couldn't open {shown} in {name}: {error}"))?;
+    // We wait for it on a thread of its own: an editor that stays in the foreground would be
+    // left unreaped when it ends.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Opens a folder in Explorer.
