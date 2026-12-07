@@ -6,7 +6,6 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
-use tokio::process::Command;
 
 use crate::claude;
 use crate::external::wire::{
@@ -83,7 +82,7 @@ async fn query_claude(cwd: PathBuf) -> ProviderUsage {
     let Some(program) = find_executable(&claude::program()) else {
         return ProviderUsage::Unavailable;
     };
-    let mut command = Command::new(program);
+    let mut command = crate::spawn::command(program);
     command.args([
         "-p",
         "--input-format",

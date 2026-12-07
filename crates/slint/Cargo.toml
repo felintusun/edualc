@@ -43,6 +43,8 @@ tracing-subscriber.workspace = true
 clap.workspace = true
 rfd = "0.18"
 tokio.workspace = true
+# The daemon, run in the window's own process with --standalone (`connect::within`).
+edualc-host.workspace = true
 
 # The desktop the window is on (`seat`, `appearance`): links through the OpenURI portal, GNOME's
 # text size through the Settings portal, notifications over D-Bus, the folder picker, all

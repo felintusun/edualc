@@ -114,6 +114,106 @@ pub fn run(options: Options) -> std::process::ExitCode {
     }
 }
 
+/// Runs the daemon in this process for the one window at the other end of `line`: no socket, no
+/// network, no other window. It ends as the window hangs up, and its sessions with it.
+pub fn run_within(line: Line) -> std::process::ExitCode {
+    let Some(claude) = ClaudeHome::of_user() else {
+        tracing::error!(
+            "no folder of Claude Code's: neither $CLAUDE_CONFIG_DIR nor a home folder is set"
+        );
+        return std::process::ExitCode::FAILURE;
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            tracing::error!(%error, "no runtime");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    runtime.block_on(async {
+        let actors = Actors::start(claude);
+        window_over(line, WindowId::default().next(), actors.shared.clone()).await;
+        actors.stop().await;
+    });
+    std::process::ExitCode::SUCCESS
+}
+
+/// The daemon's actors, which every window's connection reaches through [`Shared`].
+struct Actors {
+    shared: Shared,
+    /// How many sessions the hub runs; closed as it ends.
+    sessions: watch::Receiver<usize>,
+    hub_task: tokio::task::JoinHandle<Hub>,
+    keeper_task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Actors {
+    /// Starts the hub and the keepers, on the runtime this is called in.
+    fn start(claude: ClaudeHome) -> Self {
+        let (hub, requests) = mpsc::channel(QUEUE);
+        let (running, sessions) = watch::channel(0usize);
+        // With no state folder, nothing keeps the changes, and what is sent for them is dropped.
+        let (keeper, jobs) = mpsc::channel(QUEUE);
+        let keeper_task =
+            snapshots::home().map(|home| tokio::spawn(snapshots::keep(home, claude.clone(), jobs)));
+        let (catalog, catalog_queries) = mpsc::channel(QUEUE);
+        tokio::spawn(files::keep_catalog(catalog_queries));
+        let hub_task = tokio::spawn(Hub::default().event_loop(
+            requests,
+            running,
+            tokio::runtime::Handle::current(),
+            keeper.clone(),
+            catalog.clone(),
+        ));
+        let (settings_keeper, settings_changes) = mpsc::channel(QUEUE);
+        tokio::spawn(files::keep_settings(settings_changes));
+        let (defaults_keeper, default_changes) = mpsc::channel(QUEUE);
+        tokio::spawn(files::keep_program_defaults(
+            claude.clone(),
+            default_changes,
+        ));
+        Self {
+            shared: Shared {
+                hub,
+                keeper,
+                settings_keeper,
+                defaults_keeper,
+                catalog,
+                claude,
+            },
+            sessions,
+            hub_task,
+            keeper_task,
+        }
+    }
+
+    /// Ends the hub, which ends its sessions, and is awaited; then the keeper, once they have
+    /// sent it their last turns. The windows' connections, which hold [`Shared`] too, are
+    /// gone by now.
+    async fn stop(self) {
+        let Self {
+            shared: Shared { hub, keeper, .. },
+            hub_task,
+            keeper_task,
+            ..
+        } = self;
+        drop(hub);
+        if let Err(error) = hub_task.await {
+            tracing::error!(%error, "the hub failed");
+        }
+        drop(keeper);
+        if let Some(Err(error)) = match keeper_task {
+            Some(task) => Some(task.await),
+            None => None,
+        } {
+            tracing::error!(%error, "the changes' keeper failed");
+        }
+    }
+}
+
 /// Takes windows as they connect, until no window and no session is left for [`IDLE`].
 async fn serve(
     listener: ipc::Listener,
@@ -137,36 +237,9 @@ async fn serve(
         taken
     });
     let (listener, _lock) = listener.into_tokio()?;
-    let (hub, requests) = mpsc::channel(QUEUE);
-    let (running, mut sessions) = watch::channel(0usize);
-    // With no state folder, nothing keeps the changes, and what is sent for them is dropped.
-    let (keeper, jobs) = mpsc::channel(QUEUE);
-    let keeper_task =
-        snapshots::home().map(|home| tokio::spawn(snapshots::keep(home, claude.clone(), jobs)));
-    let (catalog, catalog_queries) = mpsc::channel(QUEUE);
-    tokio::spawn(files::keep_catalog(catalog_queries));
-    let hub_task = tokio::spawn(Hub::default().event_loop(
-        requests,
-        running,
-        tokio::runtime::Handle::current(),
-        keeper.clone(),
-        catalog.clone(),
-    ));
-    let (settings_keeper, settings_changes) = mpsc::channel(QUEUE);
-    tokio::spawn(files::keep_settings(settings_changes));
-    let (defaults_keeper, default_changes) = mpsc::channel(QUEUE);
-    tokio::spawn(files::keep_program_defaults(
-        claude.clone(),
-        default_changes,
-    ));
-    let shared = Shared {
-        hub,
-        keeper,
-        settings_keeper,
-        defaults_keeper,
-        catalog,
-        claude,
-    };
+    let actors = Actors::start(claude);
+    let shared = actors.shared.clone();
+    let mut sessions = actors.sessions.clone();
     let mut windows = JoinSet::new();
     let mut last_window = WindowId::default();
     let mut quiet_since = Some(Instant::now());
@@ -226,20 +299,8 @@ async fn serve(
             (false, _) => None,
         };
     }
-    // The hub's requests close; it ends its sessions, and is awaited; then the keeper, once
-    // they have sent it their last turns.
-    let Shared { hub, keeper, .. } = shared;
-    drop(hub);
-    if let Err(error) = hub_task.await {
-        tracing::error!(%error, "the hub failed");
-    }
-    drop(keeper);
-    if let Some(Err(error)) = match keeper_task {
-        Some(task) => Some(task.await),
-        None => None,
-    } {
-        tracing::error!(%error, "the changes' keeper failed");
-    }
+    drop(shared);
+    actors.stop().await;
     Ok(())
 }
 
@@ -279,6 +340,30 @@ mod tests {
     };
     use crate::provider::{Conversation, FolderConfiguration, Launch, SignInWith};
     use crate::spawn;
+
+    #[test]
+    fn a_daemon_within_the_window_greets_it_and_ends_as_it_closes() {
+        let (line, asks, mut says) = Line::pair();
+        let daemon = std::thread::spawn(move || run_within(line));
+        asks.blocking_send(ToDaemon::Hello {
+            protocol: ipc::PROTOCOL,
+        })
+        .expect("sent");
+        assert!(matches!(
+            says.blocking_recv(),
+            Some(FromDaemon::Hello { protocol, .. }) if protocol == ipc::PROTOCOL
+        ));
+        assert!(matches!(
+            says.blocking_recv(),
+            Some(FromDaemon::Hosted(hosted)) if hosted.is_empty()
+        ));
+        drop(asks);
+        while says.blocking_recv().is_some() {}
+        assert_eq!(
+            daemon.join().expect("the daemon ran"),
+            std::process::ExitCode::SUCCESS
+        );
+    }
 
     #[tokio::test]
     async fn a_line_over_the_network_is_greeted() {

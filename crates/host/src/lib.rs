@@ -27,4 +27,4 @@ mod usage;
 // an ACP session's adapter or its messaging tool. The image decoder's helper is the window's
 // crate's (`edualc_core::decode`).
 pub use acp::{ADAPTER_FLAG, TOOL_FLAG, run_adapter, run_tool};
-pub use daemon::{Line, Options, run};
+pub use daemon::{Line, Options, run, run_within};

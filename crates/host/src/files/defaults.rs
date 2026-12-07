@@ -8,7 +8,6 @@ use std::time::Duration;
 use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
-use tokio::process::Command;
 use tokio::sync::mpsc;
 
 use crate::app::PermissionMode;
@@ -485,7 +484,7 @@ fn agy_modes() -> Vec<DefaultOption> {
 /// Asks Claude Code for its available models through `initialize` without starting a turn.
 async fn probe_claude_models() -> Result<Vec<DefaultOption>, ProbeError> {
     const BACKEND: Backend = Backend::Claude;
-    let mut command = Command::new(crate::claude::program());
+    let mut command = crate::spawn::command(crate::claude::program());
     command.args([
         "-p",
         "--input-format",
@@ -607,7 +606,7 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, ProbeError> {
 
 /// Runs `backend`'s program with `args`, and returns what it printed.
 async fn run_cli(backend: Backend, args: &[&str]) -> Result<String, ProbeError> {
-    let mut command = Command::new(<&'static str>::from(backend));
+    let mut command = crate::spawn::command(<&'static str>::from(backend));
     command
         .args(args)
         .current_dir(std::env::temp_dir())

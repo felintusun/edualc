@@ -33,6 +33,10 @@ struct Args {
     /// A session to continue, by its id.
     #[arg(short, long, value_name = "SESSION", value_parser = session_id)]
     resume: Option<SessionId>,
+    /// Run the sessions in this window's own process, without edualcd: no socket, nothing on
+    /// the network. They end as the window closes, and other windows don't show them.
+    #[arg(long)]
+    standalone: bool,
     /// The folder to work in. Without one or `--resume`, opens the start page.
     #[arg(value_parser = folder)]
     dir: Option<Folder>,
@@ -162,6 +166,13 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
     {
         return Ok(decode::run(job));
     }
+    // An ACP session's adapter and its messaging tool, which the daemon starts as this program
+    // when it runs in the window (`--standalone`), as edualcd starts itself.
+    match std::env::args().nth(1).as_deref() {
+        Some(edualc_host::ADAPTER_FLAG) => return Ok(edualc_host::run_adapter()),
+        Some(edualc_host::TOOL_FLAG) => return Ok(edualc_host::run_tool()),
+        Some(_) | None => {}
+    }
 
     // Help and the version are printed here, and wrong arguments said, before anything starts.
     let args: Args = clap::Parser::parse();
@@ -179,10 +190,15 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
         mode,
         resume,
         prompt,
+        standalone,
         ..
     } = args;
 
-    let connected = match connect::connect() {
+    let connected = match if standalone {
+        connect::within()
+    } else {
+        connect::connect()
+    } {
         Ok(connected) => connected,
         Err(error) => {
             eprintln!("edualc: {error}");
@@ -202,13 +218,14 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
     });
     let desktop = app::Desktop::of(&greeting, text_size, crate::seat::finds_windows(), claude);
     let (events, received) = async_channel::unbounded();
-    let link = match connect::run(line, events.clone()) {
-        Ok(link) => link,
+    let running = match connect::run(line, events.clone()) {
+        Ok(running) => running,
         Err(error) => {
             eprintln!("edualc: {error}");
             return Ok(std::process::ExitCode::FAILURE);
         }
     };
+    let link = running.link.clone();
     let window = generated::AppWindow::new()?;
     // Before `show`: the compositor is told the id once, as the window is made.
     slint::set_xdg_app_id(desktop::APP_ID)?;
@@ -239,6 +256,8 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
     slint::spawn_local(app.run(received)).expect("the event loop is set up");
     window.show()?;
     slint::run_event_loop_until_quit()?;
+    // A daemon in this process ends its sessions before the process ends with them.
+    running.end();
     Ok(std::process::ExitCode::SUCCESS)
 }
 
@@ -328,6 +347,8 @@ mod tests {
         let joined = args("--model=opus --permission-mode=acceptEdits").expect("valid arguments");
         assert_eq!(joined.model.as_deref(), Some("opus"));
         assert_eq!(joined.mode, Some(app::PermissionMode::AcceptEdits));
+        assert!(!joined.standalone, "edualcd unless asked otherwise");
+        assert!(args("--standalone").expect("valid arguments").standalone);
     }
 
     #[test]

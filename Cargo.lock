@@ -2878,6 +2878,7 @@ dependencies = [
  "dirs 7.0.0",
  "dunce",
  "edualc-core",
+ "edualc-host",
  "image",
  "lucide-static-svg",
  "proptest",

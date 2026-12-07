@@ -26,6 +26,19 @@ pub(crate) const INHERITED_SESSION: &[&str] = &[
     "CLAUDE_EFFORT",
 ];
 
+/// `CREATE_NO_WINDOW`: a console program gets a console that isn't shown.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Returns a command for `program` that opens no console window on Windows, whether edualcd
+/// starts it or a window with no console of its own (`--standalone`).
+pub(crate) fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0} isn't a folder to work in")]
@@ -77,7 +90,7 @@ pub fn spawn(launch: &Launch, runtime: &tokio::runtime::Handle) -> Result<Spawne
         #[cfg(unix)]
         return spawn_acp(launch, &cwd, runtime);
     }
-    let mut command = Command::new(crate::claude::program());
+    let mut command = command(crate::claude::program());
     command.args([
         "-p",
         "--input-format",
@@ -162,7 +175,7 @@ fn spawn_acp(
     runtime: &tokio::runtime::Handle,
 ) -> Result<Spawned, Error> {
     let program = std::env::current_exe().map_err(Error::Adapter)?;
-    let mut command = Command::new(program);
+    let mut command = command(program);
     command.arg(crate::acp::ADAPTER_FLAG);
     // The backend's own name, which the adapter's `--agent` takes.
     command.arg(format!("--agent={}", <&'static str>::from(launch.backend)));

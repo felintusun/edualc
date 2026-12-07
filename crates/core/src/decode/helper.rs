@@ -109,6 +109,9 @@ async fn exchange(program: &std::path::Path, job: Job, bytes: &[u8]) -> Result<V
     if let Some(root) = std::env::var_os("SystemRoot") {
         command.env("SystemRoot", root);
     }
+    // `CREATE_NO_WINDOW`: started from edualcd, a console program, it opens no console window.
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
     let mut child = command
         .current_dir("/")
         .stdin(Stdio::piped())

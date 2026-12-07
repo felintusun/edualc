@@ -36,7 +36,8 @@ cargo install --locked --git https://github.com/felintusun/edualc edualc-server 
 ```
 
 Install `wl-clipboard` to paste images. On Windows, `edualc.exe` and `edualcd.exe` go side by
-side, as `cargo install` puts them.
+side, as `cargo install` puts them; `edualc.exe --standalone` needs neither `edualcd.exe` nor the
+Visual C++ runtime.
 
 ## Use
 
@@ -44,7 +45,11 @@ side, as `cargo install` puts them.
 edualc [DIR] [PROMPT]
 edualc --resume SESSION
 edualc --backend agy DIR
+edualc --standalone DIR
 ```
+
+With `--standalone` the sessions run in the window's own process, without edualcd: no socket and
+nothing on the network. They end as the window closes.
 
 Settings are in `~/.config/edualc/config.toml` (on Windows `%APPDATA%\edualc\config.toml`). edualcd, the daemon behind the window, can also
 serve it to a browser or an Android phone: see [docs/remote.md](docs/remote.md).
