@@ -7,8 +7,9 @@ The README has the short version. This page describes everything the window does
 A session runs Claude Code, agy (Google's Antigravity CLI) or opencode; **New session** asks
 which. edualc offers only those on your PATH (Claude Code also where `CLAUDE_BIN` names it), as
 its daemon finds them when the window connects: the others don't show in **New session**, **Clean
-up sessions**, the usage panel or settings. On Windows a program is found as `.exe`, `.cmd` or
-`.bat`, as npm installs opencode as `opencode.cmd`. Settings → Doctor shows where each was found.
+up sessions**, the usage panel or settings. On Windows edualc doesn't run agy or opencode yet (its
+ACP adapter needs Unix sockets), so it offers Claude Code alone. Settings → Doctor shows where each
+was found, and why one isn't offered.
 Each is the same program you run in a terminal, with your rights, your sign-in and your
 settings (`~/.claude`, `~/.gemini`, opencode's own). edualc adds no sandbox of its own, and
 Claude Code's sandbox for its commands (bubblewrap) and Remote Control work as they do in a

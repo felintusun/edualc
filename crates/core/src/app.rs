@@ -5457,11 +5457,18 @@ mod tests {
             programs: vec![
                 ipc::FoundProgram {
                     backend: provider::Backend::Claude,
-                    path: Some(PathBuf::from("/usr/bin/claude")),
+                    found: ipc::ProgramFound::At(PathBuf::from("/usr/bin/claude")),
                 },
                 ipc::FoundProgram {
                     backend: provider::Backend::Agy,
-                    path: None,
+                    found: ipc::ProgramFound::NotOnPath,
+                },
+                ipc::FoundProgram {
+                    backend: provider::Backend::Opencode,
+                    found: ipc::ProgramFound::CantRun {
+                        path: PathBuf::from("/usr/bin/opencode"),
+                        why: ipc::CantRunBecause::AcpNeedsUnixSockets,
+                    },
                 },
             ],
             config: Ok(config.clone()),
@@ -5481,15 +5488,23 @@ mod tests {
                 .iter()
                 .map(row)
                 .collect::<Vec<_>>(),
-            [("Claude Code".to_owned(), true), ("agy".to_owned(), false)]
+            [
+                ("Claude Code".to_owned(), true),
+                ("agy".to_owned(), false),
+                ("opencode".to_owned(), false)
+            ]
         );
-        assert_eq!(
+        let value = |index: usize| {
             preferences
                 .doctor_programs
-                .get(1)
-                .map(|row| row.value.as_str()),
-            Some("Not found on PATH")
-        );
+                .get(index)
+                .map(|row| row.value.clone())
+        };
+        assert_eq!(value(1).as_deref(), Some("Not found on PATH"));
+        // Found, but not run here: where it is, and why.
+        assert!(value(2).is_some_and(
+            |value| value.contains("opencode") && value.ends_with("needs Unix sockets")
+        ));
         let found_editors: Vec<_> = preferences
             .doctor_editors
             .iter()

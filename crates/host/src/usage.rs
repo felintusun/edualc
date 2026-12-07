@@ -12,13 +12,13 @@ use crate::external::wire::{
     AssistantError, ControlRequest, ControlResponse, Input, Message, RateLimitReport, UsageReport,
 };
 use crate::ids::RequestId;
-use crate::ipc::ProviderUsage;
+use crate::ipc::{CantRunBecause, ProgramFound, ProviderUsage};
 use crate::provider::Backend;
 
 /// How long a standalone `claude` usage probe gets to answer.
 const CLAUDE_USAGE_WAIT: Duration = Duration::from_secs(15);
 
-/// Lists the programs on PATH, or named by `CLAUDE_BIN`.
+/// Lists the programs on PATH, or named by `CLAUDE_BIN`, that edualcd can run here.
 pub(crate) fn available_backends() -> Vec<Backend> {
     Backend::ALL
         .into_iter()
@@ -27,11 +27,37 @@ pub(crate) fn available_backends() -> Vec<Backend> {
 }
 
 pub(crate) fn is_available(backend: Backend) -> bool {
-    program_path(backend).is_some()
+    matches!(found(backend), ProgramFound::At(_))
+}
+
+/// Returns what edualcd finds of `backend`'s program, and whether it can run it here.
+pub(crate) fn found(backend: Backend) -> ProgramFound {
+    found_at(backend, program_path(backend))
+}
+
+fn found_at(backend: Backend, path: Option<PathBuf>) -> ProgramFound {
+    match (path, cant_run(backend)) {
+        (None, _) => ProgramFound::NotOnPath,
+        (Some(path), None) => ProgramFound::At(path),
+        (Some(path), Some(why)) => ProgramFound::CantRun { path, why },
+    }
+}
+
+/// Returns why edualcd can't run `backend` on this system, if it can't.
+#[cfg(windows)]
+fn cant_run(backend: Backend) -> Option<CantRunBecause> {
+    backend
+        .is_acp()
+        .then_some(CantRunBecause::AcpNeedsUnixSockets)
+}
+
+#[cfg(unix)]
+fn cant_run(_backend: Backend) -> Option<CantRunBecause> {
+    None
 }
 
 /// Returns where `backend`'s program is: on PATH, or named by `CLAUDE_BIN`.
-pub(crate) fn program_path(backend: Backend) -> Option<PathBuf> {
+fn program_path(backend: Backend) -> Option<PathBuf> {
     match backend {
         Backend::Claude => find_executable(&claude::program()),
         Backend::Agy => find_executable(OsStr::new("agy")),
@@ -207,4 +233,28 @@ async fn query_claude(cwd: PathBuf) -> ProviderUsage {
 
     outcome
         .unwrap_or_else(|_elapsed| ProviderUsage::noted("Claude Code didn't report usage in time."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `spawn` refuses agy and opencode on Windows (`Error::AcpNotHere`): they are found, but
+    /// not offered.
+    #[test]
+    fn a_program_edualcd_cant_start_here_is_found_but_not_offered() {
+        let path = || Some(PathBuf::from("/bin/program"));
+        assert_eq!(
+            found_at(Backend::Claude, path()),
+            ProgramFound::At(PathBuf::from("/bin/program"))
+        );
+        assert_eq!(found_at(Backend::Agy, None), ProgramFound::NotOnPath);
+        for backend in [Backend::Agy, Backend::Opencode] {
+            let found = found_at(backend, path());
+            #[cfg(windows)]
+            assert!(matches!(found, ProgramFound::CantRun { .. }), "{found:?}");
+            #[cfg(unix)]
+            assert!(matches!(found, ProgramFound::At(_)), "{found:?}");
+        }
+    }
 }

@@ -150,7 +150,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 59;
+pub const PROTOCOL: u32 = 61;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -432,14 +432,36 @@ pub struct Doctor {
     pub state: Result<PathBuf, String>,
 }
 
-/// A program and where it was found; `None` where it wasn't.
+/// A program and what edualcd found of it.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FoundProgram {
     pub backend: crate::provider::Backend,
-    #[cfg_attr(test, generator(crate::ipc::generate::optional_path()))]
-    pub path: Option<PathBuf>,
+    pub found: ProgramFound,
+}
+
+/// Whether edualcd found a program, and can run it.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ProgramFound {
+    At(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
+    /// Installed, but edualcd can't run it on this system.
+    CantRun {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+        path: PathBuf,
+        why: CantRunBecause,
+    },
+    NotOnPath,
+}
+
+/// Why edualcd can't run an installed program on this system.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CantRunBecause {
+    /// agy and opencode run through edualc's ACP adapter, which needs Unix sockets.
+    AcpNeedsUnixSockets,
 }
 
 /// Why a session's changes weren't read: the daemon's words.

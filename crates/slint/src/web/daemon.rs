@@ -118,7 +118,7 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
                 .into_iter()
                 .map(|backend| crate::ipc::FoundProgram {
                     backend,
-                    path: None,
+                    found: crate::ipc::ProgramFound::NotOnPath,
                 })
                 .collect(),
             config: Err("The browser demo keeps nothing.".to_owned()),

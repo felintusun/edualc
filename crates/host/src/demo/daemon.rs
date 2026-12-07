@@ -172,7 +172,7 @@ pub(crate) fn demo_doctor() -> crate::ipc::Doctor {
             .into_iter()
             .map(|backend| crate::ipc::FoundProgram {
                 backend,
-                path: None,
+                found: crate::ipc::ProgramFound::NotOnPath,
             })
             .collect(),
         config: none(),

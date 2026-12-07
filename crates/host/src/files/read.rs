@@ -296,7 +296,7 @@ fn read_for(
                 .into_iter()
                 .map(|backend| ipc::FoundProgram {
                     backend,
-                    path: crate::usage::program_path(backend),
+                    found: crate::usage::found(backend),
                 })
                 .collect(),
             config: crate::settings::config_file().map_err(|error| error.to_string()),
