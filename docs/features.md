@@ -1,6 +1,6 @@
 # Every feature in detail
 
-The README has the short version. This page describes everything the window does.
+This page describes everything the window does.
 
 ## The programs it runs
 

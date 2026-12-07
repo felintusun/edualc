@@ -2,42 +2,36 @@
 
 <img src="assets/io.github.felintusun.edualc.svg" alt="" width="72" align="right">
 
-A desktop window for the coding agents Claude Code, Antigravity CLI and opencode.
+A desktop app for the coding agents Claude Code, Antigravity CLI (agy) and opencode.
 
-It runs the programs you already have, with their own sign-in and settings, through a local
-daemon that keeps your sessions going when the window closes.
+edualc starts the CLI you already have installed, so your login, settings and sessions stay where
+that CLI keeps them. A small daemon keeps sessions running after you close the window.
+
+Before a session starts in a folder, edualc shows what the folder would run (hooks, MCP servers,
+environment variables) and asks whether you trust it. The daemon only listens on the network if
+you tell it to.
 
 ![A conversation: Claude explains why GPS noise inflates the elevation gain, its edits folded into one line](docs/screenshots/fixed.webp)
 
-[Try it in your browser](https://felintusun.github.io/edualc/): the window compiled to
-WebAssembly, with a script playing Claude.
-
-## Features
-
-- Shows a folder's hooks, MCP servers and environment before Claude Code runs there
-- Tool calls as cards with diffs; a run of them folds into one line
-- Plans you comment on paragraph by paragraph before approving
-- Diffs of each turn or the whole session, with line comments sent back to Claude
-- Every session in every project on one start page, and Ctrl+K to jump between them
-- Keyboard and screen reader access; follows your desktop's theme and text size
-
-More in [docs/features.md](docs/features.md).
+There is an [in-browser demo](https://felintusun.github.io/edualc/) with a scripted Claude.
 
 ## Install
 
-edualc runs on Linux with Wayland, and on Windows with Claude Code alone; macOS support is under
-way ([#17](https://github.com/felintusun/edualc/pull/17)). You need at least one of Claude Code,
-agy or opencode, signed in. There is no release yet. On Arch, run
-`makepkg -si` in [`dist/aur/edualc-git`](dist/aur/edualc-git). Elsewhere:
+Linux (Wayland) and Windows are supported. On Windows only Claude Code works for now. macOS is in
+progress ([#17](https://github.com/felintusun/edualc/pull/17)). You need at least one of the three
+CLIs, logged in.
+
+There are no releases yet. On Arch, run `makepkg -si` in
+[`dist/aur/edualc-git`](dist/aur/edualc-git). Otherwise:
 
 ```sh
 cargo install --locked --git https://github.com/felintusun/edualc edualc
 cargo install --locked --git https://github.com/felintusun/edualc edualc-server --features server
 ```
 
-Install `wl-clipboard` to paste images. On Windows, `edualc.exe` and `edualcd.exe` go side by
-side, as `cargo install` puts them; `edualc.exe --standalone` needs neither `edualcd.exe` nor the
-Visual C++ runtime.
+To paste images on Linux, install `wl-clipboard`. On Windows, keep `edualc.exe` and `edualcd.exe`
+in the same folder, which is where `cargo install` puts them. `edualc.exe --standalone` works
+without `edualcd.exe` and without the Visual C++ runtime.
 
 ## Use
 
@@ -48,23 +42,25 @@ edualc --backend agy DIR
 edualc --standalone DIR
 ```
 
-With `--standalone` the sessions run in the window's own process, without edualcd: no socket and
-nothing on the network. They end as the window closes.
+`--standalone` runs the sessions inside the window's process instead of the daemon. Nothing
+listens on a socket or the network, and the sessions end when you close the window.
 
-Settings are in `~/.config/edualc/config.toml` (on Windows `%APPDATA%\edualc\config.toml`). edualcd, the daemon behind the window, can also
-serve it to a browser or an Android phone: see [docs/remote.md](docs/remote.md).
+The config file is `~/.config/edualc/config.toml`, or `%APPDATA%\edualc\config.toml` on Windows.
+The daemon can also serve the app to a browser or an Android phone, see
+[docs/remote.md](docs/remote.md). [docs/features.md](docs/features.md) describes each feature in
+detail.
 
 ## Limits
 
-- Jumping to another session's window needs niri.
-- On Windows: no agy or opencode, no notifications, and the image decoder isn't sandboxed.
-- No `@` file mentions yet, and images are pasted, not dropped.
+- Switching to the terminal window of another session only works under niri.
+- On Windows there is no agy or opencode, and image decoding isn't sandboxed.
+- No `@` file mentions yet. Images can be pasted, not dropped.
 - opencode doesn't report usage.
-- Slint is built from a fork until what edualc needs is released.
+- Slint is built from a fork until the changes edualc needs are released.
 
 ## Building
 
-`just run` builds the window and its daemon and starts them; `just` lists the rest.
+`just run` builds and starts the app and its daemon. Run `just` to see the other recipes.
 
 ## License
 
