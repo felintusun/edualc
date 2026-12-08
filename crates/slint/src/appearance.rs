@@ -44,7 +44,7 @@ fn pick(collection: &mut Collection, preferred: &[&str], generic: GenericFamily)
 
 /// Returns the desktop's text size in logical pixels: GNOME's (and GTK's) interface font and
 /// text scaling, or KDE's general font, or 11pt.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub(crate) fn desktop_text_size() -> f32 {
     gnome_points()
         .or_else(kde_points)
@@ -53,7 +53,7 @@ pub(crate) fn desktop_text_size() -> f32 {
 
 /// Returns the desktop's text size in logical pixels: 11pt. Windows' own text size reaches the
 /// window as its scale factor, which Slint applies.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn desktop_text_size() -> f32 {
     DEFAULT_TEXT_SIZE
 }
@@ -63,7 +63,7 @@ pub(crate) const DEFAULT_TEXT_SIZE: f32 = DEFAULT_POINTS * PIXELS_PER_POINT;
 
 /// GNOME's interface font ("Adwaita Sans 11") times its text scaling factor, as the desktop's
 /// Settings portal reads them.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn gnome_points() -> Option<f32> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -95,7 +95,7 @@ fn gnome_points() -> Option<f32> {
 }
 
 /// Reads the size at the end of a font name, as GNOME writes it: "Adwaita Sans 11".
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn font_points(font: &str) -> Option<f32> {
     font.rsplit(' ')
         .next()?
@@ -105,7 +105,7 @@ fn font_points(font: &str) -> Option<f32> {
 }
 
 /// KDE's general font: `font=Noto Sans,10,-1,5,…` under `[General]` in `kdeglobals`.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn kde_points() -> Option<f32> {
     let config = std::fs::read_to_string(dirs::config_dir()?.join("kdeglobals")).ok()?;
     let mut in_general = false;
@@ -120,7 +120,7 @@ fn kde_points() -> Option<f32> {
     None
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[cfg(test)]
 mod tests {
     use super::*;

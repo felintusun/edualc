@@ -47,22 +47,23 @@ tokio.workspace = true
 # The daemon, run in the window's own process with --standalone (`connect::within`).
 edualc-host.workspace = true
 
-# The desktop the window is on (`seat`, `appearance`): links through the OpenURI portal, GNOME's
-# text size through the Settings portal, notifications over D-Bus, the folder picker, all
-# without running a program.
-[target.'cfg(unix)'.dependencies]
+# The desktop on Linux (`seat`, `appearance`): links through the OpenURI portal, GNOME's
+# text size through the Settings portal, notifications over D-Bus, all without running a program.
+[target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.14", default-features = false, features = ["tokio", "open_uri", "settings"] }
 zbus = { version = "6", default-features = false, features = ["tokio"] }
 pulldown-cmark-escape = "0.11"
 
-# The desktop on Windows: links opened by the shell, and the clipboard's image (both already
-# built for Slint and the Android app), made a PNG for the decoder.
-[target.'cfg(windows)'.dependencies]
+# The desktop on Windows and macOS: links opened by the shell, and the clipboard's image made a
+# PNG for the decoder.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 webbrowser = "1.2"
-# Notifications as toasts, from an app id registered for the user.
-windows = { version = "0.62", features = ["UI_Notifications", "Data_Xml_Dom", "Foundation_Collections", "Win32_System_Registry"] }
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Notifications as toasts on Windows, from an app id registered for the user.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["UI_Notifications", "Data_Xml_Dom", "Foundation_Collections", "Win32_System_Registry"] }
 
 # The browser demo (`web/`): the window, drawn with WebGL into the page's canvas, with a scripted
 # daemon in place of Claude Code. No accessibility: AccessKit has no backend in a browser here.

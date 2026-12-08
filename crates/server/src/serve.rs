@@ -160,9 +160,17 @@ fn host_of(ip: IpAddr) -> String {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn machine_name() -> Option<String> {
     std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .ok()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+}
+
+#[cfg(target_os = "macos")]
+fn machine_name() -> Option<String> {
+    std::env::var("HOSTNAME")
         .ok()
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty())
