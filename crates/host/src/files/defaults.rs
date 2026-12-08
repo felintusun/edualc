@@ -818,6 +818,30 @@ mod tests {
     }
 
     #[test]
+    fn claude_settings_keep_the_order_of_their_keys() {
+        let dir = scratch("claude-order");
+        let path = dir.join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"theme":"dark","env":{"ZED":"1","ALPHA":"2"},"cleanupPeriodDays":30}"#,
+        )
+        .expect("write");
+
+        write_claude_default(
+            &path,
+            ProgramDefaultChange::Model(Some("sonnet".to_owned())),
+        )
+        .expect("set model");
+
+        let raw = std::fs::read_to_string(&path).expect("raw");
+        let at = |key: &str| raw.find(key).unwrap_or_else(|| panic!("{key} in {raw}"));
+        assert!(at("\"theme\"") < at("\"env\""), "{raw}");
+        assert!(at("\"env\"") < at("\"cleanupPeriodDays\""), "{raw}");
+        assert!(at("\"ZED\"") < at("\"ALPHA\""), "{raw}");
+        std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
     fn agy_settings_preserves_trusted_workspaces() {
         let dir = scratch("agy");
         let path = dir.join("settings.json");
