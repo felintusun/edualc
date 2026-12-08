@@ -105,7 +105,9 @@ fn manual() -> String {
 
 #[test]
 fn the_manual_matches_the_command_line() {
-    let kept = std::fs::read_to_string(PATH).unwrap_or_default();
+    let kept = std::fs::read_to_string(PATH)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
     assert!(
         kept == manual(),
         "assets/edualc.1 is out of date: cargo test -- --ignored write_the_manual"

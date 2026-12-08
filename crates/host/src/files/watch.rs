@@ -634,21 +634,21 @@ mod notify_watch {
     mod tests {
         use super::*;
 
-        fn event(kind: notify::EventKind, paths: &[&str]) -> notify::Result<notify::Event> {
+        fn event(kind: notify::EventKind, paths: &[PathBuf]) -> notify::Result<notify::Event> {
             Ok(paths.iter().fold(notify::Event::new(kind), |event, path| {
-                event.add_path(PathBuf::from(path))
+                event.add_path(path.clone())
             }))
         }
 
         #[test]
         fn what_notify_tells_is_read_as_inotify_tells_it() {
-            let folder = Path::new(r"C:\h\p");
+            let folder = PathBuf::from("h").join("p");
             let written = noticed_in(
-                folder,
+                &folder,
                 3,
                 event(
                     notify::EventKind::Modify(notify::event::ModifyKind::Any),
-                    &[r"C:\h\p\s.jsonl"],
+                    &[folder.join("s.jsonl")],
                 ),
             );
             assert_eq!(
@@ -660,11 +660,11 @@ mod notify_watch {
                 }])
             );
             let gone = noticed_in(
-                folder,
+                &folder,
                 3,
                 event(
                     notify::EventKind::Remove(notify::event::RemoveKind::Any),
-                    &[r"C:\h\p"],
+                    std::slice::from_ref(&folder),
                 ),
             );
             assert_eq!(
@@ -676,7 +676,7 @@ mod notify_watch {
                 }])
             );
             let rescan = noticed_in(
-                folder,
+                &folder,
                 3,
                 Ok(notify::Event::new(notify::EventKind::Other)
                     .set_flag(notify::event::Flag::Rescan)),
