@@ -1,0 +1,32 @@
+id: no-linux-under-unix
+snapshots:
+  "#[cfg(unix)]\nfn watch() { let _ = rustix::fs::inotify::init; }\n":
+    labels:
+    - source: "#[cfg(unix)]"
+      style: primary
+      start: 0
+      end: 12
+    - source: fn watch() { let _ = rustix::fs::inotify::init; }
+      style: secondary
+      start: 13
+      end: 62
+  "#[cfg(unix)]\nuse landlock::ABI;\n":
+    labels:
+    - source: "#[cfg(unix)]"
+      style: primary
+      start: 0
+      end: 12
+    - source: use landlock::ABI;
+      style: secondary
+      start: 13
+      end: 31
+  "#[cfg(unix)]\nuse oo7::Keyring;\n":
+    labels:
+    - source: "#[cfg(unix)]"
+      style: primary
+      start: 0
+      end: 12
+    - source: use oo7::Keyring;
+      style: secondary
+      start: 13
+      end: 30

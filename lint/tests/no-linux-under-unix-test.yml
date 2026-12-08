@@ -1,0 +1,21 @@
+id: no-linux-under-unix
+valid:
+  - |
+    #[cfg(target_os = "linux")]
+    use landlock::ABI;
+  - |
+    #[cfg(target_os = "linux")]
+    fn confine() { let _ = seccompiler::apply_filter; }
+  - |
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+invalid:
+  - |
+    #[cfg(unix)]
+    use landlock::ABI;
+  - |
+    #[cfg(unix)]
+    use oo7::Keyring;
+  - |
+    #[cfg(unix)]
+    fn watch() { let _ = rustix::fs::inotify::init; }

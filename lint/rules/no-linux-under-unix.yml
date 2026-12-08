@@ -1,0 +1,13 @@
+id: no-linux-under-unix
+language: Rust
+severity: error
+message: "Linux-only APIs belong under `#[cfg(target_os = \"linux\")]` (or a `linux.rs` module), not `#[cfg(unix)]`"
+note: "macOS is `cfg(unix)` too, but has no Landlock, seccomp, inotify, oo7 Secret Service, ashpd portals, PR_SET_DUMPABLE, or SO_PEERCRED."
+files:
+  - "**/crates/*/src/**"
+rule:
+  all:
+    - kind: attribute_item
+      regex: '^#\[cfg\(unix\)\]$'
+    - precedes:
+        regex: '\b(landlock|seccompiler|oo7|ashpd|inotify|set_dumpable_behavior|socket_peercred)\b'
