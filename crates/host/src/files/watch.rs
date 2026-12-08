@@ -3,18 +3,18 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use std::mem::MaybeUninit;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use std::os::fd::OwnedFd;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use rustix::io::Errno;
 use tokio::sync::mpsc;
 
@@ -91,7 +91,7 @@ const RETRY: Duration = Duration::from_secs(5);
 
 /// What a folder watched is watched for: anything written, made, removed or moved in it, and
 /// its own moving away.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 const FOLDER_FLAGS: WatchFlags = WatchFlags::CREATE
     .union(WatchFlags::MODIFY)
     .union(WatchFlags::DELETE)
@@ -111,17 +111,17 @@ trait Folders {
 }
 
 /// The kernel's watches on this system.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 type Kernel = Inotify;
-#[cfg(windows)]
-type Kernel = windows::Notify;
+#[cfg(any(windows, target_os = "macos"))]
+type Kernel = notify_watch::Notify;
 
 /// The folders as an inotify instance watches them, and as they are on disk.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[derive(Debug)]
 struct Inotify(OwnedFd);
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl Inotify {
     /// Makes an instance, and starts the thread that sends on what it notices to `noticing`.
     /// The thread ends once the descriptor returned beside it closes.
@@ -135,7 +135,7 @@ impl Inotify {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl Folders for Inotify {
     fn add(&mut self, folder: &Path) -> std::io::Result<i32> {
         // Added to what is watched there already for another of the window's watches.
@@ -413,7 +413,7 @@ struct Noticed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Left {
     /// Removed or unmounted, so inotify let go of its watch.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     Gone,
     /// Moved, taking its watch along, which we must let go of. On Windows, gone any way: its
     /// watcher is ours to drop.
@@ -422,7 +422,7 @@ enum Left {
 
 /// Sends on what inotify notices, a batch at a time, until the actor closes its end of
 /// `ending`.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn read(inotify: &OwnedFd, ending: &OwnedFd, noticing: &mpsc::Sender<HashSet<Noticed>>) {
     use rustix::event::{PollFd, PollFlags, poll};
     let mut buffer = [MaybeUninit::<u8>::uninit(); 4096];
@@ -460,7 +460,7 @@ fn read(inotify: &OwnedFd, ending: &OwnedFd, noticing: &mpsc::Sender<HashSet<Not
 }
 
 /// Returns all that a non-blocking `inotify` has queued for now.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn queued(inotify: &OwnedFd, buffer: &mut [MaybeUninit<u8>]) -> Result<HashSet<Noticed>, Errno> {
     let mut reader = inotify::Reader::new(inotify, buffer);
     let mut batch = HashSet::new();
@@ -492,8 +492,8 @@ fn queued(inotify: &OwnedFd, buffer: &mut [MaybeUninit<u8>]) -> Result<HashSet<N
 
 /// The kernel's watches on Windows: a `notify` watcher on each folder, which calls back on a
 /// thread of its own with what it noticed there.
-#[cfg(windows)]
-mod windows {
+#[cfg(any(windows, target_os = "macos"))]
+mod notify_watch {
     use std::collections::{HashMap, HashSet};
     use std::path::{Path, PathBuf};
 
@@ -926,7 +926,7 @@ mod tests {
 
     // The kernel queues what inotify notices during the call that does it, so each read here
     // follows the change it is about.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[test]
     fn inotify_tells_a_file_made_renamed_over_and_its_folder_moved_or_removed() {
         let dir = std::env::temp_dir().join(format!("edualc-inotify-{}", std::process::id()));

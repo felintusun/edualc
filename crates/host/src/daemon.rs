@@ -68,7 +68,7 @@ pub struct Options {
 pub fn run(options: Options) -> std::process::ExitCode {
     // Closed to the user's other processes: its memory, and the descriptors it holds (the
     // claude processes' and the image decoder's pipes). Windows check it by user, not program.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     if let Err(error) =
         rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
     {

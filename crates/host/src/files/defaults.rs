@@ -819,7 +819,7 @@ mod tests {
 
     #[test]
     fn claude_settings_keep_the_order_of_their_keys() {
-        let dir = scratch("claude-order");
+        let dir = scratch("claude-key-order");
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
