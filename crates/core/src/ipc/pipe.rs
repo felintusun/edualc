@@ -522,7 +522,7 @@ impl AsyncChannel {
         let user = listening.user.clone();
         tokio::task::spawn_blocking(move || check_window_pid(pid, &user))
             .await
-            .map_err(|_| Error::Closed)??;
+            .map_err(|_join| Error::Closed)??;
         Ok(Self { stream })
     }
 
