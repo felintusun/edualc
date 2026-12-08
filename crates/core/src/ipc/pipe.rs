@@ -49,6 +49,8 @@ const BUSY_POLL: Duration = Duration::from_millis(5);
 const AGAIN: Duration = Duration::from_secs(1);
 /// The programs that are windows, by their names, beside the daemon they talk to.
 const WINDOWS: &[&str] = &["edualc"];
+/// The daemon program, by its name, beside a window that talks to it.
+const DAEMONS: &[&str] = &["edualcd"];
 
 /// The private folder, `%LOCALAPPDATA%\edualc\protocol-<PROTOCOL>`, which Windows closes to
 /// other users as it does all of `%LOCALAPPDATA%`, and the pipe's name.
@@ -96,6 +98,8 @@ pub struct Listener {
 #[derive(Debug)]
 pub struct Listening {
     taken: async_channel::Receiver<std::io::Result<NamedPipeServer>>,
+    /// Dropped with `Listening` to stop the background `take` task.
+    _stop: tokio::sync::oneshot::Sender<()>,
     user: Uid,
 }
 
@@ -149,9 +153,17 @@ impl Listener {
             }
         })?;
         let (taking, taken) = async_channel::bounded(ACCEPTED);
+        let (stop, stopped) = tokio::sync::oneshot::channel();
         let user = self.user.clone();
-        tokio::spawn(take(self.pipe, self.user, first, taking));
-        Ok((Listening { taken, user }, self.lock))
+        tokio::spawn(take(self.pipe, self.user, first, taking, stopped));
+        Ok((
+            Listening {
+                taken,
+                _stop: stop,
+                user,
+            },
+            self.lock,
+        ))
     }
 }
 
@@ -187,17 +199,27 @@ async fn take(
     user: Uid,
     mut waiting: NamedPipeServer,
     taking: async_channel::Sender<std::io::Result<NamedPipeServer>>,
+    mut stopped: tokio::sync::oneshot::Receiver<()>,
 ) {
     loop {
-        let connected = waiting.connect().await;
+        let connected = tokio::select! {
+            _ = &mut stopped => return,
+            connected = waiting.connect() => connected,
+        };
         // The next instance comes before this one is handed on: a window that comes meanwhile
         // finds the pipe busy for a moment, never gone, and doesn't start a daemon of its own.
         let next = loop {
+            if taking.is_closed() {
+                return;
+            }
             match instance(&pipe, &user, Instance::Next) {
                 Ok(next) => break next,
                 Err(error) => {
                     tracing::warn!(%error, "couldn't make another instance of the daemon's pipe");
-                    tokio::time::sleep(AGAIN).await;
+                    tokio::select! {
+                        _ = &mut stopped => return,
+                        () = tokio::time::sleep(AGAIN) => {}
+                    }
                 }
             }
         };
@@ -265,16 +287,15 @@ fn peer(
     Ok(pid)
 }
 
-/// Checks that a window is this user's edualc: one of the programs installed beside the daemon,
+/// Checks that `pid` is this user's edualc: one of the programs installed beside the daemon,
 /// or the daemon's own, run by the user the pipe is for.
-fn check_window(window: &NamedPipeServer, user: &Uid) -> Result<(), Error> {
-    let pid = peer(window.as_raw_handle(), GetNamedPipeClientProcessId)?;
+fn check_window_pid(pid: u32, user: &Uid) -> Result<(), Error> {
     let ours = std::env::current_exe().map_err(Error::Io)?;
     let admitted = owner(pid).is_some_and(|theirs| {
         theirs.user == *user
             && theirs
                 .program
-                .is_some_and(|program| is_window_of(&program, &ours))
+                .is_some_and(|program| is_peer_of(&program, &ours, WINDOWS))
     });
     if admitted {
         Ok(())
@@ -283,29 +304,35 @@ fn check_window(window: &NamedPipeServer, user: &Uid) -> Result<(), Error> {
     }
 }
 
-/// Checks that the daemon a window reached runs as this user. Its program isn't compared, as
-/// the Unix socket's isn't: only the lock's holder makes the pipe, unless another user's process
-/// did, and that one isn't let past here.
+/// Checks that the daemon a window reached runs as this user and is `edualcd` beside it (or the
+/// process itself, in tests).
 fn check_daemon(daemon: &NamedPipeClient, user: &Uid) -> Result<(), Error> {
     let pid = peer(daemon.as_raw_handle(), GetNamedPipeServerProcessId)?;
-    if owner(pid).is_some_and(|theirs| theirs.user == *user) {
+    let ours = std::env::current_exe().map_err(Error::Io)?;
+    let admitted = owner(pid).is_some_and(|theirs| {
+        theirs.user == *user
+            && theirs
+                .program
+                .is_some_and(|program| is_peer_of(&program, &ours, DAEMONS))
+    });
+    if admitted {
         Ok(())
     } else {
         Err(Error::Stranger { pid })
     }
 }
 
-/// Returns whether `theirs` is a window of the daemon that is `ours`: one of the programs
-/// installed beside it, or the daemon's own. Windows names one file by paths that differ in
-/// case or use short names (`C:\workspace`, `FSEETH~1`), as a program was started by: they are
-/// compared as the file system resolves them, and a program not there any more is none.
-fn is_window_of(theirs: &Path, ours: &Path) -> bool {
+/// Returns whether `theirs` is one of `siblings` installed beside `ours`, or `ours` itself.
+/// Windows names one file by paths that differ in case or use short names (`C:\workspace`,
+/// `FSEETH~1`), as a program was started by: they are compared as the file system resolves them,
+/// and a program not there any more is none.
+fn is_peer_of(theirs: &Path, ours: &Path, siblings: &[&str]) -> bool {
     let Ok(theirs) = std::fs::canonicalize(theirs) else {
         return false;
     };
     std::iter::once(ours.to_path_buf())
         .chain(
-            WINDOWS
+            siblings
                 .iter()
                 .map(|name| ours.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX))),
         )
@@ -491,7 +518,11 @@ impl AsyncChannel {
             .await
             .map_err(|_pipe_gone| Error::Closed)?
             .map_err(Error::Io)?;
-        check_window(&stream, &listening.user)?;
+        let pid = peer(stream.as_raw_handle(), GetNamedPipeClientProcessId)?;
+        let user = listening.user.clone();
+        tokio::task::spawn_blocking(move || check_window_pid(pid, &user))
+            .await
+            .map_err(|_| Error::Closed)??;
         Ok(Self { stream })
     }
 
@@ -713,17 +744,32 @@ $null = $pipe.ReadByte()
             std::fs::write(folder.join(program), b"").expect("a program");
         }
         std::fs::write(other.join("edualc.exe"), b"").expect("a program");
+        let window = folder.join("edualc.exe");
         let daemon = folder.join("edualcd.exe");
 
-        assert!(is_window_of(&folder.join("edualc.exe"), &daemon));
-        assert!(is_window_of(&daemon, &daemon));
+        assert!(is_peer_of(&window, &daemon, WINDOWS));
+        assert!(is_peer_of(&daemon, &daemon, WINDOWS));
         // Another spelling of the same file, as a PATH may give it; the temporary folder holds
         // a short name where the user's is long.
         let shouted = PathBuf::from(folder.to_string_lossy().to_uppercase()).join("EDUALC.EXE");
-        assert!(is_window_of(&shouted, &daemon), "{}", shouted.display());
-        assert!(!is_window_of(&other.join("edualc.exe"), &daemon));
-        assert!(!is_window_of(&folder.join("powershell.exe"), &daemon));
-        assert!(!is_window_of(&folder.join("gone.exe"), &daemon));
+        assert!(
+            is_peer_of(&shouted, &daemon, WINDOWS),
+            "{}",
+            shouted.display()
+        );
+        assert!(!is_peer_of(&other.join("edualc.exe"), &daemon, WINDOWS));
+        assert!(!is_peer_of(
+            &folder.join("powershell.exe"),
+            &daemon,
+            WINDOWS
+        ));
+        assert!(!is_peer_of(&folder.join("gone.exe"), &daemon, WINDOWS));
+        assert!(is_peer_of(&daemon, &window, DAEMONS));
+        assert!(!is_peer_of(
+            &folder.join("powershell.exe"),
+            &window,
+            DAEMONS
+        ));
         std::fs::remove_dir_all(&folder).expect("scratch cleaned");
     }
 }

@@ -550,8 +550,19 @@ mod windows {
             let watched = folder.to_owned();
             let mut watcher = notify::recommended_watcher(move |event| {
                 let batch = noticed_in(&watched, descriptor, event);
-                if !batch.is_empty() && noticing.blocking_send(batch).is_err() {
-                    tracing::debug!("a window's watches ended");
+                if batch.is_empty() {
+                    return;
+                }
+                // `try_send` rather than `blocking_send`: dropping a watcher waits for its
+                // thread, which would deadlock if the bounded channel were full.
+                match noticing.try_send(batch) {
+                    Ok(()) => {}
+                    Err(mpsc::error::TrySendError::Full(_)) => {
+                        tracing::debug!("a window's watch queue is full; dropping a batch");
+                    }
+                    Err(mpsc::error::TrySendError::Closed(_)) => {
+                        tracing::debug!("a window's watches ended");
+                    }
                 }
             })
             .map_err(std::io::Error::other)?;

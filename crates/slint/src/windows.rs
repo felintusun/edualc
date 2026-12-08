@@ -16,14 +16,22 @@ use crate::{app, connect, generated, ui};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct WindowKey(u32);
 
+/// The finished background connection for a popped-out window.
+struct PoppedOut {
+    begin: Begin,
+    windows: Windows,
+    connected: Result<connect::Connected, connect::Error>,
+}
+
 /// What a window asks of the keeper of the windows.
-#[derive(Debug)]
 enum Ask {
     /// A window of its own for `session`, which works in `folder`.
     PopOut {
         folder: PathBuf,
         session: SessionId,
     },
+    /// The background connection for a popped-out window finished.
+    PoppedOut(async_channel::Receiver<PoppedOut>),
     Closed(WindowKey),
 }
 
@@ -53,12 +61,21 @@ impl Windows {
 }
 
 /// Where a further window's line to the daemon comes from.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) enum Lines {
     /// `edualcd`, connected to as the first window was.
     Daemon,
     /// The daemon on a thread of this process.
     Within(tokio::sync::mpsc::Sender<edualc_host::Line>),
+}
+
+impl Lines {
+    fn connect(&self) -> Result<connect::Connected, connect::Error> {
+        match self {
+            Self::Daemon => connect::connect(),
+            Self::Within(more) => connect::within_again(more),
+        }
+    }
 }
 
 /// What each window opens with besides its own line, found once, for the first.
@@ -69,15 +86,6 @@ pub(crate) struct Opener {
     pub(crate) text_size: f32,
     pub(crate) claude: Option<ClaudeHome>,
     pub(crate) lines: Lines,
-}
-
-impl Opener {
-    fn connect(&self) -> Result<connect::Connected, connect::Error> {
-        match &self.lines {
-            Lines::Daemon => connect::connect(),
-            Lines::Within(more) => connect::within_again(more),
-        }
-    }
 }
 
 /// What a window starts on: a folder or the start page, a session to continue, a permission
@@ -152,14 +160,41 @@ async fn keep(opener: Opener, first: Windows, asked: async_channel::Receiver<Ask
                     mode: None,
                     prompt: None,
                 };
-                match opener
-                    .connect()
-                    .map_err(Error::from)
-                    .and_then(|connected| open(&opener, connected, begin, windows))
+                let lines = opener.lines.clone();
+                let reply = first.asks.clone();
+                // Connect off the Slint UI thread so daemon restarts or waits never freeze
+                // existing windows.
+                std::thread::spawn(move || {
+                    let connected = lines.connect();
+                    let (send, recv) = async_channel::bounded(1);
+                    if send
+                        .try_send(PoppedOut {
+                            begin,
+                            windows,
+                            connected,
+                        })
+                        .is_err()
+                        || reply.try_send(Ask::PoppedOut(recv)).is_err()
+                    {
+                        tracing::debug!("the windows' keeper is gone");
+                    }
+                });
+            }
+            Ask::PoppedOut(ready) => {
+                if let Ok(PoppedOut {
+                    begin,
+                    windows,
+                    connected,
+                }) = ready.try_recv()
                 {
-                    Ok(window) => open_windows.push(window),
-                    // It runs on in the daemon, listed under Open on the start page.
-                    Err(error) => tracing::warn!(%error, "the session didn't pop out"),
+                    match connected
+                        .map_err(Error::from)
+                        .and_then(|connected| open(&opener, connected, begin, windows))
+                    {
+                        Ok(window) => open_windows.push(window),
+                        // It runs on in the daemon, listed under Open on the start page.
+                        Err(error) => tracing::warn!(%error, "the session didn't pop out"),
+                    }
                 }
             }
             Ask::Closed(key) => {

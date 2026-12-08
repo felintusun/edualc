@@ -36,7 +36,20 @@ pub fn accepted_in_terminal(home: &ClaudeHome, folder: &Path) -> bool {
 fn within(folder: &Path, trusted: &[PathBuf]) -> bool {
     folder
         .ancestors()
-        .any(|place| trusted.iter().any(|trusted| trusted == place))
+        .any(|place| trusted.iter().any(|trusted| same_path(trusted, place)))
+}
+
+#[cfg(windows)]
+fn same_path(left: &Path, right: &Path) -> bool {
+    match (left.to_str(), right.to_str()) {
+        (Some(left), Some(right)) => left.to_lowercase() == right.to_lowercase(),
+        _ => left == right,
+    }
+}
+
+#[cfg(not(windows))]
+fn same_path(left: &Path, right: &Path) -> bool {
+    left == right
 }
 
 /// Lists the folders whose trust dialog was accepted in the terminal.
