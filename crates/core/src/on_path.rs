@@ -15,8 +15,11 @@ pub fn find_in(path: &OsStr, name: &OsStr) -> Option<PathBuf> {
 
 #[cfg(unix)]
 fn runnable_in(folder: &Path, name: &OsStr) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let candidate = folder.join(name);
-    candidate.is_file().then_some(candidate)
+    let meta = std::fs::metadata(&candidate).ok()?;
+    (meta.is_file() && meta.permissions().mode() & 0o111 != 0).then_some(candidate)
 }
 
 /// Windows finds a program named without its ending by trying the endings in `PATHEXT`; we try
@@ -52,6 +55,16 @@ mod tests {
         let [opencode, agy] = ["opencode", "agy"];
         for file in [opencode, agy, "notes.txt"] {
             std::fs::write(folder.join(file), "").expect("a file");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            for file in [opencode, agy] {
+                std::fs::set_permissions(folder.join(file), std::fs::Permissions::from_mode(0o755))
+                    .expect("executable");
+            }
+            // A non-executable file named `claude` in PATH is skipped.
+            std::fs::write(folder.join("claude"), "").expect("a non-executable file");
         }
         let path = std::env::join_paths([&folder]).expect("a PATH value");
         assert_eq!(

@@ -564,15 +564,20 @@ impl<F: Frontend> App<F> {
                     }
                     self.effort_told(settings.applied.effort);
                 }
-                Err(error) => tracing::warn!(%error, "a settings answer that doesn't parse"),
+                Err(error) => {
+                    self.status.effort_menu_asked = false;
+                    tracing::warn!(%error, "a settings answer that doesn't parse");
+                }
             },
             (Request::Effort(level), Err(error)) => {
+                self.redraw.menus = true;
                 self.chat.error(format!(
                     "Couldn't set the effort to {}: {error}",
                     level.label()
                 ));
             }
             (Request::Settings, Err(error)) => {
+                self.status.effort_menu_asked = false;
                 tracing::warn!(%error, "the session didn't say its settings");
             }
             (Request::Rename(title), Ok(_)) => self.renamed(title),

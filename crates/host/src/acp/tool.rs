@@ -465,11 +465,18 @@ mod tests {
     fn start_session_offers_the_programs_installed() {
         let listed = serde_json::to_value(listing(true, &[Backend::Claude, Backend::Opencode]))
             .expect("a listing");
-        let backend = &listed["tools"][2]["inputSchema"]["properties"]["backend"];
-        assert_eq!(backend["enum"], serde_json::json!(["claude", "opencode"]));
+        let backend = listed
+            .pointer("/tools/2/inputSchema/properties/backend")
+            .expect("backend schema");
         assert_eq!(
-            backend["description"],
-            "The program to run, one of those installed: claude, opencode."
+            backend.get("enum"),
+            Some(&serde_json::json!(["claude", "opencode"]))
+        );
+        assert_eq!(
+            backend.get("description"),
+            Some(&serde_json::json!(
+                "The program to run, one of those installed: claude, opencode."
+            ))
         );
     }
 

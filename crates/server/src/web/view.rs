@@ -342,8 +342,6 @@ impl Frontend for PageFrontend {
             Command::EffortIndex(index) => page.write().effort_index = index,
             Command::OpenMenu(Menu::Model) => page.write().model_menu += 1,
             Command::OpenMenu(Menu::Effort) => page.write().effort_menu += 1,
-            // A page has no taskbar button to mark; notifications tell of other sessions.
-            Command::RequestAttention => {}
             // The page has no rename dialog: the command waits in the draft for the name.
             Command::AskRename => draft.set("/rename ".to_owned()),
             Command::Reviewing(reviewing) => page.write().reviewing = reviewing,
@@ -357,9 +355,11 @@ impl Frontend for PageFrontend {
             Command::FocusPage => page.write().focus_page += 1,
             // The page shows code as it is and lets the browser manage text selection; the
             // switcher and the dialog for a new project are opened by the page's own keys and
-            // buttons, and the app asks for neither. The page offers no window of its own to
-            // pop a session out into.
-            Command::RecolourCode
+            // buttons, and the app asks for neither. The page has no taskbar button to mark
+            // (notifications tell of other sessions) and offers no window of its own to pop a
+            // session out into.
+            Command::RequestAttention
+            | Command::RecolourCode
             | Command::DrawColouredCode
             | Command::ClearSelection
             | Command::ToggleSwitcher

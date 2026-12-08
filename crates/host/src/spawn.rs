@@ -32,11 +32,18 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Returns a command for `program` that opens no console window on Windows, whether edualcd
 /// starts it or a window with no console of its own (`--standalone`).
+#[cfg(windows)]
 pub(crate) fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
-    #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
     command
+}
+
+/// Returns a command for `program` that opens no console window on Windows, whether edualcd
+/// starts it or a window with no console of its own (`--standalone`).
+#[cfg(not(windows))]
+pub(crate) fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    Command::new(program)
 }
 
 #[derive(Debug, thiserror::Error)]

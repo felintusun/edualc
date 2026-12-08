@@ -110,7 +110,14 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("edualc-{label}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a scratch folder");
         for file in files {
-            std::fs::write(folder.join(file), "").expect("a launcher");
+            let path = folder.join(file);
+            std::fs::write(&path, "").expect("a launcher");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                    .expect("executable");
+            }
         }
         let path = std::env::join_paths([&folder]).expect("a PATH value");
         (folder, path)

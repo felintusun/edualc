@@ -35,13 +35,14 @@ pub(crate) fn write_atomically(folder: &Path, name: &OsStr, bytes: &[u8]) -> std
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = options.open(&staged)?;
-    let written = file
-        .write_all(bytes)
-        .and_then(|()| std::fs::rename(&staged, folder.join(name)));
-    if written.is_err() {
+    let written = file.write_all(bytes);
+    // Close before renaming or removing: Windows refuses both on an open handle.
+    drop(file);
+    let moved = written.and_then(|()| std::fs::rename(&staged, folder.join(name)));
+    if moved.is_err() {
         remove(&staged);
     }
-    written
+    moved
 }
 
 /// Removes a file edualc wrote, if it is there; one that stays is logged.

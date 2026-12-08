@@ -634,7 +634,7 @@ fn NewSession(onclose: EventHandler<()>) -> Element {
                 }
                 div { class: "dialog-actions",
                     Button { onclick: move |_| onclose.call(()), "Cancel" }
-                    Button { primary: true, onclick: move |_| start(chosen), "Start" }
+                    Button { primary: true, disabled: choices.is_empty(), onclick: move |_| start(chosen), "Start" }
                 }
             }
         }

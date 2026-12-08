@@ -586,13 +586,14 @@ pub fn linked(source: &str) -> String {
 /// GitHub Flavored Markdown 0.29 §6.9 ("Autolinks (extension)") has it.
 fn address_len(rest: &str) -> usize {
     let mut address = rest
-        .find(|c: char| c.is_whitespace() || c == '<' || c == '>')
+        .find(|c: char| c.is_whitespace() || c.is_control() || c == '<' || c == '>')
         .map_or(rest, |end| rest.get(..end).unwrap_or(rest));
+    let opens = address.bytes().filter(|&b| b == b'(').count();
+    let mut closes = address.bytes().filter(|&b| b == b')').count();
     loop {
         let trimmed = address.trim_end_matches(['?', '!', '.', ',', ':', '*', '_', '~']);
-        let unopened_close =
-            trimmed.ends_with(')') && trimmed.matches(')').count() > trimmed.matches('(').count();
-        let trimmed = if unopened_close {
+        let trimmed = if trimmed.ends_with(')') && closes > opens {
+            closes -= 1;
             trimmed.strip_suffix(')').unwrap_or(trimmed)
         } else {
             trimmed
@@ -959,5 +960,15 @@ mod tests {
             kept.map_or(0, String::len)
         );
         assert_eq!(table.longest_cell_chars, [long.len(), 1]);
+    }
+
+    #[test]
+    fn bare_address_strips_many_unopened_parens_and_stops_at_controls() {
+        let many = format!("https://example.com{}", ")".repeat(20_000));
+        assert_eq!(address_len(&many), "https://example.com".len());
+        assert_eq!(
+            address_len("https://example.com/a\x07b"),
+            "https://example.com/a".len()
+        );
     }
 }

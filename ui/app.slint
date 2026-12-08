@@ -2329,7 +2329,7 @@ component NewSessionDialog inherits Rectangle {
                 return accept;
             }
             if event.text == Key.DownArrow {
-                root.picked = min(Sessions.new-programs.length - 1, root.picked + 1);
+                root.picked = max(0, min(Sessions.new-programs.length - 1, root.picked + 1));
                 return accept;
             }
             return reject;

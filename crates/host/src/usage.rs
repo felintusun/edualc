@@ -77,7 +77,7 @@ fn working_dir(cwd: Option<PathBuf>) -> PathBuf {
     cwd.filter(|dir| dir.is_dir())
         .or_else(dirs::home_dir)
         .filter(|dir| dir.is_dir())
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 /// Queries `backend` for its current usage / plan limits.

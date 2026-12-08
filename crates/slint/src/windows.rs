@@ -229,8 +229,17 @@ fn open(
         begin.mode,
         begin.prompt.as_deref(),
     );
-    slint::spawn_local(app.run(received))?;
-    window.show()?;
+    if let Err(error) = window.show() {
+        link.close();
+        return Err(error.into());
+    }
+    if let Err(error) = slint::spawn_local(app.run(received)) {
+        if let Err(hide) = window.hide() {
+            tracing::warn!(%hide, "couldn't hide window after spawn failed");
+        }
+        link.close();
+        return Err(error.into());
+    }
     Ok(Open {
         key,
         _window: window,
