@@ -1,14 +1,14 @@
 //! The helper process that decodes images (see the parent module), as in the browser demo the
 //! page is the sandbox and images are decoded where they are shown.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
 mod windows;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 use linux as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;

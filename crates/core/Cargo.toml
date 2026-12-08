@@ -60,8 +60,8 @@ zeroize = { version = "1.9", features = ["serde"] }
 rustix.workspace = true
 libc.workspace = true
 
-# What runs on Linux: the confined image decoder (Landlock + seccomp).
-[target.'cfg(target_os = "linux")'.dependencies]
+# What runs on Linux and Android: the confined image decoder (Landlock + seccomp).
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 seccompiler.workspace = true
 landlock.workspace = true
 

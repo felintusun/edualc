@@ -1,11 +1,11 @@
 //! The Unix socket between the windows and the daemon.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 use linux as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;

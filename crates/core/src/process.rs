@@ -1,13 +1,13 @@
 //! What the system says about a process: who started it, when, and what it runs.
 
-#[cfg(target_os = "linux")]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod linux;
 #[cfg(any(windows, target_os = "macos"))]
 mod sysinfo;
 
 use std::path::Path;
 
-#[cfg(target_os = "linux")]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub use linux::*;
 #[cfg(any(windows, target_os = "macos"))]
 pub use sysinfo::*;
