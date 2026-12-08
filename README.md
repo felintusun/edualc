@@ -26,13 +26,11 @@ There are no releases yet. On Arch, run `makepkg -si` in
 
 ```sh
 cargo install --locked --git https://github.com/felintusun/edualc edualc
-cargo install --locked --git https://github.com/felintusun/edualc edualc-server --features server
 ```
 
-To paste images on Linux, install `wl-clipboard`. On Windows, keep `edualc.exe` and `edualcd.exe`
-in the same folder, which is where `cargo install` puts them. `edualc.exe --standalone` works
-without `edualcd.exe`; built from a checkout (where `.cargo/config.toml` applies), it also needs no
-Visual C++ runtime.
+To paste images on Linux, install `wl-clipboard`. For remote access from a browser or Android
+phone, install `edualcd` too (see [docs/remote.md](docs/remote.md)). On Windows, built from a
+checkout (where `.cargo/config.toml` applies), `edualc.exe` needs no Visual C++ runtime.
 
 ## Use
 

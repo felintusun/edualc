@@ -196,15 +196,14 @@ pub(crate) fn run(line: Line, events: Sender<Event>) -> Result<Link, Error> {
     }
 }
 
-/// Starts the daemon, `edualcd` beside this program, in a process group of its own (a
-/// terminal's hangup doesn't reach it), its log in the private folder.
+/// Starts this program as the local daemon (`edualc --daemon`), in a process group of its own
+/// (a terminal's hangup doesn't reach it), its log in the private folder.
 fn start_daemon(folder: &Folder) -> Result<(), Error> {
-    let program = std::env::current_exe()
-        .map_err(Error::Start)?
-        .with_file_name(format!("edualcd{}", std::env::consts::EXE_SUFFIX));
+    let program = std::env::current_exe().map_err(Error::Start)?;
     let log = folder.log_file()?;
     let mut command = Command::new(program);
     command
+        .arg("--daemon")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);

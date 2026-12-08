@@ -41,11 +41,10 @@ log *args:
     #!/usr/bin/env nu
     def --wrapped main [...args] { nu dev/run.nu log ...$args }
 
-[doc('edualc and its daemon from this checkout into ~/.cargo/bin, side by side.')]
+[doc('Install edualc from this checkout into ~/.cargo/bin.')]
 [group('run')]
 install:
     cargo install --locked --path crates/slint
-    cargo install --locked --path crates/server --features server
 
 # Everything the CI workflow checks; `just in-image arch check` runs it in CI's image.
 [group('check')]

@@ -31,10 +31,14 @@ struct Args {
     /// A session to continue, by its id.
     #[arg(short, long, value_name = "SESSION", value_parser = session_id)]
     resume: Option<SessionId>,
-    /// Run the sessions in this window's own process, without edualcd: no socket, nothing on
-    /// the network. They end as the window closes, and other windows don't show them.
-    #[arg(long)]
+    /// Run the sessions in this window's own process, without a background daemon: no socket,
+    /// nothing on the network. They end as the window closes, and other windows don't show them.
+    #[arg(long, conflicts_with = "daemon")]
     standalone: bool,
+    /// Run as the local background daemon instead of opening a window. edualc starts this for
+    /// itself when no daemon is running.
+    #[arg(long)]
+    daemon: bool,
     /// The folder to work in. Without one or `--resume`, opens the start page.
     #[arg(value_parser = folder)]
     dir: Option<Folder>,
@@ -151,7 +155,7 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "edualc=info".into()),
+                .unwrap_or_else(|_| "edualc=info,edualc_host=info,edualc_core=info".into()),
         )
         .with_writer(std::io::stderr)
         .init();
@@ -174,6 +178,9 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
 
     // Help and the version are printed here, and wrong arguments said, before anything starts.
     let args: Args = clap::Parser::parse();
+    if args.daemon {
+        return Ok(edualc_host::run(edualc_host::Options::default()));
+    }
     let claude = ClaudeHome::of_user();
     let cwd = match args.working_folder(claude.as_ref()) {
         Ok(folder) => folder.map(Folder::into_path),
