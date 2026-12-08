@@ -394,16 +394,25 @@ pub(super) struct Places {
     pub(super) inboxes: Vec<PathBuf>,
 }
 
+/// Where Claude Code opens a session's inbox, and so where edualc opens its own:
+/// `$XDG_RUNTIME_DIR/cc-socks` on Linux, or `/tmp/cc-socks` on macOS.
+#[cfg(unix)]
+pub(super) fn inbox_folder() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        Some(PathBuf::from("/tmp/cc-socks"))
+    } else {
+        dirs::runtime_dir().map(|runtime| runtime.join("cc-socks"))
+    }
+}
+
 #[cfg(unix)]
 impl Places {
-    /// Returns your places: `~/.claude/sessions`, and `$XDG_RUNTIME_DIR/cc-socks` or the folder
+    /// Returns your places: `~/.claude/sessions`, and [`inbox_folder`] or the folder
     /// in /tmp Claude Code takes when that path is too long for a socket.
     pub(super) fn of_user(claude: &ClaudeHome) -> Self {
         let uid = rustix::process::getuid().as_raw();
         let mut inboxes = vec![PathBuf::from(format!("/tmp/cc-socks-{uid}"))];
-        if let Some(runtime) = dirs::runtime_dir() {
-            inboxes.push(runtime.join("cc-socks"));
-        }
+        inboxes.extend(inbox_folder());
         Self {
             sessions: claude.records(),
             inboxes,

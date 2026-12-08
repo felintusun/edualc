@@ -30,6 +30,11 @@ const FOLDER: &str = "edualc";
 const SOCKET: &str = "edualcd.sock";
 const LOCK: &str = "edualcd.lock";
 
+/// Returns the user's private runtime folder (`$XDG_RUNTIME_DIR` on Linux, `$TMPDIR` on macOS).
+pub fn runtime_dir() -> Option<PathBuf> {
+    platform::runtime_dir()
+}
+
 /// The private folder, opened; everything done in it goes through this descriptor.
 #[derive(Debug)]
 pub struct Folder {

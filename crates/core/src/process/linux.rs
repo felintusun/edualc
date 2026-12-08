@@ -20,6 +20,18 @@ pub fn program(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
+/// Returns which machine and pid namespace this process is in, as Claude Code writes it:
+/// `linux:<boot id>:pid:[<namespace>]`.
+pub fn pid_domain() -> Option<String> {
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    let namespace = std::fs::read_link("/proc/self/ns/pid").ok()?;
+    Some(format!(
+        "linux:{}:{}",
+        boot.trim().replace('-', ""),
+        namespace.to_string_lossy()
+    ))
+}
+
 /// The processes that run at one moment, to ask about many at the cost of one look. Linux
 /// answers for each process from `/proc` as it is asked.
 #[derive(Debug)]

@@ -18,7 +18,7 @@ mod socket;
 #[cfg(windows)]
 pub use pipe::{AsyncChannel, Channel, Folder, Listener, Writing, recv, send};
 #[cfg(unix)]
-pub use socket::{AsyncChannel, Channel, Folder, Listener, Writing, recv, send};
+pub use socket::{AsyncChannel, Channel, Folder, Listener, Writing, recv, runtime_dir, send};
 
 pub mod pairing;
 #[cfg(not(target_arch = "wasm32"))]

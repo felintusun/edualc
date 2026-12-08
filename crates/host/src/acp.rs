@@ -209,7 +209,7 @@ struct Own {
 #[cfg(unix)]
 impl Own {
     fn make(agent: Agent) -> Result<Self, Error> {
-        let runtime = dirs::runtime_dir().ok_or(Error::NoRuntime)?;
+        let runtime = crate::ipc::runtime_dir().ok_or(Error::NoRuntime)?;
         let folder = runtime.join(format!("edualc-{agent}-{}", std::process::id()));
         std::fs::DirBuilder::new()
             .mode(0o700)

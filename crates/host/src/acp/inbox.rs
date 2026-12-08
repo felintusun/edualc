@@ -94,8 +94,7 @@ impl Inbox {
     ) -> Result<Self, Error> {
         let pid = std::process::id();
         let started = process::stat(pid).ok_or(Error::NoStart)?.started;
-        let runtime = dirs::runtime_dir().ok_or(Error::NoRuntime)?;
-        let folder = runtime.join("cc-socks");
+        let folder = super::outbox::inbox_folder().ok_or(Error::NoRuntime)?;
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -116,7 +115,7 @@ impl Inbox {
             .mode(0o700)
             .create(&sessions)
             .map_err(Error::Publish)?;
-        let domain = pid_domain();
+        let domain = process::pid_domain();
         let key_name = format!(
             "{pid}.{}.key",
             hex(&sha2::Sha256::digest(socket.to_string_lossy().as_bytes()))
@@ -304,18 +303,6 @@ fn hex(bytes: &[u8]) -> String {
 
 fn now_ms() -> u64 {
     u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or_default()
-}
-
-/// Returns which machine and pid namespace the pid is in, as Claude Code writes it:
-/// `linux:<boot id>:pid:[<namespace>]`.
-fn pid_domain() -> Option<String> {
-    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
-    let namespace = std::fs::read_link("/proc/self/ns/pid").ok()?;
-    Some(format!(
-        "linux:{}:{}",
-        boot.trim().replace('-', ""),
-        namespace.to_string_lossy()
-    ))
 }
 
 #[cfg(test)]

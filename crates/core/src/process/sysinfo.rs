@@ -58,11 +58,35 @@ pub fn program(pid: u32) -> Option<PathBuf> {
     process(pid, asked, |process| process.exe().map(Path::to_path_buf)).flatten()
 }
 
+/// Returns which system this process is in, as Claude Code writes it on macOS: `darwin`.
+#[cfg(target_os = "macos")]
+pub fn pid_domain() -> Option<String> {
+    Some("darwin".to_owned())
+}
+
+#[cfg(windows)]
+pub fn pid_domain() -> Option<String> {
+    None
+}
+
+/// Formats a start time as Claude Code writes `procStart` on macOS: `ps -o lstart` in UTC
+/// (`"Sun Sep  9 01:46:40 2001"`).
+#[cfg(target_os = "macos")]
+fn lstart(secs: u64) -> Option<String> {
+    let secs = i64::try_from(secs).ok()?;
+    let started = jiff::Timestamp::from_second(secs).ok()?;
+    Some(started.strftime("%a %b %e %H:%M:%S %Y").to_string())
+}
+
 pub fn stat(pid: u32) -> Option<Stat> {
     process(pid, program_and_command(), |process| {
+        #[cfg(target_os = "macos")]
+        let started = lstart(process.start_time())?;
+        #[cfg(windows)]
+        let started = process.start_time().to_string();
         Some(Stat {
             parent: process.parent()?.as_u32(),
-            started: process.start_time().to_string(),
+            started,
         })
     })
     .flatten()
@@ -119,8 +143,7 @@ impl Running {
         let Some(process) = self.system.process(sysinfo::Pid::from_u32(pid)) else {
             return false;
         };
-        let secs = process.start_time();
-        started.parse::<u64>().ok() == Some(secs)
+        lstart(process.start_time()).is_some_and(|actual| actual == started)
     }
 }
 
