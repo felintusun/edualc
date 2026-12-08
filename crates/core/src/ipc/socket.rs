@@ -1,5 +1,14 @@
-//! The Unix socket between the windows and the daemon. Linux only: the browser demo's daemon
-//! runs in the page.
+//! The Unix socket between the windows and the daemon.
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
 
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
@@ -8,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::fs::{AtFlags, FlockOperation, Mode, OFlags};
 use rustix::io::Errno;
-use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+use rustix::net::SocketAddrUnix;
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -33,7 +42,7 @@ impl Folder {
     /// to be yours alone. Each protocol has a folder of its own, so a daemon of an earlier build
     /// runs on beside this build's until its sessions end, instead of keeping its windows out.
     pub fn open() -> Result<Self, Error> {
-        let runtime = dirs::runtime_dir().ok_or(Error::NoRuntimeDir)?;
+        let runtime = platform::runtime_dir().ok_or(Error::NoRuntimeDir)?;
         let runtime_fd = open_folder(rustix::fs::CWD, &runtime, &runtime)?;
         let edualc = runtime.join(FOLDER);
         let edualc_fd = made_folder(&runtime_fd, FOLDER, &edualc)?;
@@ -55,12 +64,9 @@ impl Folder {
         Ok(std::fs::File::from(fd))
     }
 
-    /// Returns a socket address for `name` in the folder, which resolves through the folder's
-    /// descriptor rather than the path it was found at.
+    /// Returns a socket address for `name` in the folder.
     fn address(&self, name: &str) -> Result<SocketAddrUnix, Error> {
-        use std::os::fd::AsRawFd;
-        let through = format!("/proc/self/fd/{}/{name}", self.fd.as_raw_fd());
-        SocketAddrUnix::new(through).map_err(Error::Socket)
+        platform::address(&self.fd, &self.path, name)
     }
 }
 
@@ -136,13 +142,7 @@ impl Listener {
             Ok(()) | Err(Errno::NOENT) => {}
             Err(source) => return Err(Error::Socket(source)),
         }
-        let socket = rustix::net::socket_with(
-            AddressFamily::UNIX,
-            SocketType::STREAM,
-            SocketFlags::CLOEXEC,
-            None,
-        )
-        .map_err(Error::Socket)?;
+        let socket = platform::stream_socket()?;
         rustix::net::bind(&socket, &folder.address(SOCKET)?).map_err(Error::Socket)?;
         rustix::fs::chmodat(
             &folder.fd,
@@ -172,7 +172,7 @@ impl Listener {
 /// entries to the window. The socket's place says it is the daemon, as only the lock's holder
 /// binds in that folder of yours alone.
 fn check_daemon(fd: impl AsFd) -> Result<(), Error> {
-    let (uid, pid) = peer(fd)?;
+    let (uid, pid) = platform::peer(fd)?;
     if uid == rustix::process::getuid().as_raw() {
         Ok(())
     } else {
@@ -184,22 +184,15 @@ fn check_daemon(fd: impl AsFd) -> Result<(), Error> {
 /// build that replaced the window's program on disk counts too; the hello's protocol says
 /// whether the two agree.
 fn check_window(fd: impl AsFd) -> Result<(), Error> {
-    let (uid, pid) = peer(fd)?;
+    let (uid, pid) = platform::peer(fd)?;
     let stranger = Error::Stranger { uid, pid };
     if uid != rustix::process::getuid().as_raw() {
         return Err(stranger);
     }
-    let theirs = std::fs::read_link(format!("/proc/{pid}/exe"));
-    let ours = std::fs::read_link("/proc/self/exe");
-    match (theirs, ours) {
-        (Ok(theirs), Ok(ours)) if is_window_of(&theirs, &ours) => Ok(()),
+    match platform::peer_and_own_exe(pid) {
+        Some((theirs, ours)) if is_window_of(&theirs, &ours) => Ok(()),
         _ => Err(stranger),
     }
-}
-
-fn peer(fd: impl AsFd) -> Result<(u32, i32), Error> {
-    let peer = rustix::net::sockopt::socket_peercred(fd).map_err(Error::Socket)?;
-    Ok((peer.uid.as_raw(), peer.pid.as_raw_nonzero().get()))
 }
 
 /// The programs that are windows, by their names, beside the daemon they talk to.
@@ -235,13 +228,7 @@ pub struct Channel {
 impl Channel {
     /// Connects to the daemon, if one is listening.
     pub fn connect(folder: &Folder) -> Result<Self, Error> {
-        let fd = rustix::net::socket_with(
-            AddressFamily::UNIX,
-            SocketType::STREAM,
-            SocketFlags::CLOEXEC,
-            None,
-        )
-        .map_err(Error::Socket)?;
+        let fd = platform::stream_socket()?;
         rustix::net::connect(&fd, &folder.address(SOCKET)?).map_err(Error::Socket)?;
         check_daemon(&fd)?;
         Ok(Self {

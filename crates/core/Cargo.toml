@@ -55,17 +55,22 @@ petname = { version = "3.2", default-features = false, features = ["default-word
 # The Anthropic API key on its way to the daemon, cleared from memory once dropped.
 zeroize = { version = "1.9", features = ["serde"] }
 
-# What runs on Linux: the daemon's Unix socket, its folder's checks, the confined decoder.
+# What runs on Unix: sockets, file descriptors, process groups.
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
-seccompiler.workspace = true
 libc.workspace = true
+
+# What runs on Linux: the confined image decoder (Landlock + seccomp).
+[target.'cfg(target_os = "linux")'.dependencies]
+seccompiler.workspace = true
 landlock.workspace = true
 
-# What runs on Windows: other processes' parents and start times, which Linux reads in /proc,
-# and the daemon's token for its loopback line (`ipc::loopback`).
-[target.'cfg(windows)'.dependencies]
+# What runs on Windows and macOS: process info, where Linux reads /proc.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+
+# What runs on Windows: named pipes and security descriptors.
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",

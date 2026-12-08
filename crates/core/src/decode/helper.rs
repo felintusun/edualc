@@ -1,29 +1,24 @@
 //! The helper process that decodes images (see the parent module), as in the browser demo the
-//! page is the sandbox and images are decoded where they are shown. On Linux it confines
-//! itself; on Windows it is a process of its own and no more.
+//! page is the sandbox and images are decoded where they are shown.
 
-#[cfg(unix)]
-use std::collections::BTreeMap;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
+#[cfg(windows)]
+use windows as platform;
+
 use std::io::{Read, Write};
-#[cfg(unix)]
-use std::os::fd::AsRawFd;
-use std::path::PathBuf;
 use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
-#[cfg(unix)]
-use landlock::{
-    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, Ruleset, RulesetAttr, Scope,
-};
-#[cfg(unix)]
-use rustix::fs::{Mode, OFlags};
-#[cfg(unix)]
-use rustix::process::{DumpableBehavior, Resource, Rlimit};
-#[cfg(unix)]
-use seccompiler::{
-    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
-    SeccompRule,
-};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::{
@@ -32,15 +27,8 @@ use super::{
     THUMBNAIL_SIDE_PX, decoded, shown,
 };
 
-/// The newest Landlock this helper knows.
-#[cfg(unix)]
-const ABI_KNOWN: ABI = ABI::V9;
-
 /// How long a decode may take, and the helper's own processor time.
 const PATIENCE: Duration = Duration::from_secs(10);
-/// The helper's address space: decoding's allocations and the program around them.
-#[cfg(unix)]
-const MAX_ADDRESS_SPACE_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Why the helper gave no image.
 #[derive(Debug, thiserror::Error)]
@@ -67,33 +55,20 @@ pub enum Error {
     Refused(#[from] Refusal),
 }
 
-/// Returns the helper: this program, as it runs. On Linux by `/proc`, which still names it once
-/// a new build replaced it on disk.
-#[cfg(unix)]
-fn helper() -> Result<PathBuf, Error> {
-    Ok(PathBuf::from("/proc/self/exe"))
-}
-
-/// Returns the helper: this program, as it runs.
-#[cfg(windows)]
-fn helper() -> Result<PathBuf, Error> {
-    std::env::current_exe().map_err(Error::Start)
-}
-
 /// Has the helper decode `bytes`, to send.
 pub async fn decode(bytes: &[u8]) -> Result<Picture, Error> {
-    let answer = exchange(&helper()?, Job::Send, bytes).await?;
+    let answer = exchange(Job::Send, bytes).await?;
     checked(&answer)
 }
 
 /// Has the helper decode `bytes`, to show.
 pub async fn show(bytes: &[u8]) -> Result<Pixels, Error> {
-    let answer = exchange(&helper()?, Job::Show, bytes).await?;
+    let answer = exchange(Job::Show, bytes).await?;
     checked_shown(&answer)
 }
 
 /// Runs the helper on `bytes` for `job` and returns its whole answer.
-async fn exchange(program: &std::path::Path, job: Job, bytes: &[u8]) -> Result<Vec<u8>, Error> {
+async fn exchange(job: Job, bytes: &[u8]) -> Result<Vec<u8>, Error> {
     if bytes.len() > MAX_INPUT_BYTES {
         return Err(Refusal::TooManyBytes.into());
     }
@@ -101,17 +76,7 @@ async fn exchange(program: &std::path::Path, job: Job, bytes: &[u8]) -> Result<V
         Job::Send => MAX_ANSWER_BYTES,
         Job::Show => MAX_SHOWN_ANSWER_BYTES,
     };
-    let mut command = tokio::process::Command::new(program);
-    command.arg(job.as_ref()).env_clear();
-    // Windows loads parts of itself from where `SystemRoot` says, some of them as a process
-    // starts.
-    #[cfg(windows)]
-    if let Some(root) = std::env::var_os("SystemRoot") {
-        command.env("SystemRoot", root);
-    }
-    // `CREATE_NO_WINDOW`: started from edualcd, a console program, it opens no console window.
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000);
+    let mut command = platform::command(job)?;
     let mut child = command
         .current_dir("/")
         .stdin(Stdio::piped())
@@ -205,14 +170,10 @@ fn checked_shown(answer: &[u8]) -> Result<Pixels, Error> {
     }
 }
 
-/// Runs as the helper: confines itself (on Linux), makes the bytes on its standard input into
-/// what `job` asks, and writes one answer on its standard output.
+/// Runs as the helper: confines itself where supported, makes the bytes on its standard input
+/// into what `job` asks, and writes one answer on its standard output.
 pub fn run(job: Job) -> ExitCode {
-    // TODO: on Windows the helper isn't confined: a restricted token or an AppContainer would
-    // do what Landlock and seccomp do here. Until then, a crafted image that gets past the image
-    // crate runs as you, in a process of its own.
-    #[cfg(unix)]
-    if let Err(error) = confine() {
+    if let Err(error) = platform::confine() {
         // Nothing is read unconfined; the daemon sees the failure (stderr is for a person
         // running it by hand).
         eprintln!("edualc {}: couldn't confine itself: {error}", job.as_ref());
@@ -253,131 +214,6 @@ pub fn run(job: Job) -> ExitCode {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
-}
-
-#[cfg(unix)]
-#[derive(Debug, thiserror::Error)]
-enum ConfineError {
-    #[error("{0}")]
-    System(#[from] rustix::io::Errno),
-    #[error("descriptor {fd} is open ({target})")]
-    Inherited { fd: i32, target: String },
-    #[error("{0}")]
-    Landlock(#[from] landlock::RulesetError),
-    #[error("{0}")]
-    Seccomp(#[from] seccompiler::Error),
-    #[error("{0}")]
-    SeccompBackend(#[from] seccompiler::BackendError),
-}
-
-/// Confines the helper, in an order where nothing set up later needs what was taken away
-/// earlier: closed to other processes; holding nothing but its standard streams; no file,
-/// socket or signal (Landlock); bounded (rlimits); and last only the system calls decoding
-/// makes, with no memory made executable (seccomp).
-#[cfg(unix)]
-fn confine() -> Result<(), ConfineError> {
-    rustix::process::set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
-    only_standard_streams()?;
-    Ruleset::default()
-        .set_compatibility(CompatLevel::BestEffort)
-        .handle_access(AccessFs::from_all(ABI_KNOWN))?
-        .handle_access(AccessNet::BindTcp | AccessNet::ConnectTcp)?
-        .scope(Scope::AbstractUnixSocket | Scope::Signal)?
-        .create()?
-        .restrict_self()?;
-    let seconds = PATIENCE.as_secs();
-    for (resource, limit) in [
-        (Resource::As, MAX_ADDRESS_SPACE_BYTES),
-        (Resource::Cpu, seconds),
-        (Resource::Fsize, 0),
-        (Resource::Core, 0),
-        (Resource::Nofile, 3),
-    ] {
-        rustix::process::setrlimit(
-            resource,
-            Rlimit {
-                current: Some(limit),
-                maximum: Some(limit),
-            },
-        )?;
-    }
-    seccompiler::apply_filter(&filter()?)?;
-    Ok(())
-}
-
-/// Refuses to go on with any descriptor but the standard streams: one inherited by mistake
-/// could reach what the rest of the confinement keeps away.
-#[cfg(unix)]
-fn only_standard_streams() -> Result<(), ConfineError> {
-    let listing = rustix::fs::open(
-        "/proc/self/fd",
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )?;
-    let own = listing.as_raw_fd();
-    // Owned by the listing, which opens no descriptor of its own.
-    for entry in rustix::fs::Dir::new(listing)? {
-        let entry = entry?;
-        let Ok(fd) = entry.file_name().to_string_lossy().parse::<i32>() else {
-            continue;
-        };
-        if fd > 2 && fd != own {
-            let target = std::fs::read_link(format!("/proc/self/fd/{fd}"))
-                .map_or_else(|error| error.to_string(), |path| path.display().to_string());
-            return Err(ConfineError::Inherited { fd, target });
-        }
-    }
-    Ok(())
-}
-
-/// Builds the filter of the system calls the helper makes once confined: reading its input,
-/// writing its answer, memory (never executable), and ending. Any other kills it.
-#[cfg(unix)]
-fn filter() -> Result<BpfProgram, ConfineError> {
-    let on_fd = |fd: u64| -> Result<SeccompRule, ConfineError> {
-        Ok(SeccompRule::new(vec![SeccompCondition::new(
-            0,
-            SeccompCmpArgLen::Dword,
-            SeccompCmpOp::Eq,
-            fd,
-        )?])?)
-    };
-    let not_executable = || -> Result<SeccompRule, ConfineError> {
-        let exec = u64::from(libc::PROT_EXEC.unsigned_abs());
-        Ok(SeccompRule::new(vec![SeccompCondition::new(
-            2,
-            SeccompCmpArgLen::Dword,
-            SeccompCmpOp::MaskedEq(exec),
-            0,
-        )?])?)
-    };
-    let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
-    rules.insert(libc::SYS_read, vec![on_fd(0)?]);
-    rules.insert(libc::SYS_write, vec![on_fd(1)?, on_fd(2)?]);
-    rules.insert(libc::SYS_mmap, vec![not_executable()?]);
-    rules.insert(libc::SYS_mprotect, vec![not_executable()?]);
-    for always in [
-        libc::SYS_munmap,
-        libc::SYS_mremap,
-        libc::SYS_brk,
-        libc::SYS_madvise,
-        libc::SYS_futex,
-        libc::SYS_rt_sigreturn,
-        libc::SYS_rt_sigprocmask,
-        libc::SYS_sigaltstack,
-        libc::SYS_getrandom,
-        libc::SYS_exit,
-        libc::SYS_exit_group,
-    ] {
-        rules.insert(always, Vec::new());
-    }
-    let filter = SeccompFilter::new(
-        rules,
-        SeccompAction::KillProcess,
-        SeccompAction::Allow,
-        std::env::consts::ARCH.try_into()?,
-    )?;
-    Ok(filter.try_into()?)
 }
 
 #[cfg(test)]
@@ -517,32 +353,6 @@ mod tests {
             decoded(cut, MAX_SIDE_PX),
             Err(Refusal::Undecodable(_))
         ));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_confined_helper_is_killed_reaching_for_a_file() {
-        use std::os::unix::process::ExitStatusExt;
-        const CHILD: &str = "EDUALC_CONFINED_CHILD";
-        if std::env::var_os(CHILD).is_some() {
-            confine().expect("confined");
-            let opened = std::fs::File::open("/etc/hostname");
-            // Still here: the parent sees an exit, not the kill it waits for.
-            std::process::exit(if opened.is_ok() { 3 } else { 4 });
-        }
-        let status = std::process::Command::new(std::env::current_exe().expect("this test"))
-            .args([
-                "--exact",
-                "decode::helper::tests::a_confined_helper_is_killed_reaching_for_a_file",
-                "--test-threads=1",
-            ])
-            .env(CHILD, "1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .expect("ran");
-        assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
     }
 
     #[test]
