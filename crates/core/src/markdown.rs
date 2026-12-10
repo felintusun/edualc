@@ -5,6 +5,11 @@ use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
+pub mod ast;
+pub use ast::{
+    Document, FrontmatterKind, HeadingEntry, LineCol, Node, NodeId, NodeKind, TaskState,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
     /// Markdown source for `StyledText`: a run of paragraphs and lists from [`blocks`], a
@@ -149,53 +154,7 @@ pub fn sections(src: &str) -> Vec<(Block, Range<usize>)> {
 /// (as [`blocks`] does) so text selection can span multiple paragraphs and list items freely while
 /// keeping headings, code blocks, tables, and quotes as distinct sections.
 pub fn document_sections(src: &str) -> Vec<(Block, Range<usize>)> {
-    let mut out = Vec::new();
-    let mut run: Option<(String, Range<usize>)> = None;
-    let mut shown_to = 0;
-
-    let flush_run = |run: &mut Option<(String, Range<usize>)>,
-                     out: &mut Vec<(Block, Range<usize>)>| {
-        if let Some((text, range)) = run.take() {
-            out.push((Block::Text(text), range));
-        }
-    };
-
-    for (part, range) in split(src, false) {
-        if let Some(hidden) = hidden_between(src, shown_to..range.start) {
-            flush_run(&mut run, &mut out);
-            out.push(hidden);
-        }
-        shown_to = shown_to.max(range.end);
-        match part {
-            Part::Paragraph(source)
-                if accepted(&format!("{BEFORE_PARAGRAPH_IN_SLINT}{source}")) =>
-            {
-                match &mut run {
-                    Some((joined, span)) => {
-                        joined.push_str(BETWEEN);
-                        joined.push_str(&source);
-                        span.end = span.end.max(range.end);
-                    }
-                    None => run = Some((source, range)),
-                }
-            }
-            Part::List(source) if accepted(&source) => match &mut run {
-                Some((joined, span)) => {
-                    joined.push_str(BETWEEN);
-                    joined.push_str(&source);
-                    span.end = span.end.max(range.end);
-                }
-                None => run = Some((source, range)),
-            },
-            part @ (Part::Paragraph(_) | Part::List(_) | Part::Shown(_)) => {
-                flush_run(&mut run, &mut out);
-                out.push((part.into_block(), range));
-            }
-        }
-    }
-    flush_run(&mut run, &mut out);
-    out.extend(hidden_between(src, shown_to..src.len()));
-    out
+    Document::parse(src).document_sections()
 }
 
 /// Returns the source between two shown parts that Markdown hides, unless it is blank.

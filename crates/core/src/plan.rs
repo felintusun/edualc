@@ -32,7 +32,12 @@ pub fn parts(plan: &str) -> Vec<PlanPart> {
 /// Splits a Markdown document into reviewable sections, keeping consecutive paragraphs and lists
 /// joined so multi-line text selection spans them naturally.
 pub fn document_parts(markdown: &str) -> Vec<PlanPart> {
-    markdown::document_sections(markdown)
+    document_parts_from(&markdown::Document::parse(markdown))
+}
+
+/// Projects a parsed [`markdown::Document`] into reviewable sections without re-parsing.
+pub fn document_parts_from(doc: &markdown::Document) -> Vec<PlanPart> {
+    doc.document_sections()
         .into_iter()
         .map(|(block, range)| PlanPart {
             block,
@@ -213,35 +218,54 @@ pub fn review_feedback(
     annotations: &[ReviewAnnotation],
     file_path: Option<&str>,
 ) -> String {
+    let doc = markdown::Document::parse(markdown);
+    review_feedback_for_doc(&doc, parts, annotations, file_path)
+}
+
+/// Formats typed review annotations using a parsed [`markdown::Document`] so each section carries
+/// its exact 1-based line range and enclosing heading breadcrumb.
+pub fn review_feedback_for_doc(
+    doc: &markdown::Document,
+    parts: &[PlanPart],
+    annotations: &[ReviewAnnotation],
+    file_path: Option<&str>,
+) -> String {
+    let markdown = doc.source();
     let body = annotations
         .iter()
         .filter_map(|ann| {
-            let source = range_source(markdown, parts, ann.start, ann.end);
+            let (first, last) = (parts.get(ann.start)?, parts.get(ann.end)?);
+            let lo = first.range.start.min(last.range.start);
+            let hi = first.range.end.max(last.range.end);
+            let source = markdown.get(lo..hi).unwrap_or("").trim();
             if source.is_empty() {
                 return None;
             }
+            let location = format_location(doc, lo..hi);
             let quoted = quote(source);
             let note = ann.text.trim();
             match ann.kind {
                 AnnotationKind::Comment => (!note.is_empty())
-                    .then(|| format!("On this section:\n{quoted}\nComment: {note}")),
+                    .then(|| format!("On this section{location}:\n{quoted}\nComment: {note}")),
                 AnnotationKind::Replace => (!note.is_empty())
-                    .then(|| format!("Replace this section:\n{quoted}\nWith:\n{note}")),
+                    .then(|| format!("Replace this section{location}:\n{quoted}\nWith:\n{note}")),
                 AnnotationKind::Remove => {
                     if note.is_empty() {
-                        Some(format!("Remove this section:\n{quoted}"))
+                        Some(format!("Remove this section{location}:\n{quoted}"))
                     } else {
-                        Some(format!("Remove this section:\n{quoted}\nReason: {note}"))
+                        Some(format!(
+                            "Remove this section{location}:\n{quoted}\nReason: {note}"
+                        ))
                     }
                 }
                 AnnotationKind::Keep => {
                     if note.is_empty() {
                         Some(format!(
-                            "Keep this section verbatim (do not alter):\n{quoted}"
+                            "Keep this section{location} verbatim (do not alter):\n{quoted}"
                         ))
                     } else {
                         Some(format!(
-                            "Keep this section verbatim (do not alter):\n{quoted}\nNote: {note}"
+                            "Keep this section{location} verbatim (do not alter):\n{quoted}\nNote: {note}"
                         ))
                     }
                 }
@@ -255,6 +279,26 @@ pub fn review_feedback(
     match file_path.map(str::trim).filter(|path| !path.is_empty()) {
         Some(path) => format!("In `{path}`:\n\n{body}"),
         None => body,
+    }
+}
+
+fn format_location(doc: &markdown::Document, span: Range<usize>) -> String {
+    let mut details = Vec::new();
+    if let Some((start_line, end_line)) = doc.line_range(&span) {
+        if start_line == end_line {
+            details.push(format!("line {start_line}"));
+        } else {
+            details.push(format!("lines {start_line}–{end_line}"));
+        }
+    }
+    let path = doc.heading_path_for_offset(span.start);
+    if !path.is_empty() {
+        details.push(format!("under {}", path.join(" › ")));
+    }
+    if details.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", details.join(", "))
     }
 }
 
@@ -404,14 +448,16 @@ mod tests {
         ];
         let text = review_feedback(PLAN, &sections, &annotations, Some("docs/plan.md"));
         assert!(text.starts_with("In `docs/plan.md`:\n\n"));
-        assert!(text.contains("On this section:\n> 1. Add the table\n> 2. Migrate the data\nComment: Wrap both in a transaction"));
-        assert!(
-            text.contains("Replace this section:\n> Then ship.\nWith:\nThen deploy behind a flag.")
-        );
-        assert!(text.contains("Keep this section verbatim (do not alter):\n> # Plan"));
-        assert!(
-            text.contains("Remove this section:\n> 2. Migrate the data\nReason: Not needed yet")
-        );
+        assert!(text.contains(
+            "On this section (lines 3–4, under Plan):\n> 1. Add the table\n> 2. Migrate the data\nComment: Wrap both in a transaction"
+        ));
+        assert!(text.contains(
+            "Replace this section (line 6, under Plan):\n> Then ship.\nWith:\nThen deploy behind a flag."
+        ));
+        assert!(text.contains("Keep this section (line 1) verbatim (do not alter):\n> # Plan"));
+        assert!(text.contains(
+            "Remove this section (line 4, under Plan):\n> 2. Migrate the data\nReason: Not needed yet"
+        ));
     }
 
     #[test]

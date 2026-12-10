@@ -38,6 +38,7 @@ pub(crate) struct Preview {
     /// Display path when reviewing a `.md` file (e.g. `docs/design.md`), or `None` for a plan.
     pub file_path: Option<String>,
     pub markdown: String,
+    pub doc: crate::markdown::Document,
     pub title: String,
     pub parts: Vec<PlanPart>,
     pub annotations: Vec<ReviewAnnotation>,
@@ -58,11 +59,12 @@ impl Preview {
         previous: Option<&ReviewedSnapshot>,
         docked: bool,
     ) -> Self {
+        let doc = crate::markdown::Document::parse(&markdown);
         let title = file_path
             .clone()
-            .or_else(|| heading_title(&markdown))
+            .or_else(|| doc.title().map(|t| crate::tools::truncate_chars(&t, 64)))
             .unwrap_or_else(|| "Plan review".to_owned());
-        let parts = plan::document_parts(&markdown);
+        let parts = plan::document_parts_from(&doc);
         let (previous_markdown, lock_total, lock_violations) = match previous {
             Some(prev) if prev.markdown != markdown => {
                 let violations = plan::verify_locks(&markdown, &prev.locked);
@@ -73,6 +75,7 @@ impl Preview {
         Self {
             file_path,
             markdown,
+            doc,
             title,
             parts,
             annotations: Vec::new(),
@@ -105,15 +108,6 @@ impl Preview {
             _ => None,
         }
     }
-}
-
-fn heading_title(markdown: &str) -> Option<String> {
-    let first = markdown
-        .lines()
-        .map(str::trim)
-        .find(|line| line.starts_with('#'))?;
-    let stripped = first.trim_start_matches('#').trim();
-    (!stripped.is_empty()).then(|| crate::tools::truncate_chars(stripped, 64))
 }
 
 fn display_relative(path: &Path, cwd: Option<&Path>) -> String {
@@ -458,8 +452,8 @@ impl<F: Frontend> App<F> {
             return;
         };
         self.view.clear_markdown_preview();
-        let feedback = plan::review_feedback(
-            &preview.markdown,
+        let feedback = plan::review_feedback_for_doc(
+            &preview.doc,
             &preview.parts,
             &preview.annotations,
             preview.file_path.as_deref(),
@@ -477,8 +471,8 @@ impl<F: Frontend> App<F> {
         let Some(mut preview) = self.markdown_preview.take() else {
             return;
         };
-        let feedback = plan::review_feedback(
-            &preview.markdown,
+        let feedback = plan::review_feedback_for_doc(
+            &preview.doc,
             &preview.parts,
             &preview.annotations,
             preview.file_path.as_deref(),
