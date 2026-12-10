@@ -143,6 +143,12 @@ pub fn spawn(launch: &Launch, runtime: &tokio::runtime::Handle) -> Result<Spawne
     if let Some(model) = &launch.model {
         command.arg(format!("--model={}", model_name(model)?));
     }
+    if let Some(instruction) = launch
+        .reply_language
+        .and_then(crate::tts::SpeechLanguage::reply_instruction)
+    {
+        command.args(["--append-system-prompt", instruction]);
+    }
     match launch.folder_configuration {
         // Whether Claude Code also applies the folder's permission rules is its own record's
         // (`~/.claude.json`), which the window asks you about (`Act::TrustForClaudeCode`).
@@ -212,6 +218,12 @@ fn spawn_acp(
     }
     if let crate::provider::Origin::Session { parent } = &launch.origin {
         command.arg(format!("--spawned-by={parent}"));
+    }
+    if let Some(code) = launch
+        .reply_language
+        .and_then(crate::tts::SpeechLanguage::iso_code)
+    {
+        command.arg(format!("--reply-language={code}"));
     }
     if launch.backend == crate::provider::Backend::Opencode
         && launch.folder_configuration == FolderConfiguration::Skipped

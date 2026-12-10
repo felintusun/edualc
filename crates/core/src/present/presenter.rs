@@ -137,6 +137,13 @@ impl<F: Frontend> Presenter<F> {
                         description: language.iso_code().unwrap_or("auto").to_owned(),
                     })
                     .collect(),
+                tts_languages: crate::tts::SpeechLanguage::ALL
+                    .iter()
+                    .map(|language| model::MenuItem {
+                        title: language.label().to_owned(),
+                        description: language.iso_code().unwrap_or("auto").to_owned(),
+                    })
+                    .collect(),
                 stt_domains: crate::stt::SttDomain::ALL
                     .iter()
                     .map(|domain| model::MenuItem {
@@ -339,8 +346,27 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.tts_auto_read = enabled;
     }
 
-    pub fn set_tts_language(&mut self, language: crate::tts::SpeechLanguage) {
-        self.preferences.tts_language_index = i32::try_from(language.picker_index()).unwrap_or(0);
+    pub fn set_tts_reply_in_language(&mut self, enabled: bool) {
+        self.preferences.tts_reply_in_language = enabled;
+    }
+
+    pub fn set_tts_language(
+        &mut self,
+        offered: &[crate::tts::SpeechLanguage],
+        language: crate::tts::SpeechLanguage,
+    ) {
+        self.preferences.tts_languages = offered
+            .iter()
+            .map(|item| model::MenuItem {
+                title: item.label().to_owned(),
+                description: item.iso_code().unwrap_or("auto").to_owned(),
+            })
+            .collect();
+        let index = offered
+            .iter()
+            .position(|&item| item == language)
+            .unwrap_or(0);
+        self.preferences.tts_language_index = i32::try_from(index).unwrap_or(0);
     }
 
     pub fn set_tts_voice(&mut self, voice: &str) {

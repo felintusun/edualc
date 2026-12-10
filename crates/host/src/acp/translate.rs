@@ -220,6 +220,11 @@ pub struct Translator {
     last_quotas: Option<agy::Quotas>,
     /// The tool calls finished this turn, for asking for the quotas every few calls.
     turn_tools: usize,
+    /// Optional language instruction when speech output asks the model to reply in its language.
+    reply_language: Option<crate::tts::SpeechLanguage>,
+    /// The reply language last announced to the agent in this session, so mid-session switches
+    /// explicitly supersede the earlier language instead of contradicting it.
+    announced_reply_language: Option<crate::tts::SpeechLanguage>,
 }
 
 impl Translator {
@@ -263,7 +268,14 @@ impl Translator {
             forms: HashMap::new(),
             last_quotas: None,
             turn_tools: 0,
+            reply_language: None,
+            announced_reply_language: None,
         }
+    }
+
+    /// Sets or clears the language the agent is asked to reply in on subsequent user prompts.
+    pub(super) fn set_reply_language(&mut self, language: Option<crate::tts::SpeechLanguage>) {
+        self.reply_language = language;
     }
 
     /// Returns the session's live status for its published record.
@@ -1038,6 +1050,21 @@ impl Translator {
                     prompt: id,
                     state: wire::CommandState::Started,
                 }));
+                let directive = match (self.announced_reply_language, self.reply_language) {
+                    (None, Some(lang)) => lang.reply_instruction().map(|s| format!("[{s}]\n\n")),
+                    (Some(old), Some(new)) if old != new => {
+                        new.reply_switch_instruction().map(|s| format!("[{s}]\n\n"))
+                    }
+                    (Some(_), None) => Some(
+                        "[The user turned off the reply language setting. From this turn onward, supersede any earlier reply language instruction and answer in the user's input language.]\n\n"
+                            .to_owned(),
+                    ),
+                    (None, None) | (Some(_), Some(_)) => None,
+                };
+                if let Some(directive) = directive {
+                    images.push(acp::PromptBlock::Text { text: directive });
+                }
+                self.announced_reply_language = self.reply_language;
                 if !text.is_empty() {
                     images.push(acp::PromptBlock::Text { text });
                 }

@@ -14,9 +14,6 @@ use crate::tts::SpeechLanguage;
 /// Number of vertical bars shown in the composer's live recording waveform.
 const WAVEFORM_BARS: usize = 56;
 
-/// Bytes per 25 ms frame at 16 kHz mono 16-bit PCM (`400 * 2`).
-const METER_CHUNK_BYTES: usize = 800;
-
 enum Order {
     Start {
         id: u64,
@@ -35,6 +32,8 @@ struct Recording {
     id: u64,
     child: Child,
     pcm_rx: mpsc::Receiver<Vec<u8>>,
+    sample_rate: u32,
+    channels: u16,
     engine: SttEngine,
     language: SpeechLanguage,
     prompt: Option<String>,
@@ -212,7 +211,8 @@ fn serve(taken: &mpsc::Receiver<Order>, events: &async_channel::Sender<Event>) {
                 }
                 finish_recorder(&mut recording.child);
                 let pcm_bytes = recording.pcm_rx.recv().unwrap_or_default();
-                let wav_bytes = wrap_pcm16_wav(&pcm_bytes);
+                let wav_bytes =
+                    wrap_pcm16_wav(&pcm_bytes, recording.sample_rate, recording.channels);
                 let result = transcribe(
                     id,
                     &wav_bytes,
@@ -267,22 +267,39 @@ fn start_recording(
             .to_owned()
     })?;
 
+    // Capture native 48 kHz stereo on PipeWire/PulseAudio for Candle so `edualc-speech` can run
+    // its 2-mic center-focus spatial filter and native 48 kHz RNNoise without upsampling.
+    let stereo_48k = engine == SttEngine::Candle
+        && matches!(found.recorder, Recorder::PwRecord | Recorder::Parecord);
+    let (sample_rate, channels) = if stereo_48k {
+        (48_000u32, 2u16)
+    } else {
+        (16_000u32, 1u16)
+    };
+
     let mut command = Command::new(&found.program);
     match found.recorder {
         Recorder::PwRecord => {
+            let rate = sample_rate.to_string();
+            let ch = channels.to_string();
             command.args([
                 "--raw",
                 "--format",
                 "s16",
                 "--rate",
-                "16000",
+                &rate,
                 "--channels",
-                "1",
+                &ch,
                 "-",
             ]);
         }
         Recorder::Parecord => {
-            command.args(["--raw", "--format=s16le", "--rate=16000", "--channels=1"]);
+            command.args([
+                "--raw",
+                "--format=s16le",
+                &format!("--rate={sample_rate}"),
+                &format!("--channels={channels}"),
+            ]);
         }
         Recorder::Arecord => {
             command.args(["-q", "-f", "S16_LE", "-r", "16000", "-c", "1", "-t", "raw"]);
@@ -318,12 +335,16 @@ fn start_recording(
 
     let (pcm_tx, pcm_rx) = mpsc::channel();
     let events_tx = events.clone();
-    std::thread::spawn(move || capture_and_meter(id, stdout, &events_tx, &pcm_tx));
+    std::thread::spawn(move || {
+        capture_and_meter(id, stdout, sample_rate, channels, &events_tx, &pcm_tx);
+    });
 
     Ok(Recording {
         id,
         child,
         pcm_rx,
+        sample_rate,
+        channels,
         engine,
         language,
         prompt,
@@ -331,25 +352,32 @@ fn start_recording(
     })
 }
 
-/// Reads raw 16 kHz mono 16-bit PCM from the recorder, tracks the room's noise floor at runtime,
-/// emits SNR-calibrated waveform bar levels every 25 ms, and returns all captured PCM bytes when
-/// the recorder closes stdout.
+/// Reads raw 16-bit LE PCM from the recorder, tracks the room's noise floor at runtime, emits
+/// SNR-calibrated waveform bar levels every 25 ms, and returns all captured PCM bytes when the
+/// recorder closes stdout.
 fn capture_and_meter(
     id: u64,
     mut stdout: ChildStdout,
+    sample_rate: u32,
+    channels: u16,
     events: &async_channel::Sender<Event>,
     pcm_tx: &mpsc::Sender<Vec<u8>>,
 ) {
+    // 25 ms per waveform bar: `(sample_rate / 40) * channels * 2 bytes`.
+    let chunk_bytes = usize::try_from(sample_rate / 40)
+        .unwrap_or(400)
+        .saturating_mul(usize::from(channels.max(1)))
+        .saturating_mul(2);
     let mut all_pcm = Vec::new();
     let mut bars = vec![0.04f32; WAVEFORM_BARS];
-    let mut meter = AdaptiveMeter::default();
+    let mut meter = AdaptiveMeter::new(sample_rate, channels);
     let _initial = events.send_blocking(Event::DictationLevels {
         id,
         levels: bars.clone(),
     });
 
-    let mut buf = [0u8; METER_CHUNK_BYTES];
-    let mut pending = Vec::with_capacity(METER_CHUNK_BYTES);
+    let mut buf = vec![0u8; chunk_bytes];
+    let mut pending = Vec::with_capacity(chunk_bytes);
     loop {
         match stdout.read(&mut buf) {
             Ok(0) | Err(_) => break,
@@ -357,9 +385,9 @@ fn capture_and_meter(
                 let slice = buf.get(..n).unwrap_or(&[]);
                 all_pcm.extend_from_slice(slice);
                 pending.extend_from_slice(slice);
-                while pending.len() >= METER_CHUNK_BYTES {
-                    let level = meter.push_chunk(pending.get(..METER_CHUNK_BYTES).unwrap_or(&[]));
-                    pending.drain(..METER_CHUNK_BYTES);
+                while pending.len() >= chunk_bytes {
+                    let level = meter.push_chunk(pending.get(..chunk_bytes).unwrap_or(&[]));
+                    pending.drain(..chunk_bytes);
                     if !bars.is_empty() {
                         bars.remove(0);
                     }
@@ -382,8 +410,10 @@ fn capture_and_meter(
 
 /// Runtime high-pass filter and asymmetric noise-floor tracker for the live composer waveform.
 /// Lives in memory for a single recording only; nothing is persisted to disk.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct AdaptiveMeter {
+    hp_alpha: f32,
+    channels: usize,
     prev_x: f32,
     prev_y: f32,
     noise_floor_db: Option<f32>,
@@ -391,27 +421,49 @@ struct AdaptiveMeter {
 }
 
 impl AdaptiveMeter {
+    fn new(sample_rate: u32, channels: u16) -> Self {
+        // Continuous 85 Hz first-order high-pass removes hardware DC bias and rumble.
+        let hp_alpha = if sample_rate >= 40_000 {
+            0.9890
+        } else {
+            0.9677
+        };
+        Self {
+            hp_alpha,
+            channels: usize::from(channels.max(1)),
+            prev_x: 0.0,
+            prev_y: 0.0,
+            noise_floor_db: None,
+            frames: 0,
+        }
+    }
+
     /// Processes a 25 ms 16-bit LE PCM chunk and returns a display bar height in `0.04..=1.0`:
     /// `< 0.35` is room noise/silence, `0.35..0.92` is the speaking sweet spot, and `>= 0.92`
     /// flags absolute clipping (`>= -3 dBFS`).
     fn push_chunk(&mut self, bytes: &[u8]) -> f32 {
-        // Continuous 85 Hz first-order high-pass at 16 kHz removes hardware DC bias and rumble.
-        const HP_ALPHA: f32 = 0.9677;
-        let pairs = bytes.as_chunks::<2>().0;
-        if pairs.is_empty() {
+        let frame_bytes = self.channels * 2;
+        if bytes.len() < frame_bytes {
             return 0.04;
         }
+        let inv_ch = 1.0 / u16::try_from(self.channels).map_or(1.0, f32::from);
         let mut energy = 0.0f32;
         let mut peak = 0.0f32;
-        for &pair in pairs {
-            let x = f32::from(i16::from_le_bytes(pair)) / 32_768.0;
-            let y = HP_ALPHA * (self.prev_y + x - self.prev_x);
+        let mut frames = 0usize;
+        for frame in bytes.chunks_exact(frame_bytes) {
+            let mut sum = 0.0f32;
+            for &pair in frame.as_chunks::<2>().0 {
+                sum += f32::from(i16::from_le_bytes(pair)) / 32_768.0;
+            }
+            let x = sum * inv_ch;
+            let y = self.hp_alpha * (self.prev_y + x - self.prev_x);
             self.prev_x = x;
             self.prev_y = y;
             energy += y * y;
             peak = peak.max(y.abs());
+            frames += 1;
         }
-        let count = u16::try_from(pairs.len()).map_or(1.0, f32::from);
+        let count = u16::try_from(frames).map_or(1.0, f32::from);
         let rms = (energy / count).sqrt();
         let db = 20.0 * rms.max(1e-5).log10();
 
@@ -438,8 +490,11 @@ impl AdaptiveMeter {
     }
 }
 
-/// Wraps raw 16 kHz mono 16-bit LE PCM bytes with a standard 44-byte RIFF WAV header.
-fn wrap_pcm16_wav(pcm: &[u8]) -> Vec<u8> {
+/// Wraps raw 16-bit LE PCM bytes with a standard 44-byte RIFF WAV header.
+fn wrap_pcm16_wav(pcm: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
+    let channels = channels.max(1);
+    let block_align = channels.saturating_mul(2);
+    let byte_rate = sample_rate.saturating_mul(u32::from(block_align));
     let data_len = u32::try_from(pcm.len()).unwrap_or(u32::MAX);
     let riff_len = data_len.saturating_add(36);
     let mut wav = Vec::with_capacity(44 + pcm.len());
@@ -449,10 +504,10 @@ fn wrap_pcm16_wav(pcm: &[u8]) -> Vec<u8> {
     wav.extend_from_slice(b"fmt ");
     wav.extend_from_slice(&16u32.to_le_bytes());
     wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    wav.extend_from_slice(&1u16.to_le_bytes()); // Mono
-    wav.extend_from_slice(&16_000u32.to_le_bytes()); // Sample rate
-    wav.extend_from_slice(&32_000u32.to_le_bytes()); // Byte rate
-    wav.extend_from_slice(&2u16.to_le_bytes()); // Block align
+    wav.extend_from_slice(&channels.to_le_bytes());
+    wav.extend_from_slice(&sample_rate.to_le_bytes());
+    wav.extend_from_slice(&byte_rate.to_le_bytes());
+    wav.extend_from_slice(&block_align.to_le_bytes());
     wav.extend_from_slice(&16u16.to_le_bytes()); // Bits per sample
     wav.extend_from_slice(b"data");
     wav.extend_from_slice(&data_len.to_le_bytes());

@@ -670,9 +670,30 @@ export component SettingsPanel inherits Rectangle {
                             }
                             // Keep dependent rows always in place and smoothly dim them when off
                             // so toggling dictation never causes layout jumps.
-                            VerticalLayout {
+                            stt-controls := VerticalLayout {
+                                property <bool> stt-custom-selected: Preferences.stt-engine-index >= 0
+                                    && Preferences.stt-engines[Preferences.stt-engine-index] == "Custom command";
                                 opacity: Preferences.stt-enabled ? 1.0 : 0.42;
                                 animate opacity { duration: Motion.medium; easing: ease-out; }
+                                RowDivider {}
+                                WideSettingRow {
+                                    title: "Engine";
+                                    detail: Preferences.stt-engines.length > 0
+                                        ? "Local speech-to-text backend."
+                                        : "No built-in STT engine found. Build edualc-speech, install whisper-cli, or set a custom command below.";
+                                    if Preferences.stt-engines.length > 0: FlexboxLayout {
+                                        flex-direction: FlexboxLayoutDirection.row;
+                                        flex-wrap: FlexboxLayoutWrap.wrap;
+                                        alignment: LayoutAlignment.start;
+                                        spacing: Theme.space-xs;
+                                        for engine[index] in Preferences.stt-engines: OptionChip {
+                                            enabled: Preferences.stt-enabled;
+                                            label: engine;
+                                            chosen: index == Preferences.stt-engine-index;
+                                            clicked => { Preferences.choose-stt-engine(index); }
+                                        }
+                                    }
+                                }
                                 RowDivider {}
                                 SettingRow {
                                     title: "Language";
@@ -723,39 +744,22 @@ export component SettingsPanel inherits Rectangle {
                                         }
                                     }
                                 }
-                                RowDivider {}
-                                WideSettingRow {
-                                    title: "Engine";
-                                    detail: Preferences.stt-engines.length > 0
-                                        ? "Local speech-to-text backend."
-                                        : "No built-in STT engine found. Build edualc-speech, install whisper-cli, or set a custom command below.";
-                                    if Preferences.stt-engines.length > 0: FlexboxLayout {
-                                        flex-direction: FlexboxLayoutDirection.row;
-                                        flex-wrap: FlexboxLayoutWrap.wrap;
-                                        alignment: LayoutAlignment.start;
-                                        spacing: Theme.space-xs;
-                                        for engine[index] in Preferences.stt-engines: OptionChip {
+                                if stt-controls.stt-custom-selected: VerticalLayout {
+                                    RowDivider {}
+                                    WideSettingRow {
+                                        title: "Custom STT command";
+                                        detail: "Reads $EDUALC_STT_AUDIO, $EDUALC_STT_LANG, $EDUALC_STT_PROMPT and prints text.";
+                                        Field {
                                             enabled: Preferences.stt-enabled;
-                                            label: engine;
-                                            chosen: index == Preferences.stt-engine-index;
-                                            clicked => { Preferences.choose-stt-engine(index); }
-                                        }
-                                    }
-                                }
-                                RowDivider {}
-                                WideSettingRow {
-                                    title: "Custom STT command";
-                                    detail: "Optional. Reads $EDUALC_STT_AUDIO, $EDUALC_STT_LANG, $EDUALC_STT_PROMPT and prints text.";
-                                    Field {
-                                        enabled: Preferences.stt-enabled;
-                                        property <string> saved: Preferences.stt-command;
-                                        changed saved => { self.text = self.saved; }
-                                        init => { self.text = Preferences.stt-command; }
-                                        placeholder: "Custom command (optional)";
-                                        accepted(text) => { Preferences.set-stt-command(text); }
-                                        changed has-focus => {
-                                            if !self.has-focus && self.text != Preferences.stt-command {
-                                                Preferences.set-stt-command(self.text);
+                                            property <string> saved: Preferences.stt-command;
+                                            changed saved => { self.text = self.saved; }
+                                            init => { self.text = Preferences.stt-command; }
+                                            placeholder: "Custom command (e.g. whisper-cli -f \"$EDUALC_STT_AUDIO\")";
+                                            accepted(text) => { Preferences.set-stt-command(text); }
+                                            changed has-focus => {
+                                                if !self.has-focus && self.text != Preferences.stt-command {
+                                                    Preferences.set-stt-command(self.text);
+                                                }
                                             }
                                         }
                                     }
@@ -774,71 +778,18 @@ export component SettingsPanel inherits Rectangle {
                                     toggled(on) => { Preferences.set-tts-enabled(on); }
                                 }
                             }
-                            VerticalLayout {
+                            tts-controls := VerticalLayout {
+                                property <bool> kokoro-selected: Preferences.tts-engine-index >= 0
+                                    && Preferences.tts-engines[Preferences.tts-engine-index] == "Built-in Candle Kokoro (sandboxed)";
+                                property <bool> custom-selected: Preferences.tts-engine-index >= 0
+                                    && Preferences.tts-engines[Preferences.tts-engine-index] == "Custom command";
                                 opacity: Preferences.tts-enabled ? 1.0 : 0.42;
                                 animate opacity { duration: Motion.medium; easing: ease-out; }
-                                RowDivider {}
-                                SettingRow {
-                                    title: "Read finished answers aloud";
-                                    detail: "Automatically speak each reply when a turn completes.";
-                                    ToggleSwitch {
-                                        enabled: Preferences.tts-enabled;
-                                        checked: Preferences.tts-auto-read;
-                                        label: "Read finished answers aloud";
-                                        toggled(on) => { Preferences.set-tts-auto-read(on); }
-                                    }
-                                }
-                                RowDivider {}
-                                SettingRow {
-                                    title: "Language";
-                                    MenuButton {
-                                        below: true;
-                                        enabled: Preferences.tts-enabled;
-                                        heading: "Speech output language";
-                                        model: Preferences.speech-languages;
-                                        current-index: Preferences.tts-language-index;
-                                        max-width: 15rem;
-                                        icon: @image-url("@lucide/languages.svg");
-                                        selected(index) => { Preferences.choose-tts-language(index); }
-                                    }
-                                }
-                                RowDivider {}
-                                SettingRow {
-                                    title: "Voice";
-                                    MenuButton {
-                                        below: true;
-                                        enabled: Preferences.tts-enabled;
-                                        heading: "Voice";
-                                        max-width: 16rem;
-                                        icon: @image-url("@lucide/audio-lines.svg");
-                                        model: [
-                                            { title: "Auto (by language)", description: "Default voice for the chosen language" },
-                                            { title: "Japanese — Female (Alpha)", description: "jf_alpha" },
-                                            { title: "Japanese — Female (Gongitsune)", description: "jf_gongitsune" },
-                                            { title: "Japanese — Male (Kumo)", description: "jm_kumo" },
-                                            { title: "English — Female (Heart)", description: "af_heart" },
-                                        ];
-                                        current-index: Preferences.tts-voice == "jf_alpha" ? 1
-                                            : Preferences.tts-voice == "jf_gongitsune" ? 2
-                                            : Preferences.tts-voice == "jm_kumo" ? 3
-                                            : Preferences.tts-voice == "af_heart" ? 4
-                                            : 0;
-                                        selected(index) => {
-                                            Preferences.set-tts-voice(
-                                                index == 1 ? "jf_alpha"
-                                                : index == 2 ? "jf_gongitsune"
-                                                : index == 3 ? "jm_kumo"
-                                                : index == 4 ? "af_heart"
-                                                : ""
-                                            );
-                                        }
-                                    }
-                                }
                                 RowDivider {}
                                 WideSettingRow {
                                     title: "Engine";
                                     detail: Preferences.tts-engines.length > 0
-                                        ? "Local text-to-speech backend."
+                                        ? "Pick the built-in sandboxed model or your own local speech setup."
                                         : "No built-in speech engine found. Build edualc-speech, install espeak-ng, or set a custom command below.";
                                     if Preferences.tts-engines.length > 0: FlexboxLayout {
                                         flex-direction: FlexboxLayoutDirection.row;
@@ -854,32 +805,129 @@ export component SettingsPanel inherits Rectangle {
                                     }
                                 }
                                 RowDivider {}
-                                WideSettingRow {
-                                    title: "Custom voice / command";
-                                    detail: "Optional voice ID (e.g. Kyoko, VOICEVOX speaker) or custom command reading text from stdin.";
-                                    Field {
+                                SettingRow {
+                                    title: "Read finished answers aloud";
+                                    detail: "Automatically speak each reply when a turn completes.";
+                                    ToggleSwitch {
                                         enabled: Preferences.tts-enabled;
-                                        property <string> saved: Preferences.tts-voice;
-                                        changed saved => { self.text = self.saved; }
-                                        init => { self.text = Preferences.tts-voice; }
-                                        placeholder: "Custom voice or speaker ID (optional)";
-                                        accepted(text) => { Preferences.set-tts-voice(text); }
-                                        changed has-focus => {
-                                            if !self.has-focus && self.text != Preferences.tts-voice {
-                                                Preferences.set-tts-voice(self.text);
+                                        checked: Preferences.tts-auto-read;
+                                        label: "Read finished answers aloud";
+                                        toggled(on) => { Preferences.set-tts-auto-read(on); }
+                                    }
+                                }
+                                RowDivider {}
+                                SettingRow {
+                                    title: "Language";
+                                    detail: tts-controls.kokoro-selected
+                                        ? "Languages natively spoken by built-in Kokoro. Switch Engine above for others."
+                                        : "Language hint passed to your chosen speech engine.";
+                                    MenuButton {
+                                        below: true;
+                                        enabled: Preferences.tts-enabled;
+                                        heading: "Speech output language";
+                                        model: Preferences.tts-languages;
+                                        current-index: Preferences.tts-language-index;
+                                        max-width: 15rem;
+                                        icon: @image-url("@lucide/languages.svg");
+                                        selected(index) => { Preferences.choose-tts-language(index); }
+                                    }
+                                }
+                                if tts-controls.kokoro-selected: VerticalLayout {
+                                    RowDivider {}
+                                    SettingRow {
+                                        title: "Voice";
+                                        MenuButton {
+                                            below: true;
+                                            enabled: Preferences.tts-enabled;
+                                            heading: "Voice";
+                                            max-width: 16rem;
+                                            icon: @image-url("@lucide/audio-lines.svg");
+                                            model: [
+                                                { title: "Auto (by language)", description: "Native voice for the chosen language" },
+                                                { title: "Japanese — Female (Alpha)", description: "jf_alpha" },
+                                                { title: "Japanese — Female (Gongitsune)", description: "jf_gongitsune" },
+                                                { title: "Japanese — Male (Kumo)", description: "jm_kumo" },
+                                                { title: "English — Female (Heart)", description: "af_heart" },
+                                                { title: "Portuguese — Female (Dora)", description: "pf_dora" },
+                                                { title: "Hindi — Female (Alpha)", description: "hf_alpha" },
+                                                { title: "Chinese — Female (Xiaobei)", description: "zf_xiaobei" },
+                                                { title: "Spanish — Female (Dora)", description: "ef_dora" },
+                                                { title: "French — Female (Siwis)", description: "ff_siwis" },
+                                                { title: "Italian — Female (Sara)", description: "if_sara" },
+                                            ];
+                                            current-index: Preferences.tts-voice == "jf_alpha" ? 1
+                                                : Preferences.tts-voice == "jf_gongitsune" ? 2
+                                                : Preferences.tts-voice == "jm_kumo" ? 3
+                                                : Preferences.tts-voice == "af_heart" ? 4
+                                                : Preferences.tts-voice == "pf_dora" ? 5
+                                                : Preferences.tts-voice == "hf_alpha" ? 6
+                                                : Preferences.tts-voice == "zf_xiaobei" ? 7
+                                                : Preferences.tts-voice == "ef_dora" ? 8
+                                                : Preferences.tts-voice == "ff_siwis" ? 9
+                                                : Preferences.tts-voice == "if_sara" ? 10
+                                                : 0;
+                                            selected(index) => {
+                                                Preferences.set-tts-voice(
+                                                    index == 1 ? "jf_alpha"
+                                                    : index == 2 ? "jf_gongitsune"
+                                                    : index == 3 ? "jm_kumo"
+                                                    : index == 4 ? "af_heart"
+                                                    : index == 5 ? "pf_dora"
+                                                    : index == 6 ? "hf_alpha"
+                                                    : index == 7 ? "zf_xiaobei"
+                                                    : index == 8 ? "ef_dora"
+                                                    : index == 9 ? "ff_siwis"
+                                                    : index == 10 ? "if_sara"
+                                                    : ""
+                                                );
                                             }
                                         }
                                     }
-                                    Field {
+                                }
+                                RowDivider {}
+                                SettingRow {
+                                    title: "Agent replies in this language";
+                                    detail: Preferences.tts-language-index > 0
+                                        ? "Ask the model to answer in your chosen speech language regardless of input language."
+                                        : "Pick a specific language above (not Auto-detect) for the model to reply in it.";
+                                    ToggleSwitch {
+                                        checked: Preferences.tts-reply-in-language;
                                         enabled: Preferences.tts-enabled;
-                                        property <string> saved: Preferences.tts-command;
-                                        changed saved => { self.text = self.saved; }
-                                        init => { self.text = Preferences.tts-command; }
-                                        placeholder: "Custom speech command (reads text from stdin)";
-                                        accepted(text) => { Preferences.set-tts-command(text); }
-                                        changed has-focus => {
-                                            if !self.has-focus && self.text != Preferences.tts-command {
-                                                Preferences.set-tts-command(self.text);
+                                        label: "Agent replies in this language";
+                                        toggled(on) => { Preferences.set-tts-reply-in-language(on); }
+                                    }
+                                }
+                                if !tts-controls.kokoro-selected: VerticalLayout {
+                                    RowDivider {}
+                                    WideSettingRow {
+                                        title: tts-controls.custom-selected ? "Custom voice / command" : "Voice ID";
+                                        detail: tts-controls.custom-selected
+                                            ? "Optional voice ID ($EDUALC_TTS_VOICE) and command reading text from stdin."
+                                            : "Optional voice name passed to your local speech engine (e.g. Kyoko, de+f3).";
+                                        Field {
+                                            enabled: Preferences.tts-enabled;
+                                            property <string> saved: Preferences.tts-voice;
+                                            changed saved => { self.text = self.saved; }
+                                            init => { self.text = Preferences.tts-voice; }
+                                            placeholder: "Voice or speaker ID (optional)";
+                                            accepted(text) => { Preferences.set-tts-voice(text); }
+                                            changed has-focus => {
+                                                if !self.has-focus && self.text != Preferences.tts-voice {
+                                                    Preferences.set-tts-voice(self.text);
+                                                }
+                                            }
+                                        }
+                                        if tts-controls.custom-selected: Field {
+                                            enabled: Preferences.tts-enabled;
+                                            property <string> saved: Preferences.tts-command;
+                                            changed saved => { self.text = self.saved; }
+                                            init => { self.text = Preferences.tts-command; }
+                                            placeholder: "Custom speech command (reads text from stdin)";
+                                            accepted(text) => { Preferences.set-tts-command(text); }
+                                            changed has-focus => {
+                                                if !self.has-focus && self.text != Preferences.tts-command {
+                                                    Preferences.set-tts-command(self.text);
+                                                }
                                             }
                                         }
                                     }

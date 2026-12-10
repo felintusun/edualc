@@ -239,7 +239,9 @@ impl SttDomain {
                 | crate::tts::SpeechLanguage::Portuguese
                 | crate::tts::SpeechLanguage::Chinese
                 | crate::tts::SpeechLanguage::Korean
-                | crate::tts::SpeechLanguage::Hindi => {
+                | crate::tts::SpeechLanguage::Hindi
+                | crate::tts::SpeechLanguage::Arabic
+                | crate::tts::SpeechLanguage::Turkish => {
                     "Software engineering discussion: Git, Rust, Cargo, TypeScript, Python, API, PR, commit, branch, merge, build, test, lint, async, refactor, CLI, JSON, HTTP, Docker, Linux."
                 }
             },

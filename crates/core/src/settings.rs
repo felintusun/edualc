@@ -55,6 +55,8 @@ pub struct Settings {
     pub tts_engine: Option<TtsEngine>,
     /// Language hint for speech output (`auto`, `japanese`, `english`).
     pub tts_language: SpeechLanguage,
+    /// Whether new sessions ask the model to reply in `tts_language` regardless of input language.
+    pub tts_reply_in_language: bool,
     /// Whether speech-to-text input is opted into in Settings.
     pub stt_enabled: bool,
     /// The speech-to-text engine that transcribes recorded audio; `None` for the first found.
@@ -213,6 +215,7 @@ impl Default for Settings {
             tts_auto_read: false,
             tts_engine: None,
             tts_language: SpeechLanguage::default(),
+            tts_reply_in_language: false,
             stt_enabled: false,
             stt_engine: None,
             stt_language: SpeechLanguage::default(),
@@ -297,6 +300,15 @@ impl Settings {
         self.stt_project_topics.get(folder).map(String::as_str)
     }
 
+    /// Returns the language new sessions should ask the model to reply in, when speech output is
+    /// enabled, `tts_reply_in_language` is turned on, and a specific language is chosen.
+    pub fn tts_reply_language(&self) -> Option<SpeechLanguage> {
+        (self.tts_enabled
+            && self.tts_reply_in_language
+            && self.tts_language != SpeechLanguage::Auto)
+            .then_some(self.tts_language)
+    }
+
     fn speech_value(&self, key: SpeechText) -> Option<&str> {
         self.speech_text
             .iter()
@@ -359,6 +371,7 @@ pub enum Change {
     TtsAutoRead(bool),
     TtsEngine(TtsEngine),
     TtsLanguage(SpeechLanguage),
+    TtsReplyInLanguage(bool),
     TtsVoice(Option<String>),
     TtsCommand(Option<String>),
     SttEnabled(bool),
@@ -422,6 +435,7 @@ impl Settings {
             Change::TtsAutoRead(enabled) => self.tts_auto_read = enabled,
             Change::TtsEngine(engine) => self.tts_engine = Some(engine),
             Change::TtsLanguage(language) => self.tts_language = language,
+            Change::TtsReplyInLanguage(enabled) => self.tts_reply_in_language = enabled,
             Change::TtsVoice(voice) => self.set_speech_value(SpeechText::TtsVoice, voice),
             Change::TtsCommand(command) => self.set_speech_value(SpeechText::TtsCommand, command),
             Change::SttEnabled(enabled) => self.stt_enabled = enabled,
@@ -493,6 +507,7 @@ struct Config {
     tts_auto_read: bool,
     tts_engine: Option<TtsEngine>,
     tts_language: SpeechLanguage,
+    tts_reply_in_language: bool,
     tts_voice: Option<String>,
     tts_command: Option<String>,
     stt_enabled: bool,
@@ -527,6 +542,7 @@ impl From<&Settings> for Config {
             tts_auto_read: settings.tts_auto_read,
             tts_engine: settings.tts_engine,
             tts_language: settings.tts_language,
+            tts_reply_in_language: settings.tts_reply_in_language,
             tts_voice: settings.tts_voice().map(str::to_owned),
             tts_command: settings.tts_command().map(str::to_owned),
             stt_enabled: settings.stt_enabled,
@@ -557,6 +573,7 @@ enum ConfigKey {
     TtsAutoRead,
     TtsEngine,
     TtsLanguage,
+    TtsReplyInLanguage,
     TtsVoice,
     TtsCommand,
     SttEnabled,
@@ -620,6 +637,7 @@ impl Settings {
             tts_auto_read: config.tts_auto_read,
             tts_engine: config.tts_engine,
             tts_language: config.tts_language,
+            tts_reply_in_language: config.tts_reply_in_language,
             stt_enabled: config.stt_enabled,
             stt_engine: config.stt_engine,
             stt_language: config.stt_language,
@@ -658,6 +676,7 @@ impl Change {
             Self::TtsAutoRead(_) => Some(ConfigKey::TtsAutoRead),
             Self::TtsEngine(_) => Some(ConfigKey::TtsEngine),
             Self::TtsLanguage(_) => Some(ConfigKey::TtsLanguage),
+            Self::TtsReplyInLanguage(_) => Some(ConfigKey::TtsReplyInLanguage),
             Self::TtsVoice(_) => Some(ConfigKey::TtsVoice),
             Self::TtsCommand(_) => Some(ConfigKey::TtsCommand),
             Self::SttEnabled(_) => Some(ConfigKey::SttEnabled),
@@ -753,6 +772,7 @@ impl From<Legacy> for Settings {
             tts_auto_read: false,
             tts_engine: None,
             tts_language: SpeechLanguage::default(),
+            tts_reply_in_language: false,
             stt_enabled: false,
             stt_engine: None,
             stt_language: SpeechLanguage::default(),

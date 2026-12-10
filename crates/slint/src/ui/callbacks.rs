@@ -254,17 +254,15 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
         let actions = actions.clone();
         move |enabled| actions.send(Action::TtsAutoRead(enabled))
     });
-    window.global::<Preferences>().on_choose_tts_language({
-        let actions = actions.clone();
-        move |index| {
-            if let Some(&language) = usize::try_from(index)
-                .ok()
-                .and_then(|i| crate::tts::SpeechLanguage::ALL.get(i))
-            {
-                actions.send(Action::ChooseTtsLanguage(language));
-            }
-        }
-    });
+    window
+        .global::<Preferences>()
+        .on_set_tts_reply_in_language({
+            let actions = actions.clone();
+            move |enabled| actions.send(Action::TtsReplyInLanguage(enabled))
+        });
+    window
+        .global::<Preferences>()
+        .on_choose_tts_language(actions.on_index(Action::ChooseTtsLanguage));
     window
         .global::<Preferences>()
         .on_set_tts_voice(actions.on_text(Action::SetTtsVoice));

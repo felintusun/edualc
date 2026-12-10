@@ -313,13 +313,15 @@ fn token_id(tokenizer: &Tokenizer, token: &str) -> Result<u32, Error> {
         .ok_or_else(|| Error::Tokenizer(format!("missing token {token}")))
 }
 
-/// Decodes a 16-bit PCM WAV file into mono `f32` samples in `[-1.0, 1.0]`.
+/// Decodes a 16-bit PCM WAV file into 16 kHz mono `f32` samples in `[-1.0, 1.0]`, applying the
+/// appropriate stereo/mono 48 kHz or 16 kHz speech front-end before Whisper.
 fn decode_wav_f32(bytes: &[u8]) -> Result<Vec<f32>, Error> {
     if bytes.len() < 44 || bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
         return Err(WavProblem::MissingHeader.into());
     }
     let mut pos = 12usize;
     let mut channels = 1u16;
+    let mut sample_rate = 16_000u32;
     let mut bits_per_sample = 16u16;
     let mut data_slice: Option<&[u8]> = None;
 
@@ -339,11 +341,16 @@ fn decode_wav_f32(bytes: &[u8]) -> Result<Vec<f32>, Error> {
                 .get(2..4)
                 .and_then(|s| s.try_into().ok())
                 .ok_or(WavProblem::TruncatedFmt)?;
+            let sr_bytes: [u8; 4] = chunk
+                .get(4..8)
+                .and_then(|s| s.try_into().ok())
+                .ok_or(WavProblem::TruncatedFmt)?;
             let bps_bytes: [u8; 2] = chunk
                 .get(14..16)
                 .and_then(|s| s.try_into().ok())
                 .ok_or(WavProblem::TruncatedFmt)?;
             channels = u16::from_le_bytes(ch_bytes).max(1);
+            sample_rate = u32::from_le_bytes(sr_bytes);
             bits_per_sample = u16::from_le_bytes(bps_bytes);
         } else if id == b"data" {
             data_slice = Some(chunk);
@@ -359,13 +366,32 @@ fn decode_wav_f32(bytes: &[u8]) -> Result<Vec<f32>, Error> {
     }
     let data = data_slice.ok_or(WavProblem::MissingData)?;
     let frame_bytes = usize::from(channels) * 2;
-    let mut samples = Vec::with_capacity(data.len() / frame_bytes);
+    let frame_count = data.len() / frame_bytes;
+
+    if sample_rate == 48_000 && channels == 2 {
+        let mut left = Vec::with_capacity(frame_count);
+        let mut right = Vec::with_capacity(frame_count);
+        for frame in data.as_chunks::<4>().0 {
+            let l = f32::from(i16::from_le_bytes([frame[0], frame[1]])) / 32768.0;
+            let r = f32::from(i16::from_le_bytes([frame[2], frame[3]])) / 32768.0;
+            left.push(l);
+            right.push(r);
+        }
+        return Ok(crate::audio_prep::clean_stereo_48k_for_stt(
+            &mut left, &mut right,
+        ));
+    }
+
+    let mut samples = Vec::with_capacity(frame_count);
     for frame in data.chunks_exact(frame_bytes) {
         let mut sum = 0.0f32;
         for &pair in frame.as_chunks::<2>().0 {
             sum += f32::from(i16::from_le_bytes(pair)) / 32768.0;
         }
         samples.push(sum / f32::from(channels));
+    }
+    if sample_rate == 48_000 {
+        return Ok(crate::audio_prep::clean_mono_48k_for_stt(&mut samples));
     }
     crate::audio_prep::clean_for_stt(&mut samples);
     Ok(samples)

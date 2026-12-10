@@ -444,6 +444,7 @@ mod tests {
             folder_configuration: FolderConfiguration::Read,
             sign_in: crate::provider::SignInWith::Account,
             origin: crate::provider::Origin::User,
+            reply_language: None,
         }
     }
 

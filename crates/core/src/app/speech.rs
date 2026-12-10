@@ -30,8 +30,8 @@ pub(super) struct Choices {
 }
 
 impl Choices {
-    /// Offers the engines `found`, plus [`TtsEngine::Custom`] when `custom_command` is set or
-    /// `kept` names it, and `kept` itself if it isn't among them.
+    /// Offers the engines `found`, `kept` if it isn't among them, and [`TtsEngine::Custom`]
+    /// always at the end so users can switch to their own command at any time.
     pub(super) fn of(
         found: &[Found],
         kept: Option<TtsEngine>,
@@ -39,21 +39,22 @@ impl Choices {
     ) -> Self {
         let mut offered: Vec<TtsEngine> = found.iter().map(|found| found.engine).collect();
         let has_custom = custom_command.is_some_and(|cmd| !cmd.trim().is_empty());
-        if (has_custom || kept == Some(TtsEngine::Custom)) && !offered.contains(&TtsEngine::Custom)
-        {
-            offered.push(TtsEngine::Custom);
-        }
         if let Some(kept) = kept
+            && kept != TtsEngine::Custom
             && !offered.contains(&kept)
         {
             offered.push(kept);
+        }
+        if !offered.contains(&TtsEngine::Custom) {
+            offered.push(TtsEngine::Custom);
         }
         let chosen = match kept {
             Some(kept) => offered.iter().position(|&engine| engine == kept),
             None if has_custom => offered
                 .iter()
                 .position(|&engine| engine == TtsEngine::Custom),
-            None => (!offered.is_empty()).then_some(0),
+            None if !found.is_empty() => Some(0),
+            None => None,
         };
         Self { offered, chosen }
     }
@@ -73,8 +74,8 @@ pub(super) struct SttChoices {
 }
 
 impl SttChoices {
-    /// Offers the engines `found`, plus [`SttEngine::Custom`] when `custom_command` is set or
-    /// `kept` names it, and `kept` itself if it isn't among them.
+    /// Offers the engines `found`, `kept` if it isn't among them, and [`SttEngine::Custom`]
+    /// always at the end so users can switch to their own command at any time.
     pub(super) fn of(
         found: &[stt::Found],
         kept: Option<SttEngine>,
@@ -82,21 +83,22 @@ impl SttChoices {
     ) -> Self {
         let mut offered: Vec<SttEngine> = found.iter().map(|found| found.engine).collect();
         let has_custom = custom_command.is_some_and(|cmd| !cmd.trim().is_empty());
-        if (has_custom || kept == Some(SttEngine::Custom)) && !offered.contains(&SttEngine::Custom)
-        {
-            offered.push(SttEngine::Custom);
-        }
         if let Some(kept) = kept
+            && kept != SttEngine::Custom
             && !offered.contains(&kept)
         {
             offered.push(kept);
+        }
+        if !offered.contains(&SttEngine::Custom) {
+            offered.push(SttEngine::Custom);
         }
         let chosen = match kept {
             Some(kept) => offered.iter().position(|&engine| engine == kept),
             None if has_custom => offered
                 .iter()
                 .position(|&engine| engine == SttEngine::Custom),
-            None => (!offered.is_empty()).then_some(0),
+            None if !found.is_empty() => Some(0),
+            None => None,
         };
         Self { offered, chosen }
     }
@@ -137,9 +139,29 @@ impl<F: Frontend> App<F> {
         self.view.set_tts_auto_read(enabled);
     }
 
-    pub(super) fn set_tts_language(&mut self, language: SpeechLanguage) {
+    pub(super) fn set_tts_reply_in_language(&mut self, enabled: bool) {
+        self.change_settings(settings::Change::TtsReplyInLanguage(enabled));
+        self.view.set_tts_reply_in_language(enabled);
+    }
+
+    pub(super) fn choose_tts_language(&mut self, index: usize) {
+        let offered = SpeechLanguage::for_tts_engine(self.tts_choices().chosen());
+        let Some(&language) = offered.get(index) else {
+            return;
+        };
         self.change_settings(settings::Change::TtsLanguage(language));
-        self.view.set_tts_language(language);
+        self.view.set_tts_language(offered, language);
+    }
+
+    pub(super) fn sync_tts_language_for_engine(&mut self) {
+        let offered = SpeechLanguage::for_tts_engine(self.tts_choices().chosen());
+        let language = if offered.contains(&self.settings.tts_language) {
+            self.settings.tts_language
+        } else {
+            self.change_settings(settings::Change::TtsLanguage(SpeechLanguage::Auto));
+            SpeechLanguage::Auto
+        };
+        self.view.set_tts_language(offered, language);
     }
 
     pub(super) fn set_tts_voice(&mut self, voice: &str) {
@@ -157,6 +179,7 @@ impl<F: Frontend> App<F> {
         self.change_settings(settings::Change::TtsEngine(engine));
         let choices = self.tts_choices();
         self.view.set_tts_engines(&choices.offered, choices.chosen);
+        self.sync_tts_language_for_engine();
     }
 
     pub(super) fn set_tts_command(&mut self, command: &str) {
@@ -171,6 +194,7 @@ impl<F: Frontend> App<F> {
             .set_tts_command(self.settings.tts_command().unwrap_or(""));
         let choices = self.tts_choices();
         self.view.set_tts_engines(&choices.offered, choices.chosen);
+        self.sync_tts_language_for_engine();
     }
 
     pub(super) fn set_stt_enabled(&mut self, enabled: bool) {

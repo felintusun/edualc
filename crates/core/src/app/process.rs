@@ -106,6 +106,7 @@ impl<F: Frontend> App<F> {
             folder_configuration,
             sign_in: self.status.sign_in_with,
             origin: crate::provider::Origin::User,
+            reply_language: self.settings.tts_reply_language(),
         };
         match Agent::start(&self.link, self.generation, launch) {
             Ok(process) => self.process = Some(process),

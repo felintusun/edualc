@@ -21,6 +21,12 @@ enum Asset {
     KokoroVoiceJfGongitsune,
     KokoroVoiceJmKumo,
     KokoroVoiceAfHeart,
+    KokoroVoicePfDora,
+    KokoroVoiceHfAlpha,
+    KokoroVoiceZfXiaobei,
+    KokoroVoiceEfDora,
+    KokoroVoiceFfSiwis,
+    KokoroVoiceIfSara,
     WhisperBaseConfig,
     WhisperBaseTokenizer,
     WhisperBaseWeights,
@@ -40,6 +46,12 @@ impl Asset {
             Self::KokoroVoiceJfGongitsune => "voices/jf_gongitsune.pt",
             Self::KokoroVoiceJmKumo => "voices/jm_kumo.pt",
             Self::KokoroVoiceAfHeart => "voices/af_heart.pt",
+            Self::KokoroVoicePfDora => "voices/pf_dora.pt",
+            Self::KokoroVoiceHfAlpha => "voices/hf_alpha.pt",
+            Self::KokoroVoiceZfXiaobei => "voices/zf_xiaobei.pt",
+            Self::KokoroVoiceEfDora => "voices/ef_dora.pt",
+            Self::KokoroVoiceFfSiwis => "voices/ff_siwis.pt",
+            Self::KokoroVoiceIfSara => "voices/if_sara.pt",
             Self::WhisperBaseTokenizer | Self::WhisperSmallTokenizer => "tokenizer.json",
             Self::WhisperBaseWeights | Self::WhisperSmallWeights => "model.safetensors",
         }
@@ -65,6 +77,24 @@ impl Asset {
             }
             Self::KokoroVoiceAfHeart => {
                 "0ab5709b8ffab19bfd849cd11d98f75b60af7733253ad0d67b12382a102cb4ff"
+            }
+            Self::KokoroVoicePfDora => {
+                "07e4ff987c5d5a8c3995efd15cc4f0db7c4c15e881b198d8ab7f67ecf51f5eb7"
+            }
+            Self::KokoroVoiceHfAlpha => {
+                "06906fe05746d13a79c5c01e21fd7233b05027221a933c9ada650f5aafc8f044"
+            }
+            Self::KokoroVoiceZfXiaobei => {
+                "9b76be63dab4f4f96962030acc0126a9aee9728608fbbe115e2b58a2bd504df6"
+            }
+            Self::KokoroVoiceEfDora => {
+                "d9d69b0f8a2b87a345f269d89639f89dfbd1a6c9da0c498ae36dd34afcf35530"
+            }
+            Self::KokoroVoiceFfSiwis => {
+                "8073bf2d2c4b9543a90f2f0fd2144de4ed157e2d4b79ddeb0d5123066171fbc9"
+            }
+            Self::KokoroVoiceIfSara => {
+                "6c0b253b955fe32f1a1a86006aebe83d050ea95afd0e7be15182f087deedbf55"
             }
             Self::WhisperBaseConfig => {
                 "a153c53883a6799b6f056b4a8d1a515c9926d03994682ba88a7616618d7da0c1"
@@ -103,6 +133,12 @@ impl ModelRepo {
                 Asset::KokoroVoiceJfGongitsune,
                 Asset::KokoroVoiceJmKumo,
                 Asset::KokoroVoiceAfHeart,
+                Asset::KokoroVoicePfDora,
+                Asset::KokoroVoiceHfAlpha,
+                Asset::KokoroVoiceZfXiaobei,
+                Asset::KokoroVoiceEfDora,
+                Asset::KokoroVoiceFfSiwis,
+                Asset::KokoroVoiceIfSara,
             ],
             Self::WhisperBase => &[
                 Asset::WhisperBaseConfig,

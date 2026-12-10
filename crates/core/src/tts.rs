@@ -41,6 +41,10 @@ pub enum SpeechLanguage {
     Korean,
     /// Hindi (`hi` / `hi-IN`).
     Hindi,
+    /// Arabic (`ar` / `ar-SA`).
+    Arabic,
+    /// Turkish (`tr` / `tr-TR`).
+    Turkish,
 }
 
 impl SpeechLanguage {
@@ -57,7 +61,30 @@ impl SpeechLanguage {
         Self::Chinese,
         Self::Korean,
         Self::Hindi,
+        Self::Arabic,
+        Self::Turkish,
     ];
+
+    /// Languages natively spoken by the built-in Kokoro-82M model, in display order.
+    pub const KOKORO_SUPPORTED: &'static [Self] = &[
+        Self::Auto,
+        Self::English,
+        Self::Japanese,
+        Self::French,
+        Self::Spanish,
+        Self::Italian,
+        Self::Portuguese,
+        Self::Chinese,
+        Self::Hindi,
+    ];
+
+    /// Returns the languages offered in Settings → Speech output for `engine`.
+    pub fn for_tts_engine(engine: Option<TtsEngine>) -> &'static [Self] {
+        match engine {
+            Some(TtsEngine::Candle) => Self::KOKORO_SUPPORTED,
+            _ => Self::ALL,
+        }
+    }
 
     /// Returns the display label shown in the Settings language picker.
     pub fn label(self) -> &'static str {
@@ -73,6 +100,8 @@ impl SpeechLanguage {
             Self::Chinese => "Chinese (中文)",
             Self::Korean => "Korean (한국어)",
             Self::Hindi => "Hindi (हिन्दी)",
+            Self::Arabic => "Arabic (العربية)",
+            Self::Turkish => "Turkish (Türkçe)",
         }
     }
 
@@ -95,6 +124,115 @@ impl SpeechLanguage {
             Self::Chinese => Some("zh"),
             Self::Korean => Some("ko"),
             Self::Hindi => Some("hi"),
+            Self::Arabic => Some("ar"),
+            Self::Turkish => Some("tr"),
+        }
+    }
+
+    /// Parses an ISO 639-1 language code (`ja`, `en`, `de`, ...) into a [`SpeechLanguage`].
+    pub fn from_iso_code(code: &str) -> Option<Self> {
+        match code {
+            "en" => Some(Self::English),
+            "ja" => Some(Self::Japanese),
+            "de" => Some(Self::German),
+            "fr" => Some(Self::French),
+            "es" => Some(Self::Spanish),
+            "it" => Some(Self::Italian),
+            "pt" => Some(Self::Portuguese),
+            "zh" => Some(Self::Chinese),
+            "ko" => Some(Self::Korean),
+            "hi" => Some(Self::Hindi),
+            "ar" => Some(Self::Arabic),
+            "tr" => Some(Self::Turkish),
+            _ => None,
+        }
+    }
+
+    /// Returns a system-level instruction asking a model to reply in this language regardless of
+    /// input language, keeping code, identifiers, file paths, and command output untouched.
+    pub fn reply_instruction(self) -> Option<&'static str> {
+        match self {
+            Self::Auto => None,
+            Self::English => Some(
+                "Always reply in English, regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Japanese => Some(
+                "Always reply in Japanese (日本語), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::German => Some(
+                "Always reply in German (Deutsch), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::French => Some(
+                "Always reply in French (Français), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Spanish => Some(
+                "Always reply in Spanish (Español), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Italian => Some(
+                "Always reply in Italian (Italiano), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Portuguese => Some(
+                "Always reply in Portuguese (Português), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Chinese => Some(
+                "Always reply in Chinese (中文), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Korean => Some(
+                "Always reply in Korean (한국어), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Hindi => Some(
+                "Always reply in Hindi (हिन्दी), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Arabic => Some(
+                "Always reply in Arabic (العربية), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Turkish => Some(
+                "Always reply in Turkish (Türkçe), regardless of the user's input language. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+        }
+    }
+
+    /// Returns a mid-session instruction that explicitly supersedes an earlier reply language
+    /// choice when the user switches languages inside an open session.
+    pub fn reply_switch_instruction(self) -> Option<&'static str> {
+        match self {
+            Self::Auto => None,
+            Self::English => Some(
+                "The user changed the reply language setting to English. From this turn onward, supersede any earlier reply language instruction and reply in English. Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Japanese => Some(
+                "The user changed the reply language setting to Japanese (日本語). From this turn onward, supersede any earlier reply language instruction and reply in Japanese (日本語). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::German => Some(
+                "The user changed the reply language setting to German (Deutsch). From this turn onward, supersede any earlier reply language instruction and reply in German (Deutsch). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::French => Some(
+                "The user changed the reply language setting to French (Français). From this turn onward, supersede any earlier reply language instruction and reply in French (Français). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Spanish => Some(
+                "The user changed the reply language setting to Spanish (Español). From this turn onward, supersede any earlier reply language instruction and reply in Spanish (Español). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Italian => Some(
+                "The user changed the reply language setting to Italian (Italiano). From this turn onward, supersede any earlier reply language instruction and reply in Italian (Italiano). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Portuguese => Some(
+                "The user changed the reply language setting to Portuguese (Português). From this turn onward, supersede any earlier reply language instruction and reply in Portuguese (Português). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Chinese => Some(
+                "The user changed the reply language setting to Chinese (中文). From this turn onward, supersede any earlier reply language instruction and reply in Chinese (中文). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Korean => Some(
+                "The user changed the reply language setting to Korean (한국어). From this turn onward, supersede any earlier reply language instruction and reply in Korean (한국어). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Hindi => Some(
+                "The user changed the reply language setting to Hindi (हिन्दी). From this turn onward, supersede any earlier reply language instruction and reply in Hindi (हिन्दी). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Arabic => Some(
+                "The user changed the reply language setting to Arabic (العربية). From this turn onward, supersede any earlier reply language instruction and reply in Arabic (العربية). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
+            Self::Turkish => Some(
+                "The user changed the reply language setting to Turkish (Türkçe). From this turn onward, supersede any earlier reply language instruction and reply in Turkish (Türkçe). Keep code, identifiers, file paths, and command output in their original form.",
+            ),
         }
     }
 
@@ -112,6 +250,8 @@ impl SpeechLanguage {
             Self::Chinese => Some("zh-CN"),
             Self::Korean => Some("ko-KR"),
             Self::Hindi => Some("hi-IN"),
+            Self::Arabic => Some("ar-SA"),
+            Self::Turkish => Some("tr-TR"),
         }
     }
 
@@ -129,6 +269,8 @@ impl SpeechLanguage {
             Self::Chinese => Some("Tingting"),
             Self::Korean => Some("Yuna"),
             Self::Hindi => Some("Lekha"),
+            Self::Arabic => Some("Maged"),
+            Self::Turkish => Some("Yelda"),
         }
     }
 }

@@ -486,6 +486,7 @@ export global Preferences {
     callback set-notifications(bool);
     // Languages offered for speech output and speech input pickers.
     in property <[MenuItem]> speech-languages;
+    in property <[MenuItem]> tts-languages;
     // Speech output (TTS): opt-in, auto-read, language, voice, engine, and custom command.
     in property <bool> tts-enabled;
     callback set-tts-enabled(bool);
@@ -493,6 +494,8 @@ export global Preferences {
     callback set-tts-auto-read(bool);
     in property <int> tts-language-index;
     callback choose-tts-language(int);
+    in property <bool> tts-reply-in-language;
+    callback set-tts-reply-in-language(bool);
     in property <string> tts-voice;
     callback set-tts-voice(string);
     in property <[string]> tts-engines;

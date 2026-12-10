@@ -269,6 +269,9 @@ pub struct Launch {
     pub sign_in: SignInWith,
     #[serde(default)]
     pub origin: Origin,
+    /// Optional language instruction when speech output asks the model to reply in its language.
+    #[serde(default)]
+    pub reply_language: Option<crate::tts::SpeechLanguage>,
 }
 
 /// A saved session for a process to go on with.

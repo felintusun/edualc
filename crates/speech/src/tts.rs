@@ -56,8 +56,14 @@ pub(crate) fn run(model_dir: &Path, lang: Option<&str>, voice: Option<&str>) -> 
     Ok(())
 }
 
-/// Keeps Kokoro-82M warm inside the sandbox, streaming 24 kHz mono 16-bit PCM sentence by
-/// sentence as `[u32 le len][pcm bytes]`, ending each utterance with a zero-length frame.
+/// Sentinel frame length signalling `[u32::MAX][u32 err_len][utf8 error]` on `serve-tts` stdout
+/// so recoverable synthesis errors surface to the window without crashing the warm worker.
+const ERROR_FRAME_SENTINEL: u32 = u32::MAX;
+
+/// Keeps Kokoro warm inside the sandbox, reading `[u32 lang_len][lang][u32 voice_len][voice]`
+/// `[u32 text_len][text]` frames on stdin and streaming 24 kHz mono 16-bit LE PCM chunks per
+/// sentence as `[u32 le len][pcm bytes]`, ending each utterance with a zero-length frame (or
+/// `[u32::MAX][u32 err_len][utf8 error]` if synthesis produced no audio).
 pub(crate) fn serve(model_dir: &Path) -> Result<(), Error> {
     if !model_dir.is_dir() {
         return Err(Error::MissingModel(model_dir.to_path_buf()));
@@ -85,27 +91,71 @@ pub(crate) fn serve(model_dir: &Path) -> Result<(), Error> {
         let lang = (!lang_str.is_empty()).then_some(lang_str.as_ref());
         let voice = (!voice_str.is_empty()).then_some(voice_str.as_ref());
         let effective_lang = lang.unwrap_or_else(|| detect_language(&text));
+        if voice.is_none() && default_voice_for_lang(effective_lang).is_none() {
+            let message = format!(
+                "Kokoro-82M has no native voice for '{effective_lang}'. Switch to a system or custom TTS engine in Settings → Speech."
+            );
+            write_error_frame(&mut stdout, &message)?;
+            continue;
+        }
+        let mut produced_audio = false;
+        let mut last_error: Option<String> = None;
+
         for sentence in split_sentences(&text) {
             let request = build_request(&sentence, effective_lang, voice);
-            let audio = model.synthesize(&request)?;
-            let wav = audio.get_wav();
-            let pcm = wav.get(44..).unwrap_or(&[]);
-            if let Ok(len) = u32::try_from(pcm.len())
-                && len > 0
-            {
-                stdout
-                    .write_all(&len.to_le_bytes())
-                    .map_err(Error::WriteStdout)?;
-                stdout.write_all(pcm).map_err(Error::WriteStdout)?;
-                stdout.flush().map_err(Error::WriteStdout)?;
+            match model.synthesize(&request) {
+                Ok(audio) => {
+                    let wav = audio.get_wav();
+                    let pcm = wav.get(44..).unwrap_or(&[]);
+                    if let Ok(len) = u32::try_from(pcm.len())
+                        && len > 0
+                        && len < ERROR_FRAME_SENTINEL
+                    {
+                        produced_audio = true;
+                        stdout
+                            .write_all(&len.to_le_bytes())
+                            .map_err(Error::WriteStdout)?;
+                        stdout.write_all(pcm).map_err(Error::WriteStdout)?;
+                        stdout.flush().map_err(Error::WriteStdout)?;
+                    }
+                }
+                Err(error) => {
+                    let detail = error.to_string();
+                    last_error = Some(if detail.contains("no speakable tokens") {
+                        format!(
+                            "No pronounceable tokens for speech language '{effective_lang}'. Switch Speech output language or use Auto-detect."
+                        )
+                    } else {
+                        format!("Speech synthesis failed ({effective_lang}): {detail}")
+                    });
+                }
             }
         }
-        stdout
-            .write_all(&0u32.to_le_bytes())
-            .map_err(Error::WriteStdout)?;
-        stdout.flush().map_err(Error::WriteStdout)?;
+
+        if !produced_audio && let Some(message) = last_error {
+            write_error_frame(&mut stdout, &message)?;
+        } else {
+            stdout
+                .write_all(&0u32.to_le_bytes())
+                .map_err(Error::WriteStdout)?;
+            stdout.flush().map_err(Error::WriteStdout)?;
+        }
     }
 
+    Ok(())
+}
+
+fn write_error_frame(stdout: &mut impl std::io::Write, message: &str) -> Result<(), Error> {
+    let bytes = message.as_bytes();
+    let err_len = u32::try_from(bytes.len()).unwrap_or(u32::MAX - 1);
+    stdout
+        .write_all(&ERROR_FRAME_SENTINEL.to_le_bytes())
+        .map_err(Error::WriteStdout)?;
+    stdout
+        .write_all(&err_len.to_le_bytes())
+        .map_err(Error::WriteStdout)?;
+    stdout.write_all(bytes).map_err(Error::WriteStdout)?;
+    stdout.flush().map_err(Error::WriteStdout)?;
     Ok(())
 }
 
@@ -122,15 +172,29 @@ fn read_frame(reader: &mut impl std::io::Read) -> Result<Option<Vec<u8>>, Error>
     Ok(Some(buf))
 }
 
+/// Returns Kokoro-82M's native default voice for `lang`, or `None` for languages Kokoro-82M was
+/// not trained on (such as German, Korean, Arabic, or Turkish).
+fn default_voice_for_lang(lang: &str) -> Option<&'static str> {
+    match lang {
+        "en" => Some("af_heart"),
+        "ja" => Some("jf_alpha"),
+        "pt" => Some("pf_dora"),
+        "hi" => Some("hf_alpha"),
+        "zh" => Some("zf_xiaobei"),
+        "es" => Some("ef_dora"),
+        "fr" => Some("ff_siwis"),
+        "it" => Some("if_sara"),
+        _ => None,
+    }
+}
+
 fn build_request(text: &str, lang: &str, voice: Option<&str>) -> SynthesisRequest {
     let mut request = SynthesisRequest::new(text).with_language(lang);
     let effective_voice = voice
         .map(str::trim)
         .filter(|name| !name.is_empty())
-        .or(match lang {
-            "ja" => Some("jf_alpha"),
-            _ => Some("af_heart"),
-        });
+        .or_else(|| default_voice_for_lang(lang))
+        .or(Some("af_heart"));
     if let Some(selected) = effective_voice {
         request = request.with_voice(selected);
     }

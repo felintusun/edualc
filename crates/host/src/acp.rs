@@ -113,6 +113,9 @@ struct Args {
     /// The session that started this one through `start_session`.
     #[arg(long = "spawned-by")]
     spawned_by: Option<String>,
+    /// ISO 639-1 language code when speech output asks the model to reply in its language.
+    #[arg(long = "reply-language")]
+    reply_language: Option<String>,
 }
 
 #[cfg(unix)]
@@ -245,6 +248,14 @@ fn peer_messages() -> PeerMessages {
     }
 }
 
+/// Returns the reply language currently configured for speech output, if any.
+#[cfg(unix)]
+fn live_reply_language() -> Option<crate::tts::SpeechLanguage> {
+    settings::load()
+        .ok()
+        .and_then(|loaded| loaded.tts_reply_language())
+}
+
 /// What the loop is told.
 #[cfg(unix)]
 #[derive(Debug)]
@@ -271,6 +282,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
         fork,
         model,
         spawned_by,
+        reply_language,
     } = args;
     let (id, start) = starting(agent, session_id, resume, fork).await?;
     // The name the daemon knows the session by, as it names Claude Code's (see `spawn`).
@@ -301,6 +313,11 @@ async fn adapt(args: Args) -> Result<(), Error> {
     if let Some(parent) = spawned_by {
         translator.let_sender_in(parent);
     }
+    translator.set_reply_language(
+        reply_language
+            .as_deref()
+            .and_then(crate::tts::SpeechLanguage::from_iso_code),
+    );
 
     let (heard, mut hearing) = mpsc::channel::<Heard>(QUEUE);
     let mut agent_in = process.stdin.take();
@@ -353,6 +370,11 @@ async fn adapt(args: Args) -> Result<(), Error> {
             out.answer(call, answer).await;
             out.sync_status(&translator);
             continue;
+        }
+        if matches!(said, Heard::Window(Some(_))) {
+            // Re-read the live speech reply language so switching language in Settings applies on
+            // the very next turn without needing to start a new session.
+            translator.set_reply_language(live_reply_language());
         }
         let ControlFlow::Continue(effects) = out.heard(&mut translator, said) else {
             break;
@@ -853,6 +875,7 @@ fn spawn_in_daemon(
         folder_configuration,
         sign_in: SignInWith::Account,
         origin: Origin::Session { parent },
+        reply_language: None,
     };
     channel.send(&ToDaemon::Spawn {
         request,

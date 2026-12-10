@@ -321,10 +321,37 @@ fn spawn_candle_stream(
         let mut header = [0u8; 4];
         loop {
             if worker.stdout.read_exact(&mut header).is_err() {
+                drop(player_stdin);
                 worker.stop();
+                if !notified_playing {
+                    let _sent = events_tx.send_blocking(Event::SeatFailed(
+                        "Speech synthesis stopped before producing audio.".to_owned(),
+                    ));
+                }
                 return;
             }
-            let len = usize::try_from(u32::from_le_bytes(header)).unwrap_or(0);
+            let raw_len = u32::from_le_bytes(header);
+            if raw_len == u32::MAX {
+                // Recoverable synthesis error frame (`[u32::MAX][u32 err_len][utf8 error]`):
+                // surface to the window and keep the warm worker alive for the next utterance.
+                let mut err_len_bytes = [0u8; 4];
+                let message = if worker.stdout.read_exact(&mut err_len_bytes).is_ok() {
+                    let err_len = usize::try_from(u32::from_le_bytes(err_len_bytes)).unwrap_or(0);
+                    let mut err_buf = vec![0u8; err_len];
+                    if worker.stdout.read_exact(&mut err_buf).is_ok() {
+                        String::from_utf8_lossy(&err_buf).into_owned()
+                    } else {
+                        "Speech synthesis failed.".to_owned()
+                    }
+                } else {
+                    "Speech synthesis failed.".to_owned()
+                };
+                drop(player_stdin);
+                let _returned = return_tx.send(worker);
+                let _sent = events_tx.send_blocking(Event::SeatFailed(message));
+                return;
+            }
+            let len = usize::try_from(raw_len).unwrap_or(0);
             if len == 0 {
                 // End of utterance: close player stdin so it finishes buffered playback, and
                 // return the warm worker for instant reuse on the next utterance.
@@ -334,6 +361,7 @@ fn spawn_candle_stream(
             }
             let mut pcm = vec![0u8; len];
             if worker.stdout.read_exact(&mut pcm).is_err() {
+                drop(player_stdin);
                 worker.stop();
                 return;
             }

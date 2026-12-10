@@ -529,8 +529,9 @@ pub enum Action {
     TtsEnabled(bool),
     /// Turns automatic speech for finished assistant answers on or off.
     TtsAutoRead(bool),
-    /// Sets the language hint for speech output.
-    ChooseTtsLanguage(tts::SpeechLanguage),
+    TtsReplyInLanguage(bool),
+    /// Sets the language hint for speech output, by its place among those offered for the engine.
+    ChooseTtsLanguage(usize),
     /// Sets the optional voice or speaker name for speech output.
     SetTtsVoice(String),
     /// Sets the speech engine messages are read with, by its place among those offered.
@@ -1416,11 +1417,21 @@ impl<F: Frontend> App<F> {
         view.set_editors(&editor_choices.offered, editor_choices.chosen);
         view.set_tts_enabled(settings.tts_enabled);
         view.set_tts_auto_read(settings.tts_auto_read);
-        view.set_tts_language(settings.tts_language);
+        view.set_tts_reply_in_language(settings.tts_reply_in_language);
         view.set_tts_voice(settings.tts_voice().unwrap_or(""));
         view.set_tts_command(settings.tts_command().unwrap_or(""));
         let tts_choices =
             speech::Choices::of(&found_tts, settings.tts_engine, settings.tts_command());
+        let tts_engine = tts_choices
+            .chosen
+            .and_then(|index| tts_choices.offered.get(index).copied());
+        let tts_languages = crate::tts::SpeechLanguage::for_tts_engine(tts_engine);
+        let tts_language = if tts_languages.contains(&settings.tts_language) {
+            settings.tts_language
+        } else {
+            crate::tts::SpeechLanguage::Auto
+        };
+        view.set_tts_language(tts_languages, tts_language);
         view.set_tts_engines(&tts_choices.offered, tts_choices.chosen);
         view.set_stt_enabled(settings.stt_enabled);
         view.set_stt_language(settings.stt_language);
@@ -2058,7 +2069,8 @@ impl<F: Frontend> App<F> {
             Action::ChooseEditor(index) => self.choose_editor(index),
             Action::TtsEnabled(enabled) => self.set_tts_enabled(enabled),
             Action::TtsAutoRead(enabled) => self.set_tts_auto_read(enabled),
-            Action::ChooseTtsLanguage(language) => self.set_tts_language(language),
+            Action::TtsReplyInLanguage(enabled) => self.set_tts_reply_in_language(enabled),
+            Action::ChooseTtsLanguage(index) => self.choose_tts_language(index),
             Action::SetTtsVoice(voice) => self.set_tts_voice(&voice),
             Action::ChooseTtsEngine(index) => self.choose_tts_engine(index),
             Action::SetTtsCommand(command) => self.set_tts_command(&command),

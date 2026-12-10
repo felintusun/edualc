@@ -427,6 +427,7 @@ mod tests {
             folder_configuration: FolderConfiguration::Read,
             sign_in: SignInWith::Account,
             origin: crate::provider::Origin::User,
+            reply_language: None,
         };
 
         let mut prompted = Agent::start(&link, Generation::default(), launch()).expect("sent");

@@ -1719,6 +1719,20 @@ pub(super) fn apply_preferences(
         Some(_) => {}
         None => global.set_speech_languages(new.speech_languages.to_slint(images)),
     }
+    match old {
+        Some(old) if old.tts_languages != new.tts_languages => {
+            if let Some(model) = resync(
+                &global.get_tts_languages(),
+                &old.tts_languages,
+                &new.tts_languages,
+                images,
+            ) {
+                global.set_tts_languages(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_tts_languages(new.tts_languages.to_slint(images)),
+    }
     if old.is_none_or(|old| old.tts_enabled != new.tts_enabled) {
         global.set_tts_enabled(new.tts_enabled.to_slint(images));
     }
@@ -1727,6 +1741,9 @@ pub(super) fn apply_preferences(
     }
     if old.is_none_or(|old| old.tts_language_index != new.tts_language_index) {
         global.set_tts_language_index(new.tts_language_index.to_slint(images));
+    }
+    if old.is_none_or(|old| old.tts_reply_in_language != new.tts_reply_in_language) {
+        global.set_tts_reply_in_language(new.tts_reply_in_language.to_slint(images));
     }
     if old.is_none_or(|old| old.tts_voice != new.tts_voice) {
         global.set_tts_voice(new.tts_voice.to_slint(images));
