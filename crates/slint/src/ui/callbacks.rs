@@ -273,6 +273,12 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     window
         .global::<Preferences>()
         .on_set_tts_command(actions.on_text(Action::SetTtsCommand));
+    window.global::<Preferences>().on_download_tts_model(
+        actions.on(|| Action::DownloadSpeechModel(crate::present::SpeechModel::Kokoro)),
+    );
+    window.global::<Preferences>().on_remove_tts_model(
+        actions.on(|| Action::RemoveSpeechModel(crate::present::SpeechModel::Kokoro)),
+    );
     window.global::<Preferences>().on_set_stt_enabled({
         let actions = actions.clone();
         move |enabled| actions.send(Action::SttEnabled(enabled))
@@ -308,6 +314,12 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     window
         .global::<Preferences>()
         .on_set_stt_command(actions.on_text(Action::SetSttCommand));
+    window.global::<Preferences>().on_download_stt_model(
+        actions.on(|| Action::DownloadSpeechModel(crate::present::SpeechModel::Whisper)),
+    );
+    window.global::<Preferences>().on_remove_stt_model(
+        actions.on(|| Action::RemoveSpeechModel(crate::present::SpeechModel::Whisper)),
+    );
     window
         .global::<Preferences>()
         .on_load_doctor(actions.on(|| Action::LoadDoctor));

@@ -61,6 +61,12 @@ enum Command {
         #[arg(long, value_enum, default_value_t = WhisperSize::Base)]
         stt_model: WhisperSize,
     },
+    /// Removes downloaded model weights from `~/.local/share/edualc/models/`.
+    Remove {
+        /// Remove only TTS or STT weights (default: both).
+        #[arg(long, value_enum)]
+        only: Option<DownloadKind>,
+    },
     /// Runs a persistent sandboxed Kokoro-82M worker streaming 24 kHz PCM sentence by sentence.
     ServeTts {
         /// Directory containing Kokoro-82M weights.
@@ -104,6 +110,14 @@ fn default_whisper_dir(root: &std::path::Path) -> PathBuf {
     }
 }
 
+fn remove_dir_if_present(dir: &std::path::Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("couldn't remove {}: {error}", dir.display())),
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let root = default_models_root();
@@ -144,6 +158,17 @@ fn main() -> ExitCode {
                             .map_err(|error| error.to_string())
                     }
                 };
+            }
+            result
+        }
+        Command::Remove { only } => {
+            let mut result = Ok(());
+            if matches!(only, None | Some(DownloadKind::Tts)) {
+                result = remove_dir_if_present(&root.join("kokoro-82m"));
+            }
+            if result.is_ok() && matches!(only, None | Some(DownloadKind::Stt)) {
+                result = remove_dir_if_present(&root.join("whisper-base"))
+                    .and_then(|()| remove_dir_if_present(&root.join("whisper-small")));
             }
             result
         }

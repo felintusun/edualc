@@ -59,6 +59,13 @@ pub enum EntriesChange {
     Set(usize, model::Entry),
 }
 
+/// Which built-in local speech model weights to download or remove.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpeechModel {
+    Kokoro,
+    Whisper,
+}
+
 /// What the window does on its own desktop, which is yours; edualcd may run where nobody sits.
 /// A failure comes back as `Event::SeatFailed`, except a notification's: a desktop without a
 /// notification service would show an error for each.
@@ -105,6 +112,12 @@ pub enum Seat {
     StopDictation { id: crate::ids::DictationId },
     /// Cancels an active recording without transcribing.
     CancelDictation,
+    /// Downloads built-in speech model weights via `edualc-speech download`; answered by
+    /// `Event::SpeechModelChanged`.
+    DownloadSpeechModel(SpeechModel),
+    /// Removes built-in speech model weights via `edualc-speech remove`; answered by
+    /// `Event::SpeechModelChanged`.
+    RemoveSpeechModel(SpeechModel),
 }
 
 /// What the window is told to do rather than show: state the app sets now and then (the

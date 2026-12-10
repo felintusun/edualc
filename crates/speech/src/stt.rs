@@ -33,7 +33,9 @@ pub(crate) enum WavProblem {
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
-    #[error("Whisper model folder not found at {0}; run `edualc-speech download` first")]
+    #[error(
+        "Whisper weights not found at {0}; download them in Settings → Speech or pick a local engine"
+    )]
     MissingModel(PathBuf),
     #[error("couldn't read WAV audio {path}: {source}")]
     ReadAudio {

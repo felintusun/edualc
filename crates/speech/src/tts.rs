@@ -23,7 +23,9 @@ pub(crate) enum Error {
     InvalidVoice(String),
     #[error("Kokoro-82M has no native voice for '{0}'")]
     UnsupportedLanguage(String),
-    #[error("Kokoro model folder not found at {0}; run `edualc-speech download` first")]
+    #[error(
+        "Kokoro-82M weights not found at {0}; download them in Settings → Speech or pick a local engine"
+    )]
     MissingModel(std::path::PathBuf),
     #[error("couldn't confine speech process: {0}")]
     Confine(#[from] confine::Error),

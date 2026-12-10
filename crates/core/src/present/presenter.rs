@@ -605,8 +605,64 @@ impl<F: Frontend> Presenter<F> {
             .and_then(|index| i32::try_from(index).ok())
             .unwrap_or(-1);
         let chosen_engine = chosen.and_then(|index| offered.get(index).copied());
+        self.preferences.stt_engine_is_whisper =
+            chosen_engine == Some(crate::stt::SttEngine::Candle);
         self.preferences.stt_engine_is_custom =
             chosen_engine == Some(crate::stt::SttEngine::Custom);
+    }
+
+    pub fn set_allow_model_downloads(&mut self, allowed: bool) {
+        self.preferences.allow_model_downloads = allowed;
+    }
+
+    pub fn refresh_speech_models(&mut self) {
+        self.preferences.tts_model_installed = candle_kokoro_weights_present();
+        self.preferences.stt_model_installed = candle_whisper_weights_present();
+    }
+
+    pub(crate) fn set_speech_model_downloading(
+        &mut self,
+        model: super::SpeechModel,
+        downloading: bool,
+    ) {
+        match model {
+            super::SpeechModel::Kokoro => {
+                self.preferences.tts_model_downloading = downloading;
+                if downloading {
+                    self.preferences.tts_model_note.clear();
+                }
+            }
+            super::SpeechModel::Whisper => {
+                self.preferences.stt_model_downloading = downloading;
+                if downloading {
+                    self.preferences.stt_model_note.clear();
+                }
+            }
+        }
+    }
+
+    pub(crate) fn set_speech_model_status(
+        &mut self,
+        model: super::SpeechModel,
+        installed: Option<bool>,
+        note: Option<&str>,
+    ) {
+        match model {
+            super::SpeechModel::Kokoro => {
+                self.preferences.tts_model_downloading = false;
+                if let Some(installed) = installed {
+                    self.preferences.tts_model_installed = installed;
+                }
+                self.preferences.tts_model_note = note.unwrap_or("").to_owned();
+            }
+            super::SpeechModel::Whisper => {
+                self.preferences.stt_model_downloading = false;
+                if let Some(installed) = installed {
+                    self.preferences.stt_model_installed = installed;
+                }
+                self.preferences.stt_model_note = note.unwrap_or("").to_owned();
+            }
+        }
     }
 
     pub(crate) fn set_dictation_state(&mut self, state: crate::stt::DictationState) {

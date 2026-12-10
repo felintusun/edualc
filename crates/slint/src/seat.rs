@@ -25,7 +25,7 @@ use crate::decode;
 use crate::desktop;
 use crate::editor::Editor;
 use crate::ipc::{ActId, PasteFailure, Pasted};
-use crate::present::Seat;
+use crate::present::{Seat, SpeechModel};
 
 /// Returns whether other programs' windows can be found from here.
 pub(crate) fn finds_windows() -> bool {
@@ -36,6 +36,7 @@ pub(crate) fn finds_windows() -> bool {
 #[derive(Debug)]
 pub(crate) struct Desk {
     orders: mpsc::Sender<Seat>,
+    events: async_channel::Sender<Event>,
     speaker: tts::Speaker,
     listener: stt::Listener,
 }
@@ -46,9 +47,11 @@ impl Desk {
         let speaker = tts::Speaker::start(events.clone());
         let listener = stt::Listener::start(events.clone());
         let (orders, taken) = mpsc::channel();
-        std::thread::spawn(move || serve(&taken, &events));
+        let desk_events = events.clone();
+        std::thread::spawn(move || serve(&taken, &desk_events));
         Self {
             orders,
+            events,
             speaker,
             listener,
         }
@@ -78,6 +81,12 @@ impl Desk {
                 .start_dictation(id, engine, language, prompt, custom_command),
             Seat::StopDictation { id } => self.listener.stop_dictation(id),
             Seat::CancelDictation => self.listener.cancel(),
+            Seat::DownloadSpeechModel(model) => {
+                spawn_speech_model_task(model, SpeechModelAction::Download, self.events.clone());
+            }
+            Seat::RemoveSpeechModel(model) => {
+                spawn_speech_model_task(model, SpeechModelAction::Remove, self.events.clone());
+            }
             other @ (Seat::OpenUrl(_)
             | Seat::Notify { .. }
             | Seat::PasteImage
@@ -146,7 +155,9 @@ async fn done(seat: Seat) -> Option<Event> {
         | Seat::StopSpeaking
         | Seat::StartDictation { .. }
         | Seat::StopDictation { .. }
-        | Seat::CancelDictation => None,
+        | Seat::CancelDictation
+        | Seat::DownloadSpeechModel(_)
+        | Seat::RemoveSpeechModel(_) => None,
     }
 }
 
@@ -216,4 +227,89 @@ async fn decoded(bytes: &[u8]) -> Pasted {
         | decode::Error::Unreadable(_)
         | decode::Error::Malformed) => PasteFailure::Decoder(error.to_string()),
     })
+}
+
+#[derive(Debug, Clone, Copy)]
+enum SpeechModelAction {
+    Download,
+    Remove,
+}
+
+fn spawn_speech_model_task(
+    model: SpeechModel,
+    action: SpeechModelAction,
+    events: async_channel::Sender<Event>,
+) {
+    std::thread::spawn(move || {
+        let error = run_speech_model_action(model, action).err();
+        let installed = speech_model_installed(model);
+        if events
+            .send_blocking(Event::SpeechModelChanged {
+                model,
+                installed,
+                error,
+            })
+            .is_err()
+        {
+            tracing::warn!("the window closed before the speech model task finished");
+        }
+    });
+}
+
+fn run_speech_model_action(model: SpeechModel, action: SpeechModelAction) -> Result<(), String> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let helper = crate::tts::TtsEngine::Candle
+        .program_on(&path)
+        .ok_or_else(|| "couldn't find edualc-speech helper binary".to_owned())?;
+    let subcommand = match action {
+        SpeechModelAction::Download => "download",
+        SpeechModelAction::Remove => "remove",
+    };
+    let only = match model {
+        SpeechModel::Kokoro => "tts",
+        SpeechModel::Whisper => "stt",
+    };
+    let mut cmd = std::process::Command::new(&helper);
+    cmd.args([subcommand, "--only", only])
+        .env_remove("HF_TOKEN")
+        .env_remove("HF_ENDPOINT")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+    let output = cmd
+        .output()
+        .map_err(|error| format!("couldn't run edualc-speech {subcommand}: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        if detail.is_empty() {
+            Err(format!(
+                "edualc-speech {subcommand} failed with {}",
+                output.status
+            ))
+        } else {
+            Err(detail)
+        }
+    }
+}
+
+fn speech_model_installed(model: SpeechModel) -> bool {
+    let Some(base) = dirs::data_local_dir() else {
+        return false;
+    };
+    match model {
+        SpeechModel::Kokoro => base
+            .join("edualc/models/kokoro-82m/kokoro-v1_0.pth")
+            .is_file(),
+        SpeechModel::Whisper => {
+            base.join("edualc/models/whisper-small/model.safetensors")
+                .is_file()
+                || base
+                    .join("edualc/models/whisper-base/model.safetensors")
+                    .is_file()
+        }
+    }
 }

@@ -49,6 +49,9 @@ pub struct Settings {
     pub editor: Option<Editor>,
     /// Whether text-to-speech output is opted into in Settings.
     pub tts_enabled: bool,
+    /// Whether Settings may download built-in speech model weights; set `false` in `config.toml`
+    /// to forbid downloads.
+    pub allow_model_downloads: bool,
     /// Whether assistant answers are read aloud when a turn finishes.
     pub tts_auto_read: bool,
     /// The speech engine that reads assistant answers; `None` for the first one found on PATH.
@@ -212,6 +215,7 @@ impl Default for Settings {
             notifications: true,
             editor: None,
             tts_enabled: false,
+            allow_model_downloads: true,
             tts_auto_read: false,
             tts_engine: None,
             tts_language: SpeechLanguage::default(),
@@ -505,6 +509,7 @@ struct Config {
     notifications: bool,
     editor: Option<Editor>,
     tts_enabled: bool,
+    allow_model_downloads: bool,
     tts_auto_read: bool,
     tts_engine: Option<TtsEngine>,
     tts_language: SpeechLanguage,
@@ -540,6 +545,7 @@ impl From<&Settings> for Config {
             notifications: settings.notifications,
             editor: settings.editor.clone(),
             tts_enabled: settings.tts_enabled,
+            allow_model_downloads: settings.allow_model_downloads,
             tts_auto_read: settings.tts_auto_read,
             tts_engine: settings.tts_engine,
             tts_language: settings.tts_language,
@@ -635,6 +641,7 @@ impl Settings {
             notifications: config.notifications,
             editor: config.editor,
             tts_enabled: config.tts_enabled,
+            allow_model_downloads: config.allow_model_downloads,
             tts_auto_read: config.tts_auto_read,
             tts_engine: config.tts_engine,
             tts_language: config.tts_language,
@@ -770,6 +777,7 @@ impl From<Legacy> for Settings {
             notifications: true,
             editor: None,
             tts_enabled: false,
+            allow_model_downloads: true,
             tts_auto_read: false,
             tts_engine: None,
             tts_language: SpeechLanguage::default(),
@@ -1393,5 +1401,15 @@ new_projects_in = \"/work\"
             opened_secs: 10,
         });
         assert_eq!(settings.project_mark(&alpha), Some(ProjectMark::Pinned));
+    }
+
+    #[test]
+    fn allow_model_downloads_defaults_true_and_reads_false_from_config() {
+        assert!(Settings::default().allow_model_downloads);
+        let disabled: Config =
+            toml_edit::de::from_str("allow_model_downloads = false\n").expect("parses");
+        assert!(!disabled.allow_model_downloads);
+        let settings = Settings::from_parts(disabled, State::default());
+        assert!(!settings.allow_model_downloads);
     }
 }

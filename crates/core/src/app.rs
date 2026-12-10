@@ -169,6 +169,12 @@ pub enum Event {
         id: crate::ids::DictationId,
         result: Result<String, String>,
     },
+    /// A built-in speech model download or removal finished on the desktop seat.
+    SpeechModelChanged {
+        model: crate::present::SpeechModel,
+        installed: bool,
+        error: Option<String>,
+    },
     /// The daemon is gone, and with it the sessions it ran for this window.
     DaemonLost,
     /// A window asked the daemon to shut down; its sessions end, then the daemon.
@@ -603,6 +609,10 @@ pub enum Action {
     ChooseSttEngine(usize),
     /// Sets the custom speech-to-text command (`EDUALC_STT_AUDIO`, `EDUALC_STT_LANG`).
     SetSttCommand(String),
+    /// Explicitly downloads built-in speech model weights.
+    DownloadSpeechModel(crate::present::SpeechModel),
+    /// Removes locally downloaded built-in speech model weights.
+    RemoveSpeechModel(crate::present::SpeechModel),
     /// Asks edualcd what it finds, for Settings' Doctor.
     LoadDoctor,
     /// Opens `config.toml` in the editor chosen.
@@ -1524,6 +1534,8 @@ impl<F: Frontend> App<F> {
         let stt_choices =
             speech::SttChoices::of(&found_stt, settings.stt_engine, settings.stt_command());
         view.set_stt_engines(&stt_choices.offered, stt_choices.chosen);
+        view.set_allow_model_downloads(settings.allow_model_downloads);
+        view.refresh_speech_models();
         let location = match cwd {
             Some(cwd) => Location::Session(cwd),
             None => Location::Start,
@@ -1800,6 +1812,11 @@ impl<F: Frontend> App<F> {
             Event::SpeechEnded(id) => self.speech_ended(id),
             Event::DictationLevels { id, levels } => self.dictation_levels(id, levels),
             Event::DictationFinished { id, result } => self.dictation_finished(id, result),
+            Event::SpeechModelChanged {
+                model,
+                installed,
+                error,
+            } => self.speech_model_changed(model, installed, error.as_deref()),
             Event::ImageShown { key, shown } => {
                 if self.images.wanted(key) {
                     self.view
@@ -2186,6 +2203,8 @@ impl<F: Frontend> App<F> {
             Action::SetSttProjectTopic(topic) => self.set_stt_project_topic(&topic),
             Action::ChooseSttEngine(index) => self.choose_stt_engine(index),
             Action::SetSttCommand(command) => self.set_stt_command(&command),
+            Action::DownloadSpeechModel(model) => self.download_speech_model(model),
+            Action::RemoveSpeechModel(model) => self.remove_speech_model(model),
             Action::LoadDoctor => self.load_doctor(),
             Action::OpenConfig => {
                 if let Some(config) = self.config_file.clone() {

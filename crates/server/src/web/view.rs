@@ -323,7 +323,9 @@ impl Frontend for PageFrontend {
             | Seat::StopSpeaking
             | Seat::StartDictation { .. }
             | Seat::StopDictation { .. }
-            | Seat::CancelDictation => {
+            | Seat::CancelDictation
+            | Seat::DownloadSpeechModel(_)
+            | Seat::RemoveSpeechModel(_) => {
                 tracing::debug!(?seat, "not offered on a page");
             }
         }

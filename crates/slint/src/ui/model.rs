@@ -1928,6 +1928,9 @@ pub(super) fn apply_preferences(
         Some(_) => {}
         None => global.set_tts_languages(new.tts_languages.to_slint(images)),
     }
+    if old.is_none_or(|old| old.allow_model_downloads != new.allow_model_downloads) {
+        global.set_allow_model_downloads(new.allow_model_downloads.to_slint(images));
+    }
     if old.is_none_or(|old| old.tts_enabled != new.tts_enabled) {
         global.set_tts_enabled(new.tts_enabled.to_slint(images));
     }
@@ -1965,6 +1968,15 @@ pub(super) fn apply_preferences(
     }
     if old.is_none_or(|old| old.tts_engine_is_custom != new.tts_engine_is_custom) {
         global.set_tts_engine_is_custom(new.tts_engine_is_custom.to_slint(images));
+    }
+    if old.is_none_or(|old| old.tts_model_installed != new.tts_model_installed) {
+        global.set_tts_model_installed(new.tts_model_installed.to_slint(images));
+    }
+    if old.is_none_or(|old| old.tts_model_downloading != new.tts_model_downloading) {
+        global.set_tts_model_downloading(new.tts_model_downloading.to_slint(images));
+    }
+    if old.is_none_or(|old| old.tts_model_note != new.tts_model_note) {
+        global.set_tts_model_note(new.tts_model_note.to_slint(images));
     }
     if old.is_none_or(|old| old.tts_command != new.tts_command) {
         global.set_tts_command(new.tts_command.to_slint(images));
@@ -2015,8 +2027,20 @@ pub(super) fn apply_preferences(
     if old.is_none_or(|old| old.stt_engine_index != new.stt_engine_index) {
         global.set_stt_engine_index(new.stt_engine_index.to_slint(images));
     }
+    if old.is_none_or(|old| old.stt_engine_is_whisper != new.stt_engine_is_whisper) {
+        global.set_stt_engine_is_whisper(new.stt_engine_is_whisper.to_slint(images));
+    }
     if old.is_none_or(|old| old.stt_engine_is_custom != new.stt_engine_is_custom) {
         global.set_stt_engine_is_custom(new.stt_engine_is_custom.to_slint(images));
+    }
+    if old.is_none_or(|old| old.stt_model_installed != new.stt_model_installed) {
+        global.set_stt_model_installed(new.stt_model_installed.to_slint(images));
+    }
+    if old.is_none_or(|old| old.stt_model_downloading != new.stt_model_downloading) {
+        global.set_stt_model_downloading(new.stt_model_downloading.to_slint(images));
+    }
+    if old.is_none_or(|old| old.stt_model_note != new.stt_model_note) {
+        global.set_stt_model_note(new.stt_model_note.to_slint(images));
     }
     if old.is_none_or(|old| old.stt_command != new.stt_command) {
         global.set_stt_command(new.stt_command.to_slint(images));

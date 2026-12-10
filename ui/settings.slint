@@ -684,6 +684,7 @@ export component SettingsPanel inherits Rectangle {
                             // Keep dependent rows always in place and smoothly dim them when off
                             // so toggling dictation never causes layout jumps.
                             stt-controls := VerticalLayout {
+                                property <bool> stt-whisper-selected: Preferences.stt-engine-is-whisper;
                                 property <bool> stt-custom-selected: Preferences.stt-engine-is-custom;
                                 opacity: Preferences.stt-enabled ? 1.0 : 0.42;
                                 animate opacity { duration: Motion.medium; easing: ease-out; }
@@ -703,6 +704,41 @@ export component SettingsPanel inherits Rectangle {
                                             label: engine;
                                             chosen: index == Preferences.stt-engine-index;
                                             clicked => { Preferences.choose-stt-engine(index); }
+                                        }
+                                    }
+                                }
+                                if stt-controls.stt-whisper-selected: VerticalLayout {
+                                    RowDivider {}
+                                    WideSettingRow {
+                                        title: "Model weights";
+                                        detail: Preferences.stt-model-installed
+                                            ? "Whisper small (MIT, ~488 MB) is installed locally. Dictation runs offline inside a sandbox."
+                                            : Preferences.allow-model-downloads
+                                            ? "Not installed. Whisper small (MIT, ~488 MB) is downloaded once from huggingface.co and SHA-256 verified."
+                                            : "Not installed. Model downloads are disabled in config.toml (allow_model_downloads = false). Pick another local engine above or install weights offline.";
+                                        FlexboxLayout {
+                                            flex-direction: FlexboxLayoutDirection.row;
+                                            flex-wrap: FlexboxLayoutWrap.wrap;
+                                            alignment: LayoutAlignment.start;
+                                            spacing: Theme.space-s;
+                                            if !Preferences.stt-model-installed: TextButton {
+                                                text: Preferences.stt-model-downloading ? "Downloading…" : "Download model (~488 MB)";
+                                                enabled: Preferences.stt-enabled && Preferences.allow-model-downloads && !Preferences.stt-model-downloading;
+                                                opacity: (Preferences.stt-enabled && Preferences.allow-model-downloads && !Preferences.stt-model-downloading) ? 1.0 : 0.65;
+                                                clicked => { Preferences.download-stt-model(); }
+                                            }
+                                            if Preferences.stt-model-installed: TextButton {
+                                                text: Preferences.stt-model-downloading ? "Removing…" : "Remove model";
+                                                danger: true;
+                                                enabled: Preferences.stt-enabled && !Preferences.stt-model-downloading;
+                                                opacity: (Preferences.stt-enabled && !Preferences.stt-model-downloading) ? 1.0 : 0.65;
+                                                clicked => { Preferences.remove-stt-model(); }
+                                            }
+                                        }
+                                        if Preferences.stt-model-note != "": Small {
+                                            text: Preferences.stt-model-note;
+                                            color: Theme.danger-text;
+                                            wrap: word-wrap;
                                         }
                                     }
                                 }
@@ -811,6 +847,41 @@ export component SettingsPanel inherits Rectangle {
                                             label: engine;
                                             chosen: index == Preferences.tts-engine-index;
                                             clicked => { Preferences.choose-tts-engine(index); }
+                                        }
+                                    }
+                                }
+                                if tts-controls.kokoro-selected: VerticalLayout {
+                                    RowDivider {}
+                                    WideSettingRow {
+                                        title: "Model weights";
+                                        detail: Preferences.tts-model-installed
+                                            ? "Kokoro-82M (Apache-2.0, ~330 MB) is installed locally. Speech synthesis runs offline inside a sandbox."
+                                            : Preferences.allow-model-downloads
+                                            ? "Not installed. Kokoro-82M (Apache-2.0, ~330 MB) is downloaded once from huggingface.co and SHA-256 verified."
+                                            : "Not installed. Model downloads are disabled in config.toml (allow_model_downloads = false). Pick another local engine above or install weights offline.";
+                                        FlexboxLayout {
+                                            flex-direction: FlexboxLayoutDirection.row;
+                                            flex-wrap: FlexboxLayoutWrap.wrap;
+                                            alignment: LayoutAlignment.start;
+                                            spacing: Theme.space-s;
+                                            if !Preferences.tts-model-installed: TextButton {
+                                                text: Preferences.tts-model-downloading ? "Downloading…" : "Download model (~330 MB)";
+                                                enabled: Preferences.tts-enabled && Preferences.allow-model-downloads && !Preferences.tts-model-downloading;
+                                                opacity: (Preferences.tts-enabled && Preferences.allow-model-downloads && !Preferences.tts-model-downloading) ? 1.0 : 0.65;
+                                                clicked => { Preferences.download-tts-model(); }
+                                            }
+                                            if Preferences.tts-model-installed: TextButton {
+                                                text: Preferences.tts-model-downloading ? "Removing…" : "Remove model";
+                                                danger: true;
+                                                enabled: Preferences.tts-enabled && !Preferences.tts-model-downloading;
+                                                opacity: (Preferences.tts-enabled && !Preferences.tts-model-downloading) ? 1.0 : 0.65;
+                                                clicked => { Preferences.remove-tts-model(); }
+                                            }
+                                        }
+                                        if Preferences.tts-model-note != "": Small {
+                                            text: Preferences.tts-model-note;
+                                            color: Theme.danger-text;
+                                            wrap: word-wrap;
                                         }
                                     }
                                 }

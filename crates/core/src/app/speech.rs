@@ -293,6 +293,36 @@ impl<F: Frontend> App<F> {
         self.view.set_stt_engines(&choices.offered, choices.chosen);
     }
 
+    pub(super) fn download_speech_model(&mut self, model: crate::present::SpeechModel) {
+        if !self.settings.allow_model_downloads {
+            self.view.set_speech_model_status(
+                model,
+                None,
+                Some(
+                    "Model downloads are disabled in config.toml (allow_model_downloads = false).",
+                ),
+            );
+            return;
+        }
+        self.view.set_speech_model_downloading(model, true);
+        self.view.seat(Seat::DownloadSpeechModel(model));
+    }
+
+    pub(super) fn remove_speech_model(&mut self, model: crate::present::SpeechModel) {
+        self.view.set_speech_model_downloading(model, true);
+        self.view.seat(Seat::RemoveSpeechModel(model));
+    }
+
+    pub(super) fn speech_model_changed(
+        &mut self,
+        model: crate::present::SpeechModel,
+        installed: bool,
+        error: Option<&str>,
+    ) {
+        self.view
+            .set_speech_model_status(model, Some(installed), error);
+    }
+
     /// Reads entry `index` aloud, or stops if that entry is already being read.
     pub(super) fn speak_entry(&mut self, index: usize) {
         if !self.settings.tts_enabled {
