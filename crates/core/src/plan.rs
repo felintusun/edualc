@@ -2,7 +2,11 @@
 //! the approved plan.
 
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 
+use crate::call::Call;
+use crate::external::tool_input::{EditInput, ReadInput, WriteInput};
+use crate::external::wire::{PlanInput, ToolName};
 use crate::markdown::{self, Block};
 
 /// A part of the plan someone can comment on, where it is in the plan, and the comment on it
@@ -16,6 +20,19 @@ pub struct PlanPart {
 
 pub fn parts(plan: &str) -> Vec<PlanPart> {
     markdown::sections(plan)
+        .into_iter()
+        .map(|(block, range)| PlanPart {
+            block,
+            range,
+            comment: String::new(),
+        })
+        .collect()
+}
+
+/// Splits a Markdown document into reviewable sections, keeping consecutive paragraphs and lists
+/// joined so multi-line text selection spans them naturally.
+pub fn document_parts(markdown: &str) -> Vec<PlanPart> {
+    markdown::document_sections(markdown)
         .into_iter()
         .map(|(block, range)| PlanPart {
             block,
@@ -61,6 +78,235 @@ pub fn feedback(plan: &str, parts: &[PlanPart], overall: &str) -> String {
         said.push(format!("On the plan as a whole: {overall}"));
     }
     said.join("\n\n")
+}
+
+/// Writes section annotations for an arbitrary Markdown document, quoting each annotated section
+/// above its comment so the model can iterate directly on those parts.
+pub fn document_feedback(markdown: &str, parts: &[PlanPart]) -> String {
+    parts
+        .iter()
+        .filter(|part| !part.comment.is_empty())
+        .map(|part| {
+            format!(
+                "On this section:\n{}\nComment: {}",
+                quote(markdown.get(part.range.clone()).unwrap_or("")),
+                part.comment
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// Intent of a Markdown review annotation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AnnotationKind {
+    #[default]
+    Comment,
+    Replace,
+    Remove,
+    Keep,
+}
+
+/// One typed annotation anchored to an inclusive range of sections (`start..=end`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewAnnotation {
+    pub start: usize,
+    pub end: usize,
+    pub kind: AnnotationKind,
+    pub text: String,
+}
+
+/// Returns the raw Markdown slice spanning `parts[start..=end]`.
+pub fn range_source<'a>(
+    markdown: &'a str,
+    parts: &[PlanPart],
+    start: usize,
+    end: usize,
+) -> &'a str {
+    let (Some(first), Some(last)) = (parts.get(start), parts.get(end)) else {
+        return "";
+    };
+    let lo = first.range.start.min(last.range.start);
+    let hi = first.range.end.max(last.range.end);
+    markdown.get(lo..hi).unwrap_or("").trim()
+}
+
+/// Returns a short label for the section range `start..=end`.
+pub fn range_excerpt(markdown: &str, parts: &[PlanPart], start: usize, end: usize) -> String {
+    let Some(first) = parts.get(start) else {
+        return String::new();
+    };
+    let head = excerpt(markdown, first);
+    if end > start {
+        let count = end - start + 1;
+        format!("{head} (+{} more)", count - 1)
+    } else {
+        head
+    }
+}
+
+/// Returns whether `path` has a Markdown file extension (`.md` or `.markdown`).
+pub fn is_markdown_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"))
+}
+
+/// A Markdown document that a tool call produced or touched, eligible for the Markdown review
+/// workbench (never regular chat replies).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarkdownTarget {
+    Plan(String),
+    File {
+        path: PathBuf,
+        inline_content: Option<String>,
+    },
+}
+
+/// Extracts a reviewable Markdown document target from a tool call (`ExitPlanMode` plan or a tool
+/// call reading/writing/editing a `.md`/`.markdown` file).
+pub fn markdown_target(call: &Call) -> Option<MarkdownTarget> {
+    match call {
+        Call::Named {
+            name: ToolName::ExitPlanMode,
+            input,
+        } => {
+            let plan = serde_json::from_value::<PlanInput>(input.clone()).ok()?;
+            (!plan.plan.trim().is_empty()).then_some(MarkdownTarget::Plan(plan.plan))
+        }
+        Call::Named {
+            name: ToolName::Write,
+            input,
+        } => {
+            let write = serde_json::from_value::<WriteInput>(input.clone()).ok()?;
+            is_markdown_path(&write.file_path).then_some(MarkdownTarget::File {
+                path: write.file_path,
+                inline_content: Some(write.content),
+            })
+        }
+        Call::Named {
+            name: ToolName::Read,
+            input,
+        } => {
+            let read = serde_json::from_value::<ReadInput>(input.clone()).ok()?;
+            is_markdown_path(&read.file_path).then_some(MarkdownTarget::File {
+                path: read.file_path,
+                inline_content: None,
+            })
+        }
+        Call::Named {
+            name: ToolName::Edit,
+            input,
+        } => {
+            let edit = serde_json::from_value::<EditInput>(input.clone()).ok()?;
+            is_markdown_path(&edit.file_path).then_some(MarkdownTarget::File {
+                path: edit.file_path,
+                inline_content: None,
+            })
+        }
+        Call::Named { .. } => None,
+        Call::Acp(acp) => {
+            if let Some(diff) = acp.diffs.iter().find(|diff| is_markdown_path(&diff.path)) {
+                return Some(MarkdownTarget::File {
+                    path: diff.path.clone(),
+                    inline_content: Some(diff.new_text.clone()),
+                });
+            }
+            acp.locations
+                .iter()
+                .find(|path| is_markdown_path(path))
+                .map(|path| MarkdownTarget::File {
+                    path: path.clone(),
+                    inline_content: None,
+                })
+        }
+    }
+}
+
+/// Formats typed review annotations into a structured prompt for the model.
+pub fn review_feedback(
+    markdown: &str,
+    parts: &[PlanPart],
+    annotations: &[ReviewAnnotation],
+    file_path: Option<&str>,
+) -> String {
+    let body = annotations
+        .iter()
+        .filter_map(|ann| {
+            let source = range_source(markdown, parts, ann.start, ann.end);
+            if source.is_empty() {
+                return None;
+            }
+            let quoted = quote(source);
+            let note = ann.text.trim();
+            match ann.kind {
+                AnnotationKind::Comment => (!note.is_empty())
+                    .then(|| format!("On this section:\n{quoted}\nComment: {note}")),
+                AnnotationKind::Replace => (!note.is_empty())
+                    .then(|| format!("Replace this section:\n{quoted}\nWith:\n{note}")),
+                AnnotationKind::Remove => {
+                    if note.is_empty() {
+                        Some(format!("Remove this section:\n{quoted}"))
+                    } else {
+                        Some(format!("Remove this section:\n{quoted}\nReason: {note}"))
+                    }
+                }
+                AnnotationKind::Keep => {
+                    if note.is_empty() {
+                        Some(format!(
+                            "Keep this section verbatim (do not alter):\n{quoted}"
+                        ))
+                    } else {
+                        Some(format!(
+                            "Keep this section verbatim (do not alter):\n{quoted}\nNote: {note}"
+                        ))
+                    }
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if body.is_empty() {
+        return body;
+    }
+    match file_path.map(str::trim).filter(|path| !path.is_empty()) {
+        Some(path) => format!("In `{path}`:\n\n{body}"),
+        None => body,
+    }
+}
+
+/// Checks each verbatim `Keep` snippet against `markdown` and returns those that no longer appear
+/// verbatim (normalizing `\r\n` to `\n`).
+pub fn verify_locks(markdown: &str, locked: &[String]) -> Vec<String> {
+    let haystack = markdown.replace("\r\n", "\n");
+    locked
+        .iter()
+        .filter_map(|snippet| {
+            let needle = snippet.replace("\r\n", "\n");
+            let trimmed = needle.trim();
+            (!trimmed.is_empty() && !haystack.contains(trimmed)).then(|| trimmed.to_owned())
+        })
+        .collect()
+}
+
+/// Formats verbatim lock violations into a prompt asking the model to restore them unchanged.
+pub fn lock_violation_feedback(violations: &[String], file_path: Option<&str>) -> String {
+    if violations.is_empty() {
+        return String::new();
+    }
+    let blocks = violations
+        .iter()
+        .map(|snippet| quote(snippet))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    match file_path.map(str::trim).filter(|path| !path.is_empty()) {
+        Some(path) => format!(
+            "In `{path}`, these locked sections were altered and must be restored verbatim:\n\n{blocks}"
+        ),
+        None => {
+            format!("These locked sections were altered and must be restored verbatim:\n\n{blocks}")
+        }
+    }
 }
 
 /// Returns `plan` with each comment as a note right under the part it is about.
@@ -142,6 +388,77 @@ mod tests {
             "On this part of the plan:\n> 2. Migrate the data\nComment: Do it in a transaction"
         );
         assert_eq!(feedback(PLAN, &commented(PLAN, &[]), "  "), "");
+    }
+
+    #[test]
+    fn document_feedback_quotes_each_annotated_section() {
+        let text = document_feedback(
+            PLAN,
+            &commented(PLAN, &[(1, "Use UUIDv7"), (3, "Add a rollback note")]),
+        );
+        assert_eq!(
+            text,
+            "On this section:\n> 1. Add the table\nComment: Use UUIDv7\n\n\
+             On this section:\n> Then ship.\nComment: Add a rollback note"
+        );
+        assert_eq!(document_feedback(PLAN, &commented(PLAN, &[])), "");
+    }
+
+    #[test]
+    fn review_feedback_handles_typed_intents_and_ranges() {
+        let sections = parts(PLAN);
+        let annotations = vec![
+            ReviewAnnotation {
+                start: 1,
+                end: 2,
+                kind: AnnotationKind::Comment,
+                text: "Wrap both in a transaction".to_owned(),
+            },
+            ReviewAnnotation {
+                start: 3,
+                end: 3,
+                kind: AnnotationKind::Replace,
+                text: "Then deploy behind a flag.".to_owned(),
+            },
+            ReviewAnnotation {
+                start: 0,
+                end: 0,
+                kind: AnnotationKind::Keep,
+                text: String::new(),
+            },
+            ReviewAnnotation {
+                start: 2,
+                end: 2,
+                kind: AnnotationKind::Remove,
+                text: "Not needed yet".to_owned(),
+            },
+        ];
+        let text = review_feedback(PLAN, &sections, &annotations, Some("docs/plan.md"));
+        assert!(text.starts_with("In `docs/plan.md`:\n\n"));
+        assert!(text.contains("On this section:\n> 1. Add the table\n> 2. Migrate the data\nComment: Wrap both in a transaction"));
+        assert!(
+            text.contains("Replace this section:\n> Then ship.\nWith:\nThen deploy behind a flag.")
+        );
+        assert!(text.contains("Keep this section verbatim (do not alter):\n> # Plan"));
+        assert!(
+            text.contains("Remove this section:\n> 2. Migrate the data\nReason: Not needed yet")
+        );
+    }
+
+    #[test]
+    fn verify_locks_detects_verbatim_and_altered_sections() {
+        let locked = vec![
+            "# Plan".to_owned(),
+            "1. Add the table\n2. Migrate the data".to_owned(),
+        ];
+        assert!(verify_locks(PLAN, &locked).is_empty());
+        let revised = "# Plan\n\n1. Add the users table\n2. Migrate the data\n\nThen ship.\n";
+        let violations = verify_locks(revised, &locked);
+        assert_eq!(violations, vec!["1. Add the table\n2. Migrate the data"]);
+        let prompt = lock_violation_feedback(&violations, Some("docs/plan.md"));
+        assert!(prompt.contains("In `docs/plan.md`"));
+        assert!(prompt.contains("must be restored verbatim"));
+        assert!(prompt.contains("> 1. Add the table\n> 2. Migrate the data"));
     }
 
     #[test]

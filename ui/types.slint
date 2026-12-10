@@ -132,6 +132,9 @@ export struct Entry {
     changed: string,
     // Delivery progress for a user message sent in this session (`none` for history).
     delivery: DeliveryState,
+    // True when an assistant message is a structured Markdown document worth reviewing in the
+    // enlarged Markdown workbench (not a brief conversational reply).
+    can-preview: bool,
 }
 
 // How a running session is doing.
@@ -515,4 +518,52 @@ export struct SwitcherItem {
     detail: string,
     state: LiveState,
     selected: bool,
+}
+
+// View mode for the Markdown review workbench.
+export enum PreviewMode { rendered, source, diff }
+
+// Intent of an annotation attached to one or more Markdown sections.
+export enum PreviewAnnotationKind { comment, replace, remove, keep }
+
+// One rendered section in the Markdown review workbench.
+export struct PreviewSection {
+    block: MdBlock,
+    excerpt: string,
+    source: string,
+    badge: int,
+    kind: PreviewAnnotationKind,
+    selected: bool,
+    focused: bool,
+}
+
+// One annotation card in the right-hand review rail.
+export struct PreviewAnnotation {
+    number: int,
+    start-section: int,
+    end-section: int,
+    kind: PreviewAnnotationKind,
+    excerpt: string,
+    text: string,
+    editing: bool,
+}
+
+// One heading entry in the left document outline.
+export struct PreviewOutlineItem {
+    section-index: int,
+    level: int,
+    title: string,
+    has-annotations: bool,
+}
+
+// One raw line in the Markdown source view.
+export struct PreviewSourceLine {
+    number: int,
+    text: string,
+}
+
+// One Keep/Lock section from the previous review that no longer appears verbatim.
+export struct PreviewLockViolation {
+    excerpt: string,
+    source: string,
 }

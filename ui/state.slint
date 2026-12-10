@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and takes
 // the callbacks; the components read them where they're shown.
 
-import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DictationState, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem,PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, SpeechState, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DictationState, DiffLine, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, PreviewAnnotation, PreviewAnnotationKind, PreviewLockViolation, PreviewMode, PreviewOutlineItem, PreviewSection, PreviewSourceLine, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, SpeechState, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
 
 // The CLI process and the conversation it holds.
 export global Session {
@@ -271,11 +271,53 @@ export global Transcript {
     callback toggle-group(int);
     // Copies the entry's whole text (an assistant message's Markdown, a tool's whole output).
     callback copy-entry(int);
+    // Opens an assistant message in the enlarged Markdown preview with section annotations.
+    callback preview-entry(int);
     // The entry being read aloud (-1 when idle), its playback phase, and reading/stopping.
     in property <int> speaking-index: -1;
     in property <SpeechState> speaking-state;
     callback speak-entry(int);
     callback stop-speaking;
+}
+
+// Enlarged Markdown review workbench with typed annotations, multi-section ranges, verbatim
+// Keep/Lock verification, Rendered/Source/Diff modes, and modal/docked split-pane layout.
+export global MarkdownPreview {
+    in property <bool> open;
+    in property <bool> docked;
+    in property <PreviewMode> mode;
+    in property <string> title;
+    in property <string> raw;
+    in property <[PreviewSection]> sections;
+    in property <[PreviewAnnotation]> annotations;
+    in property <[PreviewOutlineItem]> outline;
+    in property <[PreviewSourceLine]> source-lines;
+    in property <[DiffLine]> diff-lines;
+    in property <bool> has-previous;
+    in property <int> comment-count;
+    in property <int> range-start: -1;
+    in property <int> range-end: -1;
+    in property <bool> editing-new;
+    in property <PreviewAnnotationKind> draft-kind;
+    in property <string> draft-excerpt;
+    in property <string> draft-text;
+    in property <int> lock-total;
+    in property <[PreviewLockViolation]> lock-violations;
+    callback close;
+    callback toggle-dock;
+    callback set-mode(PreviewMode);
+    callback select-section(int, bool);
+    callback clear-range;
+    callback start-annotation(int, PreviewAnnotationKind);
+    callback set-draft-kind(PreviewAnnotationKind);
+    callback save-new-annotation(string);
+    callback cancel-annotation;
+    callback edit-annotation(int);
+    callback update-annotation(int, PreviewAnnotationKind, string);
+    callback remove-annotation(int);
+    callback flag-lock-violations;
+    callback insert-comments;
+    callback send-comments;
 }
 
 // The bar above the composer, while Claude waits for an answer.
@@ -366,6 +408,7 @@ export global Changes {
     in property <[ChangedFile]> files;
     // The file shown, and its diff.
     in property <string> file-path;
+    in property <bool> file-is-markdown;
     in property <ChangeReview> file-review;
     in property <[DiffRow]> diff;
     // The diff was cut to fit, it is being read, or why it wasn't.
@@ -390,6 +433,7 @@ export global Changes {
     callback set-comment(int, string);
     callback cancel-comment;
     callback send-comments;
+    callback preview-markdown;
 }
 
 // Side questions (`/btw`): answered with the conversation's context, never part of it.

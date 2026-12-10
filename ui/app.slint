@@ -4,11 +4,12 @@
 import { ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
 import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, DictationState, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, QueuedItem, QueuedState, SendKey, SideView, SignInWith, SpeechState, SwitcherItem, WaitingItem } from "types.slint";
-import { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
+import { Changes, Clipboard, Composer, Focus, MarkdownPreview, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 import { AreaFence, Bevel, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { ChangesPanel } from "changes.slint";
 import { DiffView, EntryView } from "transcript.slint";
 import { Heron } from "heron.slint";
+import { MarkdownPreviewPanel } from "markdown_preview.slint";
 import { NewProjectDialog } from "newproject.slint";
 import { PeekPanel } from "peek.slint";
 import { PlanReview } from "plan.slint";
@@ -22,7 +23,7 @@ import { UsagePanel } from "usage.slint";
 
 export { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
 export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CommandItem, DictationState, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, QueuedItem, QueuedState, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, SpeechState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
-export { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
+export { Changes, Clipboard, Composer, Focus, MarkdownPreview, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 
 // Inline approval popover opened from the top bar's "N need you" badge or Alt+N. Approves or
 // rejects pending tool calls without leaving the current session; clicking the command or diff
@@ -3004,6 +3005,12 @@ export component AppWindow inherits Window {
     property <length> side-width: self.side-chosen > 0px
         ? clamp(self.side-chosen, 18rem, self.side-max)
         : self.side-preferred;
+    property <length> preview-preferred: 36rem;
+    property <length> preview-chosen: 0px;
+    property <length> preview-max: 56rem;
+    property <length> preview-width: self.preview-chosen > 0px
+        ? clamp(self.preview-chosen, 26rem, self.preview-max)
+        : self.preview-preferred;
     property <length> rem-unit: 1rem;
     property <Appearance> appearance-mode: Theme.appearance;
     function sync-palette() {
@@ -3027,6 +3034,8 @@ export component AppWindow inherits Window {
         self.compact-menus = self.width < 46rem;
         self.side-preferred = min(Theme.side-panel, self.width * 42%);
         self.side-max = max(18rem, self.width - 24rem);
+        self.preview-preferred = clamp(self.width * 50%, 32rem, 56rem);
+        self.preview-max = max(26rem, self.width - 20rem);
     }
     init => {
         self.update-breakpoints();
@@ -3035,7 +3044,7 @@ export component AppWindow inherits Window {
     changed appearance-mode => { self.sync-palette(); }
     changed width => { self.update-breakpoints(); }
     changed rem-unit => { self.update-breakpoints(); }
-    property <bool> modal-open: Preferences.open || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog || Sessions.cleanup-dialog || Sessions.delete-title != "";
+    property <bool> modal-open: Preferences.open || (MarkdownPreview.open && !MarkdownPreview.docked) || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog || Sessions.cleanup-dialog || Sessions.delete-title != "";
     property <int> switcher-serial: Nav.switcher-serial;
     property <int> new-project-serial: Nav.new-project-serial;
     property <PlaceView> current-view: Nav.view;
@@ -3192,6 +3201,14 @@ export component AppWindow inherits Window {
                     root.close-settings();
                     return accept;
                 }
+                if MarkdownPreview.open && !MarkdownPreview.docked {
+                    if MarkdownPreview.editing-new {
+                        MarkdownPreview.cancel-annotation();
+                    } else {
+                        MarkdownPreview.close();
+                    }
+                    return accept;
+                }
                 if Nav.needs-you-open {
                     root.close-needs-you();
                     return accept;
@@ -3234,13 +3251,16 @@ export component AppWindow inherits Window {
                     }
                     return accept;
                 }
-                if event.modifiers.alt && (event.text == "n" || event.text == "N") {
+                if event.modifiers.alt && !event.modifiers.control && (event.text == "n" || event.text == "N") {
                     if Nav.needs-you-open {
                         root.close-needs-you();
                     }
                     return accept;
                 }
-                if event.modifiers.alt && (event.text == Key.LeftArrow || event.text == Key.UpArrow) {
+                if event.modifiers.alt && !event.modifiers.control && (event.text == "c" || event.text == "C") {
+                    return accept;
+                }
+                if event.modifiers.alt && !event.modifiers.control && (event.text == Key.LeftArrow || event.text == Key.UpArrow) {
                     return accept;
                 }
                 if event.modifiers.control && (event.text == "n" || event.text == "N" || event.text == "k" || event.text == "K") {
@@ -3256,7 +3276,7 @@ export component AppWindow inherits Window {
                 Preferences.open = true;
                 return accept;
             }
-            if event.modifiers.alt && (event.text == "n" || event.text == "N") {
+            if event.modifiers.alt && !event.modifiers.control && (event.text == "n" || event.text == "N") {
                 if Nav.needs-you > 0 {
                     Usage.close();
                     Theme.picker-open = false;
@@ -3264,7 +3284,17 @@ export component AppWindow inherits Window {
                 }
                 return accept;
             }
-            if event.modifiers.alt && (event.text == Key.LeftArrow || event.text == Key.UpArrow) && Nav.can-back {
+            if event.modifiers.alt && !event.modifiers.control && (event.text == "c" || event.text == "C") {
+                if Nav.view == PlaceView.session {
+                    if Changes.open {
+                        Changes.close();
+                    } else {
+                        Changes.show();
+                    }
+                }
+                return accept;
+            }
+            if event.modifiers.alt && !event.modifiers.control && (event.text == Key.LeftArrow || event.text == Key.UpArrow) && Nav.can-back {
                 if Nav.view == PlaceView.session && (Prompt.kind != PromptKind.none || Session.needs-trust) {
                     return accept;
                 }
@@ -4107,6 +4137,34 @@ export component AppWindow inherits Window {
                 width: root.side-width;
                 horizontal-stretch: 0;
             }
+            if !root.compact-side && MarkdownPreview.open && MarkdownPreview.docked: TouchArea {
+                width: 6px;
+                horizontal-stretch: 0;
+                mouse-cursor: ew-resize;
+                moved => {
+                    if self.pressed {
+                        root.preview-chosen = clamp(
+                            root.preview-width + self.pressed-x - self.mouse-x,
+                            26rem,
+                            root.preview-max,
+                        );
+                    }
+                }
+                double-clicked => {
+                    root.preview-chosen = 0px;
+                }
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    width: parent.has-hover || parent.pressed ? 2px : 1px;
+                    height: parent.height;
+                    background: parent.has-hover || parent.pressed ? Theme.accent : Theme.divider;
+                }
+            }
+            if !root.compact-side && MarkdownPreview.open && MarkdownPreview.docked: MarkdownPreviewPanel {
+                width: root.preview-width;
+                wide-rail: root.preview-width >= 52rem;
+                horizontal-stretch: 0;
+            }
         }
         // Narrow viewports (< 42rem): overlay SidePanel / PeekPanel instead of overflowing horizontally.
         if Nav.view == PlaceView.session && root.compact-side && (Side.view == SideView.shown || Peek.open): Rectangle {
@@ -4265,6 +4323,34 @@ export component AppWindow inherits Window {
                 if Theme.bevel: Bevel {
                     width: 100%;
                     height: 100%;
+                }
+            }
+        }
+        // Enlarged Markdown review workbench (centered modal unless docked beside the chat).
+        if MarkdownPreview.open && (!MarkdownPreview.docked || root.compact-side): Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            background: Theme.dim;
+            TouchArea {
+                clicked => { MarkdownPreview.close(); }
+                scroll-event(event) => { return accept; }
+            }
+            Rectangle {
+                width: min(parent.width - 2 * Theme.space-xl, 1180px);
+                height: min(parent.height - 2 * Theme.space-xl, 860px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Theme.surface;
+                border-radius: Theme.radius-l;
+                drop-shadow-blur: 24px;
+                drop-shadow-color: Theme.shadow;
+                clip: true;
+                animate width, height { duration: Motion.medium; easing: ease-out; }
+                MarkdownPreviewPanel {
+                    width: parent.width;
+                    height: parent.height;
                 }
             }
         }

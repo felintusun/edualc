@@ -257,6 +257,12 @@ component DiffPane inherits VerticalLayout {
             horizontal-stretch: 1;
             vertical-alignment: center;
         }
+        if Changes.file-is-markdown: TextButton {
+            text: "Review Markdown";
+            icon: @image-url("@lucide/book-open.svg");
+            has-icon: true;
+            clicked => { Changes.preview-markdown(); }
+        }
         TextButton {
             text: Changes.file-review == ChangeReview.reviewed ? "Reviewed"
                 : Changes.file-review == ChangeReview.changed-since ? "Changed since: mark again"

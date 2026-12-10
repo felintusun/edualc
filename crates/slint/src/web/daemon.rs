@@ -213,6 +213,7 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
             config: Err("The browser demo keeps nothing.".to_owned()),
             state: Err("The browser demo keeps nothing.".to_owned()),
         }),
+        Read::MarkdownFile { path, .. } => Answer::MarkdownFile(demo::markdown_file(&path)),
     };
     let event = Event::Answered {
         request,

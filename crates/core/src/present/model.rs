@@ -331,6 +331,23 @@ pub enum ProjectSort {
     Recent,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum PreviewMode {
+    #[default]
+    Rendered,
+    Source,
+    Diff,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum PreviewAnnotationKind {
+    #[default]
+    Comment,
+    Replace,
+    Remove,
+    Keep,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CjkChars {
     pub language: Cjk,
@@ -410,6 +427,7 @@ pub struct Entry {
     pub hidden: bool,
     pub changed: String,
     pub delivery: DeliveryState,
+    pub can_preview: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -667,6 +685,48 @@ pub struct SwitcherItem {
     pub selected: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PreviewSection {
+    pub block: MdBlock,
+    pub excerpt: String,
+    pub source: String,
+    pub badge: i32,
+    pub kind: PreviewAnnotationKind,
+    pub selected: bool,
+    pub focused: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PreviewAnnotation {
+    pub number: i32,
+    pub start_section: i32,
+    pub end_section: i32,
+    pub kind: PreviewAnnotationKind,
+    pub excerpt: String,
+    pub text: String,
+    pub editing: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PreviewOutlineItem {
+    pub section_index: i32,
+    pub level: i32,
+    pub title: String,
+    pub has_annotations: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PreviewSourceLine {
+    pub number: i32,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PreviewLockViolation {
+    pub excerpt: String,
+    pub source: String,
+}
+
 /// The `Session` global's state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Session {
@@ -763,6 +823,31 @@ pub struct Transcript {
     pub speaking_state: SpeechState,
 }
 
+/// The `MarkdownPreview` global's state.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MarkdownPreview {
+    pub open: bool,
+    pub docked: bool,
+    pub mode: PreviewMode,
+    pub title: String,
+    pub raw: String,
+    pub sections: Vec<PreviewSection>,
+    pub annotations: Vec<PreviewAnnotation>,
+    pub outline: Vec<PreviewOutlineItem>,
+    pub source_lines: Vec<PreviewSourceLine>,
+    pub diff_lines: Vec<DiffLine>,
+    pub has_previous: bool,
+    pub comment_count: i32,
+    pub range_start: i32,
+    pub range_end: i32,
+    pub editing_new: bool,
+    pub draft_kind: PreviewAnnotationKind,
+    pub draft_excerpt: String,
+    pub draft_text: String,
+    pub lock_total: i32,
+    pub lock_violations: Vec<PreviewLockViolation>,
+}
+
 /// The `Prompt` global's state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Prompt {
@@ -808,6 +893,7 @@ pub struct Changes {
     pub note: String,
     pub files: Vec<ChangedFile>,
     pub file_path: String,
+    pub file_is_markdown: bool,
     pub file_review: ChangeReview,
     pub diff: Vec<DiffRow>,
     pub diff_note: String,

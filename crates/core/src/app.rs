@@ -42,6 +42,7 @@ mod folder_trust;
 #[cfg_attr(target_arch = "wasm32", path = "app/web_images.rs")]
 mod images;
 mod limits;
+pub(crate) mod markdown_preview;
 mod modes;
 mod open_in;
 mod peek;
@@ -227,6 +228,12 @@ pub enum Event {
     ProgramDefaultsRead(ipc::ProgramDefaults),
     /// What edualcd finds, for Settings' Doctor.
     DoctorRead(ipc::Doctor),
+    /// A Markdown file read from edualcd for the Markdown review workbench.
+    MarkdownFileRead {
+        display_path: String,
+        fallback: Option<String>,
+        result: Result<String, String>,
+    },
     /// The network line to edualcd was lost and is being reached again. What was asked on it
     /// goes unanswered; the sessions it ran for this window run on there.
     LineLost,
@@ -429,6 +436,52 @@ pub enum Action {
     RunCommand(usize),
     Toggle(usize),
     CopyEntry(usize),
+    /// Opens a `.md` file or agent Plan (`ExitPlanMode`) tool call in the Markdown review
+    /// workbench.
+    PreviewEntry(usize),
+    /// Opens the currently selected `.md` file in the Changes panel in the Markdown review
+    /// workbench.
+    PreviewChangedMarkdown,
+    /// Closes the Markdown review workbench.
+    CloseMarkdownPreview,
+    /// Toggles between centered modal popout and docked side-by-side split pane.
+    TogglePreviewDock,
+    /// Switches between Rendered, Source, and Diff views.
+    SetPreviewMode(crate::present::model::PreviewMode),
+    /// Selects a section in the preview, or extends a contiguous range when `extend` is set.
+    SelectPreviewSection {
+        index: usize,
+        extend: bool,
+    },
+    /// Clears the active multi-section selection range.
+    ClearPreviewRange,
+    /// Starts adding a typed annotation on `section` (or active range when `None`).
+    StartPreviewAnnotation {
+        section: Option<usize>,
+        kind: crate::plan::AnnotationKind,
+    },
+    /// Changes the intent of the new-annotation draft currently being composed.
+    SetPreviewDraftKind(crate::plan::AnnotationKind),
+    /// Saves the new annotation currently being composed.
+    SaveNewPreviewAnnotation(String),
+    /// Cancels whichever annotation editor is open in the Markdown review workbench.
+    CancelPreviewAnnotation,
+    /// Opens editing on an existing annotation in the review rail.
+    EditPreviewAnnotation(usize),
+    /// Updates an existing annotation's intent and text.
+    UpdatePreviewAnnotation {
+        index: usize,
+        kind: crate::plan::AnnotationKind,
+        text: String,
+    },
+    /// Removes an existing annotation from the review rail.
+    RemovePreviewAnnotation(usize),
+    /// Sends (or inserts) a prompt listing every altered verbatim Keep/Lock section.
+    FlagPreviewLockViolations,
+    /// Inserts formatted Markdown review annotations into the composer draft.
+    InsertPreviewComments,
+    /// Sends formatted Markdown review annotations directly as the next prompt.
+    SendPreviewComments,
     /// Reads an assistant message aloud, or stops if that message is already being read.
     SpeakEntry(usize),
     /// Stops any utterance currently being read aloud.
@@ -1111,6 +1164,11 @@ enum Reading {
     ProgramDefaults,
     /// What edualcd finds, for Settings' Doctor.
     Doctor,
+    /// A Markdown file read for the Markdown review workbench.
+    MarkdownFile {
+        display_path: String,
+        fallback: Option<String>,
+    },
 }
 
 impl Reading {
@@ -1227,6 +1285,19 @@ impl Reading {
                 };
                 Some(Event::DoctorRead(doctor))
             }
+            Self::MarkdownFile {
+                display_path,
+                fallback,
+            } => {
+                let ipc::Answer::MarkdownFile(result) = answer else {
+                    return None;
+                };
+                Some(Event::MarkdownFileRead {
+                    display_path,
+                    fallback,
+                    result,
+                })
+            }
         }
     }
 }
@@ -1268,6 +1339,11 @@ pub struct App<F: Frontend> {
     peek: Option<Peek>,
     /// The Changes view, while open.
     changes: Option<ChangesView>,
+    /// The enlarged Markdown preview overlay, while open.
+    markdown_preview: Option<markdown_preview::Preview>,
+    /// The last Markdown document reviewed in this session, for revision diffs and verbatim lock
+    /// verification.
+    last_reviewed_markdown: Option<markdown_preview::ReviewedSnapshot>,
     /// Comments on lines of the session's changes, not sent yet.
     line_comments: Vec<LineComment>,
     /// What each read's answer is for, by request.
@@ -1497,6 +1573,8 @@ impl<F: Frontend> App<F> {
             watch: None,
             peek: None,
             changes: None,
+            markdown_preview: None,
+            last_reviewed_markdown: None,
             line_comments: Vec::new(),
             answers: HashMap::new(),
             sessions_request: None,
@@ -1811,6 +1889,11 @@ impl<F: Frontend> App<F> {
                 self.program_defaults_read(defaults);
             }
             Event::DoctorRead(doctor) => self.doctor_read(&doctor),
+            Event::MarkdownFileRead {
+                display_path,
+                fallback,
+                result,
+            } => self.markdown_file_read(display_path, fallback, result),
         }
         ControlFlow::Continue(())
     }
@@ -1917,6 +2000,29 @@ impl<F: Frontend> App<F> {
                     self.view.copy(entry.copy_text());
                 }
             }
+            Action::PreviewEntry(index) => self.open_markdown_preview(index),
+            Action::PreviewChangedMarkdown => self.preview_changed_markdown(),
+            Action::CloseMarkdownPreview => self.close_markdown_preview(),
+            Action::TogglePreviewDock => self.toggle_preview_dock(),
+            Action::SetPreviewMode(mode) => self.set_preview_mode(mode),
+            Action::SelectPreviewSection { index, extend } => {
+                self.select_preview_section(index, extend);
+            }
+            Action::ClearPreviewRange => self.clear_preview_range(),
+            Action::StartPreviewAnnotation { section, kind } => {
+                self.start_preview_annotation(section, kind);
+            }
+            Action::SetPreviewDraftKind(kind) => self.set_preview_draft_kind(kind),
+            Action::SaveNewPreviewAnnotation(text) => self.save_new_preview_annotation(&text),
+            Action::CancelPreviewAnnotation => self.cancel_preview_annotation(),
+            Action::EditPreviewAnnotation(index) => self.edit_preview_annotation(index),
+            Action::UpdatePreviewAnnotation { index, kind, text } => {
+                self.update_preview_annotation(index, kind, &text);
+            }
+            Action::RemovePreviewAnnotation(index) => self.remove_preview_annotation(index),
+            Action::FlagPreviewLockViolations => self.flag_preview_lock_violations(),
+            Action::InsertPreviewComments => self.insert_preview_comments(),
+            Action::SendPreviewComments => self.send_preview_comments(),
             Action::SpeakEntry(index) => self.speak_entry(index),
             Action::StopSpeaking => self.stop_speaking(),
             Action::ToggleDictation => self.toggle_dictation(),
@@ -2809,6 +2915,12 @@ mod tests {
             &mut self,
             _old: Option<&present::model::Transcript>,
             _transcript: &present::model::Transcript,
+        ) {
+        }
+        fn markdown_preview(
+            &mut self,
+            _old: Option<&present::model::MarkdownPreview>,
+            _preview: &present::model::MarkdownPreview,
         ) {
         }
         fn show_image(&mut self, _key: ImageKey, _shown: Result<&crate::decode::Pixels, String>) {}
@@ -4601,6 +4713,12 @@ mod tests {
             &mut self,
             _old: Option<&crate::present::model::Transcript>,
             _transcript: &crate::present::model::Transcript,
+        ) {
+        }
+        fn markdown_preview(
+            &mut self,
+            _old: Option<&crate::present::model::MarkdownPreview>,
+            _preview: &crate::present::model::MarkdownPreview,
         ) {
         }
         fn show_image(&mut self, _key: ImageKey, _shown: Result<&Pixels, String>) {}

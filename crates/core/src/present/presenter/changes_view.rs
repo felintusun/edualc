@@ -206,6 +206,8 @@ impl<F: Frontend> Presenter<F> {
                 .find(|file| file.root == picked.root && file.path == picked.path)
         });
         global.file_path = picked_file.map_or_else(String::new, shown_path);
+        global.file_is_markdown =
+            picked_file.is_some_and(|file| crate::plan::is_markdown_path(&file.path));
         global.file_review = picked_file.map_or(model::ChangeReview::NotReviewed, |file| {
             change_review(file.review)
         });

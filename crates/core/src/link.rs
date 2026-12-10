@@ -201,7 +201,8 @@ impl Inbox {
                     | ipc::Answer::ProviderUsage(_)
                     | ipc::Answer::ProgramDefaults(_)
                     | ipc::Answer::Saved(_)
-                    | ipc::Answer::Doctor(_)) => other,
+                    | ipc::Answer::Doctor(_)
+                    | ipc::Answer::MarkdownFile(_)) => other,
                 };
                 Some(Event::Answered {
                     request,

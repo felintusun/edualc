@@ -160,7 +160,8 @@ pub async fn answer(
         | Read::Diff { .. }
         | Read::ProviderUsage { .. }
         | Read::ProgramDefaults { .. }
-        | Read::Doctor => Vec::new(),
+        | Read::Doctor
+        | Read::MarkdownFile { .. } => Vec::new(),
     };
     let pieces = outbox.clone();
     let answered =
@@ -302,7 +303,39 @@ fn read_for(
             config: crate::settings::config_file().map_err(|error| error.to_string()),
             state: crate::settings::state_file().map_err(|error| error.to_string()),
         }),
+        Read::MarkdownFile { root, path } => Answer::MarkdownFile(read_markdown_file(&root, &path)),
     }
+}
+
+const MAX_MARKDOWN_BYTES: u64 = 512 * 1024;
+
+fn read_markdown_file(root: &Path, path: &Path) -> Result<String, String> {
+    let full = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root.join(path)
+    };
+    let is_md = full
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"));
+    if !is_md {
+        return Err("Only Markdown (.md / .markdown) files can be opened here.".to_owned());
+    }
+    let meta = std::fs::metadata(&full)
+        .map_err(|error| format!("Couldn't read {}: {error}", full.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file.", full.display()));
+    }
+    if meta.len() > MAX_MARKDOWN_BYTES {
+        return Err(format!(
+            "{} is larger than {} KiB.",
+            full.display(),
+            MAX_MARKDOWN_BYTES / 1024
+        ));
+    }
+    std::fs::read_to_string(&full)
+        .map_err(|error| format!("Couldn't read {}: {error}", full.display()))
 }
 
 fn merge_live(mut live: Vec<LiveSession>, external: &[ExternalSession]) -> Vec<LiveSession> {

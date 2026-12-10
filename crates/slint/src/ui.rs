@@ -105,8 +105,13 @@ impl Drawing {
         true
     }
 
-    /// Sends the code of the side panel and the request bar's plan to be coloured.
-    fn order_side(&self, side: Option<&present::Side>, prompt: Option<&present::Prompt>) {
+    /// Sends the code of the side panel, request bar's plan, and Markdown preview to be coloured.
+    fn order_side(
+        &self,
+        side: Option<&present::Side>,
+        prompt: Option<&present::Prompt>,
+        preview: Option<&present::MarkdownPreview>,
+    ) {
         for (exchange, shown) in side
             .iter()
             .flat_map(|side| side.exchanges.iter().enumerate())
@@ -120,6 +125,13 @@ impl Drawing {
             .flat_map(|prompt| prompt.plan.iter().enumerate())
         {
             self.order(Place::Plan { section }, &shown.block);
+        }
+        for (section, shown) in preview
+            .iter()
+            .filter(|preview| preview.open)
+            .flat_map(|preview| preview.sections.iter().enumerate())
+        {
+            self.order(Place::Preview { section }, &shown.block);
         }
     }
 }
@@ -310,6 +322,7 @@ pub(crate) struct SlintFrontend {
     prompt: Option<present::Prompt>,
     side: Option<present::Side>,
     changes: Option<present::Changes>,
+    markdown_preview: Option<present::MarkdownPreview>,
     /// The latest highlighted rows for the currently open diff, kept so editing a line comment
     /// does not re-run syntax highlighting.
     diff_coloured: Option<ColouredDiff>,
@@ -356,6 +369,7 @@ impl SlintFrontend {
             prompt: None,
             side: None,
             changes: None,
+            markdown_preview: None,
             diff_coloured: None,
             #[cfg(not(target_arch = "wasm32"))]
             desk,
@@ -393,8 +407,11 @@ impl SlintFrontend {
         for (row, entry) in self.shown.iter().enumerate().rev() {
             order_changed(&self.drawing, row, None, entry);
         }
-        self.drawing
-            .order_side(self.side.as_ref(), self.prompt.as_ref());
+        self.drawing.order_side(
+            self.side.as_ref(),
+            self.prompt.as_ref(),
+            self.markdown_preview.as_ref(),
+        );
         if let Some(changes) = &self.changes {
             self.order_diff(changes);
         }
@@ -454,7 +471,7 @@ impl SlintFrontend {
     /// own code was coloured. Code that this draws plain, because its colours were made for
     /// another place and dropped there since, is sent to be coloured again.
     fn draw_coloured(&mut self) {
-        let (mut side_coloured, mut plan_coloured) = (false, false);
+        let (mut side_coloured, mut plan_coloured, mut preview_coloured) = (false, false, false);
         for done in self.colourist.take() {
             match done {
                 Coloured::Code(block) => {
@@ -465,6 +482,7 @@ impl SlintFrontend {
                         Place::Entry { row, block: at } => self.draw_in_row(row, at, &block),
                         Place::Side { .. } => side_coloured = true,
                         Place::Plan { .. } => plan_coloured = true,
+                        Place::Preview { .. } => preview_coloured = true,
                     }
                 }
                 Coloured::Diff(diff) => {
@@ -485,13 +503,17 @@ impl SlintFrontend {
         }
         let side = self.side.as_ref().filter(|_| side_coloured);
         let prompt = self.prompt.as_ref().filter(|_| plan_coloured);
+        let preview = self.markdown_preview.as_ref().filter(|_| preview_coloured);
         if let Some(side) = side {
             model::apply_side(&self.window, None, side, &self.drawing);
         }
         if let Some(prompt) = prompt {
             model::apply_prompt(&self.window, None, prompt, &self.drawing);
         }
-        self.drawing.order_side(side, prompt);
+        if let Some(preview) = preview {
+            model::apply_markdownpreview(&self.window, None, preview, &self.drawing);
+        }
+        self.drawing.order_side(side, prompt, preview);
     }
 
     /// Shows `done` as block `block` of row `row`, if that is the code it shows. The row, its
@@ -565,7 +587,7 @@ impl Frontend for SlintFrontend {
 
     fn prompt(&mut self, old: Option<&present::Prompt>, prompt: &present::Prompt) {
         model::apply_prompt(&self.window, old, prompt, &self.drawing);
-        self.drawing.order_side(None, Some(prompt));
+        self.drawing.order_side(None, Some(prompt), None);
         self.prompt = Some(prompt.clone());
     }
 
@@ -609,7 +631,7 @@ impl Frontend for SlintFrontend {
 
     fn side(&mut self, old: Option<&present::Side>, side: &present::Side) {
         model::apply_side(&self.window, old, side, &self.drawing);
-        self.drawing.order_side(Some(side), None);
+        self.drawing.order_side(Some(side), None, None);
         self.side = Some(side.clone());
     }
 
@@ -627,6 +649,16 @@ impl Frontend for SlintFrontend {
 
     fn transcript(&mut self, old: Option<&present::Transcript>, transcript: &present::Transcript) {
         model::apply_transcript(&self.window, old, transcript, &self.drawing);
+    }
+
+    fn markdown_preview(
+        &mut self,
+        old: Option<&present::MarkdownPreview>,
+        preview: &present::MarkdownPreview,
+    ) {
+        model::apply_markdownpreview(&self.window, old, preview, &self.drawing);
+        self.drawing.order_side(None, None, Some(preview));
+        self.markdown_preview = Some(preview.clone());
     }
 
     fn entries(&mut self, change: EntriesChange) {

@@ -358,7 +358,7 @@ pub fn changes(session: &SessionId) -> crate::changes::ChangeSet {
                     touched: Some(2),
                 },
                 FileChange {
-                    root,
+                    root: root.clone(),
                     path: Path::new("src/config.rs").to_path_buf(),
                     kind: Kind::Added,
                     who: Who::Agent,
@@ -366,6 +366,17 @@ pub fn changes(session: &SessionId) -> crate::changes::ChangeSet {
                     removed: 0,
                     review: Review::NotReviewed,
                     now: Some(ContentId([0x22; 32])),
+                    touched: Some(1),
+                },
+                FileChange {
+                    root,
+                    path: Path::new("docs/rate-limiter.md").to_path_buf(),
+                    kind: Kind::Added,
+                    who: Who::Agent,
+                    added: 24,
+                    removed: 0,
+                    review: Review::NotReviewed,
+                    now: Some(ContentId([0x23; 32])),
                     touched: Some(1),
                 },
             ],
@@ -451,6 +462,14 @@ pub fn diff(session: &SessionId, path: &Path) -> crate::changes::Diff {
             ],
         }]);
     }
+    if id == SHOWCASE && path == Path::new("docs/rate-limiter.md") {
+        let lines: Vec<DiffLine> = SHOWCASE_MARKDOWN_DOC
+            .lines()
+            .enumerate()
+            .map(|(index, text)| add(u32::try_from(index + 1).unwrap_or(u32::MAX), text))
+            .collect();
+        return Diff::fitted(vec![Hunk { lines }]);
+    }
     if id == SHOWCASE && path == Path::new("src/config.rs") {
         let lines = [
             "//! Typed configuration for the rate limiter.",
@@ -508,6 +527,67 @@ pub fn diff(session: &SessionId, path: &Path) -> crate::changes::Diff {
         }]);
     }
     Diff::default()
+}
+
+/// Demo Markdown document for the `feature-showcase` project's Changes & Markdown review.
+const SHOWCASE_MARKDOWN_DOC: &str = "\
+# Token-Bucket Rate Limiter
+
+## Overview
+
+`RateLimiter` enforces a steady request rate while allowing short traffic bursts up to `burst`.
+All time calculations take an explicit `Instant` so unit tests stay deterministic without sleeps.
+
+## Architecture Diagram
+
+```text
+  Incoming Request
+         │
+         ▼
+  ┌───────────────────────────────┐     +requests_per_sec * elapsed
+  │  Refill tokens (clamped to    │ ◄─────────────────────────────────┐
+  │  config.burst = 40)           │                                   │
+  └──────────────┬────────────────┘                                   │
+                 │                                            Clock (Instant)
+                 ▼
+         tokens >= 1.0 ?
+          ╱           ╲
+        yes            no
+        ╱               ╲
+       ▼                 ▼
+  tokens -= 1.0     429 Too Many
+  Allow request     Requests
+```
+
+## Configuration
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `requests_per_sec` | `20` | Sustained refill rate in tokens per second |
+| `burst` | `40` | Maximum accumulated bucket capacity |
+
+## Refill Algorithm
+
+```rust
+let elapsed = now.saturating_duration_since(self.last_refill).as_secs_f64();
+let added = elapsed * f64::from(self.config.requests_per_sec);
+self.tokens = (self.tokens + added).min(f64::from(self.config.burst));
+```
+
+## Rollout Checklist
+
+- Keep `#[serde(deny_unknown_fields)]` on `RateLimitConfig` so typos fail fast at startup.
+- Emit a structured warning when a caller exhausts the burst allowance.
+- Add benchmark coverage for steady-state and bursty traffic patterns.
+";
+
+/// Returns a demo Markdown file's contents for the Markdown review workbench.
+pub fn markdown_file(path: &Path) -> Result<String, String> {
+    if path.ends_with("docs/rate-limiter.md") || path.ends_with("rate-limiter.md") {
+        Ok(SHOWCASE_MARKDOWN_DOC.to_owned())
+    } else {
+        Err(format!("{} is not available in the demo.", path.display()))
+    }
 }
 
 /// Returns what a folder would run as Claude Code starts there, unless it is trusted; only the

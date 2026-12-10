@@ -232,6 +232,8 @@ impl<F: Frontend> App<F> {
         // question about its folder's trust.
         self.status.turn_changed = None;
         self.changes = None;
+        self.close_markdown_preview();
+        self.last_reviewed_markdown = None;
         self.claude_trust_ask = ClaudeTrustAsk::Not;
         self.line_comments.clear();
         self.open_runs.clear();

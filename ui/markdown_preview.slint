@@ -1,0 +1,752 @@
+// Markdown review workbench: Rendered / Source / Diff views, left document outline, right
+// annotation rail, typed intents (Comment / Replace / Remove / Keep), Shift-click multi-section
+// range selection, verbatim Keep/Lock verification, and modal or docked split-pane layout.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DiffKind, DiffLine, PreviewAnnotation, PreviewAnnotationKind, PreviewMode, PreviewOutlineItem, PreviewSection, PreviewSourceLine } from "types.slint";
+import { Clipboard, MarkdownPreview } from "state.slint";
+import { Caption, Icon, IconButton, Pressable, Small, TextButton, Title } from "widgets.slint";
+import { CommentEditor } from "plan.slint";
+import { BlockView } from "transcript.slint";
+
+component ModeTab inherits Pressable {
+    in property <string> label;
+    in property <bool> active;
+    selected: root.active;
+    height: 28px;
+    border-radius: Theme.radius-s;
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        Small {
+            text: root.label;
+            color: !root.enabled ? Theme.text-faint
+                : root.active ? Theme.accent
+                : Theme.text-secondary;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component IntentChip inherits Pressable {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> active;
+    in property <color> tint: Theme.accent;
+    selected: root.active;
+    height: 26px;
+    border-radius: Theme.radius-s;
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-xs;
+        Icon {
+            source: root.icon;
+            tint: root.active ? root.tint : Theme.text-tertiary;
+            width: Theme.icon-small;
+            y: (parent.height - self.height) / 2;
+        }
+        Small {
+            text: root.label;
+            color: root.active ? root.tint : Theme.text-secondary;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component PreviewSectionRow inherits Rectangle {
+    in property <PreviewSection> section;
+    in property <int> index;
+    in property <bool> compact-actions: false;
+    border-radius: Theme.radius-m;
+    background: root.section.selected || root.section.focused
+        ? Theme.selected
+        : root.section.badge > 0 && root.section.kind == PreviewAnnotationKind.remove
+            ? Theme.removed
+        : root.section.badge > 0 && root.section.kind == PreviewAnnotationKind.keep
+            ? Theme.added
+        : transparent;
+
+    HorizontalLayout {
+        padding-top: Theme.space-xs;
+        padding-bottom: Theme.space-xs;
+        padding-left: Theme.space-xs;
+        padding-right: Theme.space-xs;
+        spacing: Theme.space-s;
+
+        // Left gutter: click to select section, Shift+click to extend a multi-section range.
+        gutter := TouchArea {
+            width: 28px;
+            mouse-cursor: pointer;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    MarkdownPreview.select-section(root.index, event.modifiers.shift);
+                }
+            }
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                x: (parent.width - self.width) / 2;
+                y: 2px;
+                border-radius: Theme.radius-s;
+                background: root.section.badge > 0
+                    ? (root.section.kind == PreviewAnnotationKind.remove ? Theme.danger
+                        : root.section.kind == PreviewAnnotationKind.keep ? Theme.success
+                        : Theme.accent)
+                    : root.section.selected ? Theme.accent
+                    : gutter.has-hover ? Theme.hover
+                    : transparent;
+                if root.section.badge > 0: Small {
+                    text: "\{root.section.badge}";
+                    color: Theme.on-accent;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if root.section.badge == 0 && (root.section.selected || gutter.has-hover): Small {
+                    text: root.section.selected ? "✓" : "+";
+                    color: root.section.selected ? Theme.on-accent : Theme.text-tertiary;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            BlockView {
+                block: root.section.block;
+                key: "mdpreview:\{root.index}";
+                first: root.index == 0;
+            }
+        }
+
+        // Compact per-section intent triggers on the right margin. When docked narrowly, keep
+        // only a 24px Comment+Lock column so the prose keeps full reading width (clicking the
+        // gutter opens the top range bar with all 4 intents).
+        if !root.compact-actions: HorizontalLayout {
+            alignment: start;
+            spacing: 2px;
+            IconButton {
+                icon: @image-url("@lucide/message-square-plus.svg");
+                label: "Comment on: " + root.section.excerpt;
+                width: 24px;
+                height: 24px;
+                icon-size: Theme.icon-small;
+                tint: Theme.text-faint;
+                clicked => { MarkdownPreview.start-annotation(root.index, PreviewAnnotationKind.comment); }
+            }
+            IconButton {
+                icon: @image-url("@lucide/pencil.svg");
+                label: "Suggest replacement for: " + root.section.excerpt;
+                width: 24px;
+                height: 24px;
+                icon-size: Theme.icon-small;
+                tint: Theme.text-faint;
+                clicked => { MarkdownPreview.start-annotation(root.index, PreviewAnnotationKind.replace); }
+            }
+            IconButton {
+                icon: @image-url("@lucide/lock.svg");
+                label: "Keep verbatim (lock): " + root.section.excerpt;
+                width: 24px;
+                height: 24px;
+                icon-size: Theme.icon-small;
+                tint: root.section.badge > 0 && root.section.kind == PreviewAnnotationKind.keep
+                    ? Theme.success : Theme.text-faint;
+                clicked => { MarkdownPreview.start-annotation(root.index, PreviewAnnotationKind.keep); }
+            }
+            IconButton {
+                icon: @image-url("@lucide/trash.svg");
+                label: "Mark for removal: " + root.section.excerpt;
+                width: 24px;
+                height: 24px;
+                icon-size: Theme.icon-small;
+                tint: root.section.badge > 0 && root.section.kind == PreviewAnnotationKind.remove
+                    ? Theme.danger : Theme.text-faint;
+                clicked => { MarkdownPreview.start-annotation(root.index, PreviewAnnotationKind.remove); }
+            }
+        }
+        if root.compact-actions: VerticalLayout {
+            alignment: start;
+            spacing: 2px;
+            IconButton {
+                icon: @image-url("@lucide/message-square-plus.svg");
+                label: "Comment on: " + root.section.excerpt;
+                width: 24px;
+                height: 24px;
+                icon-size: Theme.icon-small;
+                tint: Theme.text-faint;
+                clicked => { MarkdownPreview.start-annotation(root.index, PreviewAnnotationKind.comment); }
+            }
+            IconButton {
+                icon: @image-url("@lucide/lock.svg");
+                label: "Keep verbatim (lock): " + root.section.excerpt;
+                width: 24px;
+                height: 24px;
+                icon-size: Theme.icon-small;
+                tint: root.section.badge > 0 && root.section.kind == PreviewAnnotationKind.keep
+                    ? Theme.success : Theme.text-faint;
+                clicked => { MarkdownPreview.start-annotation(root.index, PreviewAnnotationKind.keep); }
+            }
+        }
+    }
+}
+
+component AnnotationCard inherits Rectangle {
+    in property <PreviewAnnotation> ann;
+    in property <int> index;
+    property <string> kind-label: root.ann.kind == PreviewAnnotationKind.replace ? "Replace"
+        : root.ann.kind == PreviewAnnotationKind.remove ? "Remove"
+        : root.ann.kind == PreviewAnnotationKind.keep ? "Keep verbatim"
+        : "Comment";
+    property <color> kind-color: root.ann.kind == PreviewAnnotationKind.remove ? Theme.danger
+        : root.ann.kind == PreviewAnnotationKind.keep ? Theme.success
+        : Theme.accent;
+
+    border-radius: Theme.radius-m;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: root.ann.editing ? Theme.accent : Theme.divider;
+
+    VerticalLayout {
+        padding: Theme.space-s;
+        spacing: Theme.space-xs;
+
+        HorizontalLayout {
+            spacing: Theme.space-xs;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: Theme.radius-s;
+                background: root.kind-color;
+                Small {
+                    text: "\{root.ann.number}";
+                    color: Theme.on-accent;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Small {
+                text: root.kind-label;
+                color: root.kind-color;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if !root.ann.editing: IconButton {
+                icon: @image-url("@lucide/pencil.svg");
+                label: "Edit annotation";
+                width: 22px;
+                height: 22px;
+                icon-size: Theme.icon-small;
+                clicked => { MarkdownPreview.edit-annotation(root.index); }
+            }
+            IconButton {
+                icon: @image-url("@lucide/trash.svg");
+                label: "Remove annotation";
+                width: 22px;
+                height: 22px;
+                icon-size: Theme.icon-small;
+                clicked => { MarkdownPreview.remove-annotation(root.index); }
+            }
+        }
+
+        Caption {
+            text: root.ann.excerpt;
+            color: Theme.text-tertiary;
+            overflow: elide;
+        }
+
+        if root.ann.text != "" && !root.ann.editing: Text {
+            text: root.ann.text;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+
+        if root.ann.editing: CommentEditor {
+            text: root.ann.text;
+            about: root.ann.excerpt;
+            save(text) => { MarkdownPreview.update-annotation(root.index, root.ann.kind, text); }
+            cancel => { MarkdownPreview.cancel-annotation(); }
+        }
+    }
+}
+
+export component MarkdownPreviewPanel inherits Rectangle {
+    in property <bool> wide-rail: true;
+    background: Theme.surface;
+    border-radius: MarkdownPreview.docked ? 0px : Theme.radius-l;
+    border-width: MarkdownPreview.docked ? 0px : 1px;
+    border-color: Theme.divider;
+    clip: true;
+
+    property <bool> show-outline: MarkdownPreview.mode == PreviewMode.rendered
+        && MarkdownPreview.outline.length >= 2
+        && !MarkdownPreview.docked;
+    property <bool> has-rail-content: MarkdownPreview.annotations.length > 0 || MarkdownPreview.editing-new;
+    property <bool> show-side-rail: self.has-rail-content && root.wide-rail;
+    property <bool> show-bottom-drawer: self.has-rail-content && !root.wide-rail;
+
+    TouchArea {
+        scroll-event(event) => { return accept; }
+    }
+
+    VerticalLayout {
+        // Header bar
+        HorizontalLayout {
+            height: 52px;
+            padding-left: Theme.space-m;
+            padding-right: Theme.space-m;
+            spacing: Theme.space-s;
+            Icon {
+                source: @image-url("@lucide/book-open.svg");
+                tint: Theme.accent;
+                width: 18px;
+                y: (parent.height - self.height) / 2;
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                Title {
+                    text: MarkdownPreview.title != "" ? MarkdownPreview.title : "Markdown review";
+                    overflow: elide;
+                    min-width: 0px;
+                }
+            }
+            // Rendered / Source / Diff switcher
+            Rectangle {
+                height: 32px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-m;
+                background: Theme.subtle;
+                border-width: 1px;
+                border-color: Theme.divider;
+                HorizontalLayout {
+                    padding: 2px;
+                    spacing: 2px;
+                    ModeTab {
+                        label: "Rendered";
+                        active: MarkdownPreview.mode == PreviewMode.rendered;
+                        clicked => { MarkdownPreview.set-mode(PreviewMode.rendered); }
+                    }
+                    ModeTab {
+                        label: "Source";
+                        active: MarkdownPreview.mode == PreviewMode.source;
+                        clicked => { MarkdownPreview.set-mode(PreviewMode.source); }
+                    }
+                    ModeTab {
+                        label: "Diff";
+                        active: MarkdownPreview.mode == PreviewMode.diff;
+                        enabled: MarkdownPreview.has-previous;
+                        clicked => { MarkdownPreview.set-mode(PreviewMode.diff); }
+                    }
+                }
+            }
+            IconButton {
+                icon: MarkdownPreview.docked
+                    ? @image-url("@lucide/maximize-2.svg")
+                    : @image-url("@lucide/panel-right.svg");
+                label: MarkdownPreview.docked ? "Expand to modal" : "Dock beside chat";
+                y: (parent.height - self.height) / 2;
+                clicked => { MarkdownPreview.toggle-dock(); }
+            }
+            IconButton {
+                icon: @image-url("@lucide/copy.svg");
+                label: "Copy Markdown";
+                y: (parent.height - self.height) / 2;
+                clicked => { Clipboard.copy(MarkdownPreview.raw); }
+            }
+            IconButton {
+                icon: @image-url("@lucide/x.svg");
+                label: "Close Markdown review";
+                y: (parent.height - self.height) / 2;
+                clicked => { MarkdownPreview.close(); }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.divider; }
+
+        // Verbatim Keep/Lock verification banner (shown when reviewing a revision after locks)
+        if MarkdownPreview.lock-total > 0: Rectangle {
+            background: MarkdownPreview.lock-violations.length == 0
+                ? Theme.added
+                : Theme.removed;
+            HorizontalLayout {
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-m;
+                padding-top: Theme.space-xs;
+                padding-bottom: Theme.space-xs;
+                spacing: Theme.space-s;
+                Icon {
+                    source: MarkdownPreview.lock-violations.length == 0
+                        ? @image-url("@lucide/lock.svg")
+                        : @image-url("@lucide/circle-exclamation-point.svg");
+                    tint: MarkdownPreview.lock-violations.length == 0
+                        ? Theme.added-text
+                        : Theme.removed-text;
+                    width: Theme.icon-small;
+                    y: (parent.height - self.height) / 2;
+                }
+                Small {
+                    text: MarkdownPreview.lock-violations.length == 0
+                        ? "All \{MarkdownPreview.lock-total} locked section(s) preserved verbatim."
+                        : "\{MarkdownPreview.lock-violations.length} of \{MarkdownPreview.lock-total} locked section(s) were altered.";
+                    color: MarkdownPreview.lock-violations.length == 0
+                        ? Theme.added-text
+                        : Theme.removed-text;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if MarkdownPreview.lock-violations.length > 0: TextButton {
+                    text: "Restore locked verbatim";
+                    primary: true;
+                    clicked => { MarkdownPreview.flag-lock-violations(); }
+                }
+            }
+        }
+
+        // Active multi-section range toolbar
+        if MarkdownPreview.mode == PreviewMode.rendered && MarkdownPreview.range-start >= 0: Rectangle {
+            background: Theme.surface-raised;
+            HorizontalLayout {
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-m;
+                padding-top: Theme.space-xs;
+                padding-bottom: Theme.space-xs;
+                spacing: Theme.space-s;
+                Small {
+                    text: MarkdownPreview.range-start == MarkdownPreview.range-end
+                        ? "Section \{MarkdownPreview.range-start + 1} selected (Shift+click another gutter for a range)"
+                        : "Sections \{MarkdownPreview.range-start + 1}–\{MarkdownPreview.range-end + 1} selected";
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                IntentChip {
+                    label: "Comment";
+                    icon: @image-url("@lucide/message-square-plus.svg");
+                    clicked => { MarkdownPreview.start-annotation(-1, PreviewAnnotationKind.comment); }
+                }
+                IntentChip {
+                    label: "Replace";
+                    icon: @image-url("@lucide/pencil.svg");
+                    clicked => { MarkdownPreview.start-annotation(-1, PreviewAnnotationKind.replace); }
+                }
+                IntentChip {
+                    label: "Keep";
+                    icon: @image-url("@lucide/lock.svg");
+                    tint: Theme.success;
+                    clicked => { MarkdownPreview.start-annotation(-1, PreviewAnnotationKind.keep); }
+                }
+                IntentChip {
+                    label: "Remove";
+                    icon: @image-url("@lucide/trash.svg");
+                    tint: Theme.danger;
+                    clicked => { MarkdownPreview.start-annotation(-1, PreviewAnnotationKind.remove); }
+                }
+                IconButton {
+                    icon: @image-url("@lucide/x.svg");
+                    label: "Clear section selection";
+                    width: 24px;
+                    height: 24px;
+                    icon-size: Theme.icon-small;
+                    clicked => { MarkdownPreview.clear-range(); }
+                }
+            }
+        }
+
+        // Main 3-column workbench body
+        HorizontalLayout {
+            vertical-stretch: 1;
+            min-height: 0px;
+
+            // Left document outline rail
+            if root.show-outline: Rectangle {
+                width: 210px;
+                horizontal-stretch: 0;
+                background: Theme.surface-raised;
+                VerticalLayout {
+                    padding: Theme.space-s;
+                    spacing: Theme.space-xs;
+                    Caption {
+                        text: "OUTLINE";
+                        color: Theme.text-faint;
+                        font-weight: 600;
+                    }
+                    ListView {
+                        vertical-stretch: 1;
+                        for item in MarkdownPreview.outline: Pressable {
+                            height: 28px;
+                            border-radius: Theme.radius-s;
+                            clicked => { MarkdownPreview.select-section(item.section-index, false); }
+                            HorizontalLayout {
+                                padding-left: Theme.space-xs + max(0, item.level - 1) * 10px;
+                                padding-right: Theme.space-xs;
+                                spacing: Theme.space-xs;
+                                Small {
+                                    text: item.title;
+                                    color: Theme.text-secondary;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                if item.has-annotations: Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: Theme.accent;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.show-outline: Rectangle { width: 1px; background: Theme.divider; }
+
+            // Center document pane (Rendered | Source | Diff)
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 0px;
+
+                if MarkdownPreview.mode == PreviewMode.rendered: sections := ListView {
+                    width: parent.width;
+                    height: parent.height;
+                    for section[index] in MarkdownPreview.sections: HorizontalLayout {
+                        alignment: center;
+                        padding-top: index == 0 ? Theme.space-m : 2px;
+                        padding-bottom: index == MarkdownPreview.sections.length - 1 ? Theme.space-m : 2px;
+                        PreviewSectionRow {
+                            width: max(
+                                Theme.column(sections.visible-width),
+                                min(sections.visible-width - 2 * Theme.space-m, Theme.wide-measure));
+                            section: section;
+                            index: index;
+                            compact-actions: !root.wide-rail;
+                        }
+                    }
+                }
+
+                if MarkdownPreview.mode == PreviewMode.source: Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: parent.width;
+                    content-height: max(parent.height, source-input.preferred-height + 2 * Theme.space-m);
+                    source-input := TextInput {
+                        x: Theme.space-m;
+                        y: Theme.space-m;
+                        width: parent.width - 2 * Theme.space-m;
+                        height: max(parent.height - 2 * Theme.space-m, self.preferred-height);
+                        text: MarkdownPreview.raw;
+                        read-only: true;
+                        single-line: false;
+                        wrap: word-wrap;
+                        font-family: Theme.mono;
+                        font-size: 1rem * Theme.code-size;
+                        color: Theme.text;
+                        selection-background-color: Theme.selection;
+                        selection-foreground-color: Theme.selection-text;
+                    }
+                }
+
+                if MarkdownPreview.mode == PreviewMode.diff: ListView {
+                    width: parent.width;
+                    height: parent.height;
+                    for line in MarkdownPreview.diff-lines: Rectangle {
+                        background: line.kind == DiffKind.added ? Theme.added
+                            : line.kind == DiffKind.removed ? Theme.removed
+                            : transparent;
+                        HorizontalLayout {
+                            padding-left: Theme.space-m;
+                            padding-right: Theme.space-m;
+                            padding-top: 1px;
+                            padding-bottom: 1px;
+                            spacing: Theme.space-s;
+                            Small {
+                                text: line.kind == DiffKind.added ? "+"
+                                    : line.kind == DiffKind.removed ? "−"
+                                    : " ";
+                                color: line.kind == DiffKind.added ? Theme.added-text
+                                    : line.kind == DiffKind.removed ? Theme.removed-text
+                                    : Theme.text-faint;
+                                font-family: Theme.mono;
+                                width: 14px;
+                            }
+                            Text {
+                                text: line.text;
+                                color: line.kind == DiffKind.added ? Theme.added-text
+                                    : line.kind == DiffKind.removed ? Theme.removed-text
+                                    : Theme.text;
+                                font-family: Theme.mono;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Right annotation rail (when wide enough: modal or wide dragged sidebar)
+            if root.show-side-rail: Rectangle { width: 1px; background: Theme.divider; }
+            if root.show-side-rail: Rectangle {
+                width: 310px;
+                horizontal-stretch: 0;
+                background: Theme.surface-raised;
+                VerticalLayout {
+                    padding: Theme.space-s;
+                    spacing: Theme.space-s;
+
+                    HorizontalLayout {
+                        spacing: Theme.space-xs;
+                        Caption {
+                            text: "ANNOTATIONS (\{MarkdownPreview.comment-count})";
+                            color: Theme.text-faint;
+                            font-weight: 600;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if MarkdownPreview.editing-new: Rectangle {
+                        border-radius: Theme.radius-m;
+                        background: Theme.card;
+                        border-width: 1px;
+                        border-color: Theme.accent;
+                        VerticalLayout {
+                            padding: Theme.space-s;
+                            spacing: Theme.space-xs;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                IntentChip {
+                                    label: "Comment";
+                                    icon: @image-url("@lucide/message-square-plus.svg");
+                                    active: MarkdownPreview.draft-kind == PreviewAnnotationKind.comment;
+                                    clicked => { MarkdownPreview.set-draft-kind(PreviewAnnotationKind.comment); }
+                                }
+                                IntentChip {
+                                    label: "Replace";
+                                    icon: @image-url("@lucide/pencil.svg");
+                                    active: MarkdownPreview.draft-kind == PreviewAnnotationKind.replace;
+                                    clicked => { MarkdownPreview.set-draft-kind(PreviewAnnotationKind.replace); }
+                                }
+                            }
+                            CommentEditor {
+                                text: MarkdownPreview.draft-text;
+                                about: MarkdownPreview.draft-excerpt;
+                                save(text) => { MarkdownPreview.save-new-annotation(text); }
+                                cancel => { MarkdownPreview.cancel-annotation(); }
+                            }
+                        }
+                    }
+
+                    ListView {
+                        vertical-stretch: 1;
+                        for ann[index] in MarkdownPreview.annotations: VerticalLayout {
+                            padding-bottom: Theme.space-xs;
+                            AnnotationCard {
+                                ann: ann;
+                                index: index;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Stacked annotation drawer (when docked narrowly so the prose keeps full width)
+        if root.show-bottom-drawer: Rectangle { height: 1px; background: Theme.divider; }
+        if root.show-bottom-drawer: Rectangle {
+            height: MarkdownPreview.editing-new ? 230px : 190px;
+            background: Theme.surface-raised;
+            VerticalLayout {
+                padding: Theme.space-s;
+                spacing: Theme.space-xs;
+                Caption {
+                    text: "ANNOTATIONS (\{MarkdownPreview.comment-count})";
+                    color: Theme.text-faint;
+                    font-weight: 600;
+                }
+                if MarkdownPreview.editing-new: Rectangle {
+                    border-radius: Theme.radius-m;
+                    background: Theme.card;
+                    border-width: 1px;
+                    border-color: Theme.accent;
+                    VerticalLayout {
+                        padding: Theme.space-s;
+                        spacing: Theme.space-xs;
+                        HorizontalLayout {
+                            spacing: 4px;
+                            IntentChip {
+                                label: "Comment";
+                                icon: @image-url("@lucide/message-square-plus.svg");
+                                active: MarkdownPreview.draft-kind == PreviewAnnotationKind.comment;
+                                clicked => { MarkdownPreview.set-draft-kind(PreviewAnnotationKind.comment); }
+                            }
+                            IntentChip {
+                                label: "Replace";
+                                icon: @image-url("@lucide/pencil.svg");
+                                active: MarkdownPreview.draft-kind == PreviewAnnotationKind.replace;
+                                clicked => { MarkdownPreview.set-draft-kind(PreviewAnnotationKind.replace); }
+                            }
+                        }
+                        CommentEditor {
+                            text: MarkdownPreview.draft-text;
+                            about: MarkdownPreview.draft-excerpt;
+                            save(text) => { MarkdownPreview.save-new-annotation(text); }
+                            cancel => { MarkdownPreview.cancel-annotation(); }
+                        }
+                    }
+                }
+                if !MarkdownPreview.editing-new: ListView {
+                    vertical-stretch: 1;
+                    for ann[index] in MarkdownPreview.annotations: VerticalLayout {
+                        padding-bottom: Theme.space-xs;
+                        AnnotationCard {
+                            ann: ann;
+                            index: index;
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.divider; }
+
+        // Footer bar
+        HorizontalLayout {
+            padding-left: Theme.space-m;
+            padding-right: Theme.space-m;
+            padding-top: Theme.space-s;
+            padding-bottom: Theme.space-s;
+            spacing: Theme.space-s;
+            Caption {
+                text: MarkdownPreview.comment-count > 0
+                    ? "\{MarkdownPreview.comment-count} annotation(s) ready · Lock enforces verbatim preservation"
+                    : "Click a gutter to select · Shift+click for a range · Lock keeps text verbatim";
+                color: Theme.text-tertiary;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            TextButton {
+                text: "Insert into draft";
+                enabled: MarkdownPreview.comment-count > 0;
+                clicked => { MarkdownPreview.insert-comments(); }
+            }
+            TextButton {
+                text: "Send annotations";
+                primary: true;
+                enabled: MarkdownPreview.comment-count > 0;
+                clicked => { MarkdownPreview.send-comments(); }
+            }
+        }
+    }
+}

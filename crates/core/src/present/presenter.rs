@@ -59,6 +59,7 @@ struct Parts {
     preferences: model::Preferences,
     usage: model::Usage,
     transcript: model::Transcript,
+    markdown_preview: model::MarkdownPreview,
 }
 
 pub struct Presenter<F: Frontend> {
@@ -74,6 +75,7 @@ pub struct Presenter<F: Frontend> {
     preferences: model::Preferences,
     usage: model::Usage,
     transcript: model::Transcript,
+    markdown_preview: model::MarkdownPreview,
     /// What the frontend was told last, for telling it only what changed.
     shown: Option<Parts>,
     /// The rows of the transcript as the frontend has them.
@@ -161,6 +163,7 @@ impl<F: Frontend> Presenter<F> {
                 speaking_index: -1,
                 ..model::Transcript::default()
             },
+            markdown_preview: model::MarkdownPreview::default(),
             shown: None,
             entries: Vec::new(),
             groups: Vec::new(),
@@ -251,7 +254,8 @@ impl<F: Frontend> Presenter<F> {
             side,
             preferences,
             usage,
-            transcript
+            transcript,
+            markdown_preview
         );
         if let Some(choice) = self.menu_choice.take() {
             self.frontend.command(Command::ModelIndex(choice.model));
@@ -415,6 +419,187 @@ impl<F: Frontend> Presenter<F> {
 
     pub fn set_stt_command(&mut self, command: &str) {
         self.preferences.stt_command = command.to_owned();
+    }
+
+    /// Populates and opens the Markdown review workbench from `preview`.
+    pub(crate) fn set_markdown_preview(&mut self, preview: &crate::app::markdown_preview::Preview) {
+        let han = self.han;
+        let markdown = &preview.markdown;
+        let parts = &preview.parts;
+        let editing_existing = preview.editing_existing();
+        let (editing_new, draft_kind, draft_excerpt, draft_text) = match preview.editing_new() {
+            Some((start, end, kind, text)) => (
+                true,
+                preview_annotation_kind(kind),
+                crate::plan::range_excerpt(markdown, parts, start, end),
+                text.to_owned(),
+            ),
+            None => (
+                false,
+                model::PreviewAnnotationKind::Comment,
+                String::new(),
+                String::new(),
+            ),
+        };
+        let (range_start, range_end) = match preview.range {
+            Some((lo, hi)) => (index_for_slint(lo), index_for_slint(hi)),
+            None => (-1, -1),
+        };
+
+        let sections = parts
+            .iter()
+            .enumerate()
+            .map(|(index, part)| {
+                let covering = preview
+                    .annotations
+                    .iter()
+                    .enumerate()
+                    .find(|(_, ann)| index >= ann.start && index <= ann.end);
+                let (badge, kind) = match covering {
+                    Some((ann_index, ann)) => (
+                        index_for_slint(ann_index + 1),
+                        preview_annotation_kind(ann.kind),
+                    ),
+                    None => (0, model::PreviewAnnotationKind::Comment),
+                };
+                let selected = preview
+                    .range
+                    .is_some_and(|(lo, hi)| index >= lo && index <= hi);
+                let focused = editing_existing
+                    .and_then(|ann_idx| preview.annotations.get(ann_idx))
+                    .is_some_and(|ann| index >= ann.start && index <= ann.end);
+                model::PreviewSection {
+                    block: transcript::md_block(&part.block, han),
+                    excerpt: crate::plan::excerpt(markdown, part),
+                    source: markdown
+                        .get(part.range.clone())
+                        .unwrap_or("")
+                        .trim()
+                        .to_owned(),
+                    badge,
+                    kind,
+                    selected,
+                    focused,
+                }
+            })
+            .collect();
+
+        let annotations = preview
+            .annotations
+            .iter()
+            .enumerate()
+            .map(|(index, ann)| model::PreviewAnnotation {
+                number: index_for_slint(index + 1),
+                start_section: index_for_slint(ann.start),
+                end_section: index_for_slint(ann.end),
+                kind: preview_annotation_kind(ann.kind),
+                excerpt: crate::plan::range_excerpt(markdown, parts, ann.start, ann.end),
+                text: ann.text.clone(),
+                editing: editing_existing == Some(index),
+            })
+            .collect();
+
+        // Build the document outline from headings; mark headings whose section span contains an
+        // annotation.
+        let heading_indices: Vec<(usize, u8, String)> = parts
+            .iter()
+            .enumerate()
+            .filter_map(|(index, part)| match &part.block {
+                markdown::Block::Heading(level, text) => {
+                    Some((index, *level, crate::tools::truncate_chars(text.trim(), 48)))
+                }
+                markdown::Block::Text(_)
+                | markdown::Block::Code { .. }
+                | markdown::Block::Quote(_)
+                | markdown::Block::Table(_)
+                | markdown::Block::Rule => None,
+            })
+            .collect();
+        let outline = heading_indices
+            .iter()
+            .enumerate()
+            .map(|(pos, (section_index, level, title))| {
+                let next_heading = heading_indices
+                    .get(pos + 1)
+                    .map_or(parts.len(), |(next, _, _)| *next);
+                let has_annotations = preview
+                    .annotations
+                    .iter()
+                    .any(|ann| ann.end >= *section_index && ann.start < next_heading);
+                model::PreviewOutlineItem {
+                    section_index: index_for_slint(*section_index),
+                    level: i32::from(*level),
+                    title: title.clone(),
+                    has_annotations,
+                }
+            })
+            .collect();
+
+        let source_lines = markdown
+            .lines()
+            .enumerate()
+            .map(|(index, line)| model::PreviewSourceLine {
+                number: index_for_slint(index + 1),
+                text: line.to_owned(),
+            })
+            .collect();
+
+        let diff_lines = preview
+            .previous_markdown
+            .as_deref()
+            .map_or_else(Vec::new, |prev| {
+                crate::tools::diff(prev, markdown)
+                    .into_iter()
+                    .map(|(kind, text)| model::DiffLine {
+                        kind: transcript::diff_kind(kind),
+                        text,
+                    })
+                    .collect()
+            });
+
+        let lock_violations = preview
+            .lock_violations
+            .iter()
+            .map(|snippet| model::PreviewLockViolation {
+                excerpt: crate::tools::truncate_chars(
+                    snippet.lines().next().unwrap_or(snippet).trim(),
+                    64,
+                ),
+                source: snippet.clone(),
+            })
+            .collect();
+
+        self.markdown_preview = model::MarkdownPreview {
+            open: true,
+            docked: preview.docked,
+            mode: preview.mode,
+            title: preview.title.clone(),
+            raw: preview.markdown.clone(),
+            sections,
+            annotations,
+            outline,
+            source_lines,
+            diff_lines,
+            has_previous: preview.previous_markdown.is_some(),
+            comment_count: index_for_slint(preview.annotations.len()),
+            range_start,
+            range_end,
+            editing_new,
+            draft_kind,
+            draft_excerpt,
+            draft_text,
+            lock_total: index_for_slint(preview.lock_total),
+            lock_violations,
+        };
+    }
+
+    /// Closes and clears the Markdown review workbench.
+    pub fn clear_markdown_preview(&mut self) {
+        self.markdown_preview = model::MarkdownPreview {
+            range_start: -1,
+            range_end: -1,
+            ..model::MarkdownPreview::default()
+        };
     }
 
     pub(crate) fn set_stt_engines(
@@ -1091,6 +1276,15 @@ fn program_shown(program: crate::provider::Program) -> model::Program {
     }
 }
 
+fn preview_annotation_kind(kind: crate::plan::AnnotationKind) -> model::PreviewAnnotationKind {
+    match kind {
+        crate::plan::AnnotationKind::Comment => model::PreviewAnnotationKind::Comment,
+        crate::plan::AnnotationKind::Replace => model::PreviewAnnotationKind::Replace,
+        crate::plan::AnnotationKind::Remove => model::PreviewAnnotationKind::Remove,
+        crate::plan::AnnotationKind::Keep => model::PreviewAnnotationKind::Keep,
+    }
+}
+
 fn live_state(state: Option<LiveStatus>) -> LiveState {
     match state {
         Some(LiveStatus::Idle) => LiveState::Idle,
@@ -1761,6 +1955,12 @@ mod tests {
         fn preferences(&mut self, _old: Option<&model::Preferences>, _: &model::Preferences) {}
         fn usage(&mut self, _old: Option<&model::Usage>, _: &model::Usage) {}
         fn transcript(&mut self, _old: Option<&model::Transcript>, _: &model::Transcript) {}
+        fn markdown_preview(
+            &mut self,
+            _old: Option<&model::MarkdownPreview>,
+            _: &model::MarkdownPreview,
+        ) {
+        }
         fn show_image(&mut self, _: ImageKey, _: Result<&Pixels, String>) {}
         fn keep_images(&mut self, _: &HashSet<ImageKey>) {}
         fn command(&mut self, command: Command) {

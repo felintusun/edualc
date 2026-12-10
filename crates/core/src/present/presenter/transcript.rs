@@ -435,6 +435,7 @@ impl<F: Frontend> Presenter<F> {
                 }
                 let state = tool_state(tool.state);
                 card(&mut row, view, state, &tool.output, *expanded, han);
+                row.can_preview = crate::plan::markdown_target(&tool.call).is_some();
                 if depth == tools::Depth::Full {
                     row.images = self.shown_images(&tool.images);
                 }

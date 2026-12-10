@@ -279,6 +279,13 @@ impl Frontend for PageFrontend {
     // The page doesn't pin the newest prompt above the conversation.
     fn transcript(&mut self, _old: Option<&model::Transcript>, _transcript: &model::Transcript) {}
 
+    fn markdown_preview(
+        &mut self,
+        _old: Option<&model::MarkdownPreview>,
+        _preview: &model::MarkdownPreview,
+    ) {
+    }
+
     fn show_image(&mut self, key: ImageKey, shown: Result<&Pixels, String>) {
         if let Ok(pixels) = shown
             && let Some(url) = object_url(pixels)

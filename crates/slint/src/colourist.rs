@@ -32,6 +32,8 @@ pub(crate) enum Place {
     Side { exchange: usize, block: usize },
     /// The plan's section `section`.
     Plan { section: usize },
+    /// The Markdown review workbench's section `section`.
+    Preview { section: usize },
 }
 
 /// A block of code to colour, as it is now at `place`.

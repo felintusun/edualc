@@ -197,6 +197,11 @@ pub trait Frontend {
     fn usage(&mut self, old: Option<&model::Usage>, usage: &model::Usage);
     /// Shows the newest prompt, pinned above the conversation.
     fn transcript(&mut self, old: Option<&model::Transcript>, transcript: &model::Transcript);
+    fn markdown_preview(
+        &mut self,
+        old: Option<&model::MarkdownPreview>,
+        preview: &model::MarkdownPreview,
+    );
     /// Shows image `key`'s pixels, or why it can't be shown.
     fn show_image(&mut self, key: ImageKey, shown: Result<&Pixels, String>);
     /// Lets go of every image but those in `shown`, after the conversation was replaced.

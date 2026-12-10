@@ -164,6 +164,7 @@ fn read_for(outbox: &Sender<FromDaemon>, request: ActId, read: Read) {
             note: Some("The demo has no program settings to edit.".to_owned()),
         }),
         Read::Doctor => Answer::Doctor(demo_doctor()),
+        Read::MarkdownFile { path, .. } => Answer::MarkdownFile(demo::markdown_file(&path)),
     };
     tell(outbox, FromDaemon::Answer { request, answer });
 }

@@ -446,6 +446,29 @@ impl ToSlint for present::ProjectSort {
     }
 }
 
+impl ToSlint for present::PreviewMode {
+    type Slint = slint_ui::PreviewMode;
+    fn to_slint(&self, _: &Drawing) -> Self::Slint {
+        match self {
+            Self::Rendered => slint_ui::PreviewMode::Rendered,
+            Self::Source => slint_ui::PreviewMode::Source,
+            Self::Diff => slint_ui::PreviewMode::Diff,
+        }
+    }
+}
+
+impl ToSlint for present::PreviewAnnotationKind {
+    type Slint = slint_ui::PreviewAnnotationKind;
+    fn to_slint(&self, _: &Drawing) -> Self::Slint {
+        match self {
+            Self::Comment => slint_ui::PreviewAnnotationKind::Comment,
+            Self::Replace => slint_ui::PreviewAnnotationKind::Replace,
+            Self::Remove => slint_ui::PreviewAnnotationKind::Remove,
+            Self::Keep => slint_ui::PreviewAnnotationKind::Keep,
+        }
+    }
+}
+
 impl ToSlint for present::CjkChars {
     type Slint = slint_ui::CjkChars;
     fn to_slint(&self, images: &Drawing) -> Self::Slint {
@@ -571,6 +594,7 @@ impl ToSlint for present::Entry {
             hidden: self.hidden.to_slint(images),
             changed: self.changed.to_slint(images),
             delivery: self.delivery.to_slint(images),
+            can_preview: self.can_preview.to_slint(images),
         }
     }
     fn sync(&self, old: &Self, shown: Self::Slint, images: &Drawing) -> Self::Slint {
@@ -980,6 +1004,68 @@ impl ToSlint for present::SwitcherItem {
     }
 }
 
+impl ToSlint for present::PreviewSection {
+    type Slint = slint_ui::PreviewSection;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::PreviewSection {
+            block: self.block.to_slint(images),
+            excerpt: self.excerpt.to_slint(images),
+            source: self.source.to_slint(images),
+            badge: self.badge.to_slint(images),
+            kind: self.kind.to_slint(images),
+            selected: self.selected.to_slint(images),
+            focused: self.focused.to_slint(images),
+        }
+    }
+}
+
+impl ToSlint for present::PreviewAnnotation {
+    type Slint = slint_ui::PreviewAnnotation;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::PreviewAnnotation {
+            number: self.number.to_slint(images),
+            start_section: self.start_section.to_slint(images),
+            end_section: self.end_section.to_slint(images),
+            kind: self.kind.to_slint(images),
+            excerpt: self.excerpt.to_slint(images),
+            text: self.text.to_slint(images),
+            editing: self.editing.to_slint(images),
+        }
+    }
+}
+
+impl ToSlint for present::PreviewOutlineItem {
+    type Slint = slint_ui::PreviewOutlineItem;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::PreviewOutlineItem {
+            section_index: self.section_index.to_slint(images),
+            level: self.level.to_slint(images),
+            title: self.title.to_slint(images),
+            has_annotations: self.has_annotations.to_slint(images),
+        }
+    }
+}
+
+impl ToSlint for present::PreviewSourceLine {
+    type Slint = slint_ui::PreviewSourceLine;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::PreviewSourceLine {
+            number: self.number.to_slint(images),
+            text: self.text.to_slint(images),
+        }
+    }
+}
+
+impl ToSlint for present::PreviewLockViolation {
+    type Slint = slint_ui::PreviewLockViolation;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::PreviewLockViolation {
+            excerpt: self.excerpt.to_slint(images),
+            source: self.source.to_slint(images),
+        }
+    }
+}
+
 /// Brings the `Session` global in line with `new`, setting what differs from `old` (all,
 /// for none).
 pub(super) fn apply_session(
@@ -1354,6 +1440,135 @@ pub(super) fn apply_transcript(
     }
 }
 
+/// Brings the `MarkdownPreview` global in line with `new`, setting what differs from `old` (all,
+/// for none).
+pub(super) fn apply_markdownpreview(
+    window: &AppWindow,
+    old: Option<&present::MarkdownPreview>,
+    new: &present::MarkdownPreview,
+    images: &Drawing,
+) {
+    let global = window.global::<slint_ui::MarkdownPreview>();
+    if old.is_none_or(|old| old.open != new.open) {
+        global.set_open(new.open.to_slint(images));
+    }
+    if old.is_none_or(|old| old.docked != new.docked) {
+        global.set_docked(new.docked.to_slint(images));
+    }
+    if old.is_none_or(|old| old.mode != new.mode) {
+        global.set_mode(new.mode.to_slint(images));
+    }
+    if old.is_none_or(|old| old.title != new.title) {
+        global.set_title(new.title.to_slint(images));
+    }
+    if old.is_none_or(|old| old.raw != new.raw) {
+        global.set_raw(new.raw.to_slint(images));
+    }
+    match old {
+        Some(old) if old.sections != new.sections => {
+            if let Some(model) =
+                resync(&global.get_sections(), &old.sections, &new.sections, images)
+            {
+                global.set_sections(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_sections(new.sections.to_slint(images)),
+    }
+    match old {
+        Some(old) if old.annotations != new.annotations => {
+            if let Some(model) = resync(
+                &global.get_annotations(),
+                &old.annotations,
+                &new.annotations,
+                images,
+            ) {
+                global.set_annotations(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_annotations(new.annotations.to_slint(images)),
+    }
+    match old {
+        Some(old) if old.outline != new.outline => {
+            if let Some(model) = resync(&global.get_outline(), &old.outline, &new.outline, images) {
+                global.set_outline(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_outline(new.outline.to_slint(images)),
+    }
+    match old {
+        Some(old) if old.source_lines != new.source_lines => {
+            if let Some(model) = resync(
+                &global.get_source_lines(),
+                &old.source_lines,
+                &new.source_lines,
+                images,
+            ) {
+                global.set_source_lines(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_source_lines(new.source_lines.to_slint(images)),
+    }
+    match old {
+        Some(old) if old.diff_lines != new.diff_lines => {
+            if let Some(model) = resync(
+                &global.get_diff_lines(),
+                &old.diff_lines,
+                &new.diff_lines,
+                images,
+            ) {
+                global.set_diff_lines(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_diff_lines(new.diff_lines.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.has_previous != new.has_previous) {
+        global.set_has_previous(new.has_previous.to_slint(images));
+    }
+    if old.is_none_or(|old| old.comment_count != new.comment_count) {
+        global.set_comment_count(new.comment_count.to_slint(images));
+    }
+    if old.is_none_or(|old| old.range_start != new.range_start) {
+        global.set_range_start(new.range_start.to_slint(images));
+    }
+    if old.is_none_or(|old| old.range_end != new.range_end) {
+        global.set_range_end(new.range_end.to_slint(images));
+    }
+    if old.is_none_or(|old| old.editing_new != new.editing_new) {
+        global.set_editing_new(new.editing_new.to_slint(images));
+    }
+    if old.is_none_or(|old| old.draft_kind != new.draft_kind) {
+        global.set_draft_kind(new.draft_kind.to_slint(images));
+    }
+    if old.is_none_or(|old| old.draft_excerpt != new.draft_excerpt) {
+        global.set_draft_excerpt(new.draft_excerpt.to_slint(images));
+    }
+    if old.is_none_or(|old| old.draft_text != new.draft_text) {
+        global.set_draft_text(new.draft_text.to_slint(images));
+    }
+    if old.is_none_or(|old| old.lock_total != new.lock_total) {
+        global.set_lock_total(new.lock_total.to_slint(images));
+    }
+    match old {
+        Some(old) if old.lock_violations != new.lock_violations => {
+            if let Some(model) = resync(
+                &global.get_lock_violations(),
+                &old.lock_violations,
+                &new.lock_violations,
+                images,
+            ) {
+                global.set_lock_violations(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_lock_violations(new.lock_violations.to_slint(images)),
+    }
+}
+
 /// Brings the `Prompt` global in line with `new`, setting what differs from `old` (all,
 /// for none).
 pub(super) fn apply_prompt(
@@ -1515,6 +1730,9 @@ pub(super) fn apply_changes(
     }
     if old.is_none_or(|old| old.file_path != new.file_path) {
         global.set_file_path(new.file_path.to_slint(images));
+    }
+    if old.is_none_or(|old| old.file_is_markdown != new.file_is_markdown) {
+        global.set_file_is_markdown(new.file_is_markdown.to_slint(images));
     }
     if old.is_none_or(|old| old.file_review != new.file_review) {
         global.set_file_review(new.file_review.to_slint(images));

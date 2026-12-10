@@ -372,6 +372,16 @@ component ToolCard inherits Rectangle {
                     vertical-alignment: center;
                     color: root.entry.tool-state == ToolState.failed ? Theme.danger-text : Theme.text-tertiary;
                 }
+                if root.entry.can-preview: IconButton {
+                    icon: @image-url("@lucide/book-open.svg");
+                    label: "Open in Markdown review";
+                    width: 24px;
+                    height: 24px;
+                    icon-size: Theme.icon-small;
+                    tint: Theme.accent;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Transcript.preview-entry(root.index); }
+                }
                 Icon {
                     source: root.entry.expanded ? @image-url("@lucide/chevron-down.svg") : @image-url("@lucide/chevron-right.svg");
                     width: Theme.icon-small;

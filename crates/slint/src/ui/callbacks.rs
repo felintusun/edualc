@@ -10,8 +10,9 @@ use crate::app::{Action, Event, PermissionMode, SessionTarget};
 use crate::cjk::CjkLanguage;
 use crate::generated::{
     AppWindow, Appearance, ApprovalDecision, ChangeLayout, ChangeScope, Changes, Clipboard,
-    Composer, Focus, HanLanguage, LineBreak, Look, Nav, Peek, PeerMessages, Preferences, Program,
-    ProjectSort, Prompt, SendKey, Session, Sessions, Side, SignInWith, Theme, Transcript, Usage,
+    Composer, Focus, HanLanguage, LineBreak, Look, MarkdownPreview, Nav, Peek, PeerMessages,
+    Preferences, PreviewAnnotationKind, PreviewMode, Program, ProjectSort, Prompt, SendKey,
+    Session, Sessions, Side, SignInWith, Theme, Transcript, Usage,
 };
 use crate::ids::{RequestId, SessionId};
 use crate::ipc::HostedId;
@@ -387,6 +388,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     changes.on_set_comment(actions.on_index_text(Action::SetLineComment));
     changes.on_cancel_comment(actions.on(|| Action::CancelLineComment));
     changes.on_send_comments(actions.on(|| Action::SendLineComments));
+    changes.on_preview_markdown(actions.on(|| Action::PreviewChangedMarkdown));
 
     let sessions = window.global::<Sessions>();
     let new_session_action = |program| {
@@ -616,8 +618,70 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     transcript.on_toggle(actions.on_index(Action::Toggle));
     transcript.on_toggle_group(actions.on_index(Action::ToggleRun));
     transcript.on_copy_entry(actions.on_index(Action::CopyEntry));
+    transcript.on_preview_entry(actions.on_index(Action::PreviewEntry));
     transcript.on_speak_entry(actions.on_index(Action::SpeakEntry));
     transcript.on_stop_speaking(actions.on(|| Action::StopSpeaking));
+
+    let preview = window.global::<MarkdownPreview>();
+    preview.on_close(actions.on(|| Action::CloseMarkdownPreview));
+    preview.on_toggle_dock(actions.on(|| Action::TogglePreviewDock));
+    preview.on_set_mode({
+        let actions = actions.clone();
+        move |mode| {
+            let mode = match mode {
+                PreviewMode::Rendered => edualc_core::present::model::PreviewMode::Rendered,
+                PreviewMode::Source => edualc_core::present::model::PreviewMode::Source,
+                PreviewMode::Diff => edualc_core::present::model::PreviewMode::Diff,
+            };
+            actions.send(Action::SetPreviewMode(mode));
+        }
+    });
+    preview.on_select_section({
+        let actions = actions.clone();
+        move |index, extend| {
+            if let Ok(index) = usize::try_from(index) {
+                actions.send(Action::SelectPreviewSection { index, extend });
+            }
+        }
+    });
+    preview.on_clear_range(actions.on(|| Action::ClearPreviewRange));
+    preview.on_start_annotation({
+        let actions = actions.clone();
+        move |index, kind| {
+            let section = usize::try_from(index).ok();
+            actions.send(Action::StartPreviewAnnotation {
+                section,
+                kind: annotation_kind_from_slint(kind),
+            });
+        }
+    });
+    preview.on_set_draft_kind({
+        let actions = actions.clone();
+        move |kind| {
+            actions.send(Action::SetPreviewDraftKind(annotation_kind_from_slint(
+                kind,
+            )));
+        }
+    });
+    preview.on_save_new_annotation(actions.on_text(Action::SaveNewPreviewAnnotation));
+    preview.on_cancel_annotation(actions.on(|| Action::CancelPreviewAnnotation));
+    preview.on_edit_annotation(actions.on_index(Action::EditPreviewAnnotation));
+    preview.on_update_annotation({
+        let actions = actions.clone();
+        move |index, kind, text| {
+            if let Ok(index) = usize::try_from(index) {
+                actions.send(Action::UpdatePreviewAnnotation {
+                    index,
+                    kind: annotation_kind_from_slint(kind),
+                    text: text.into(),
+                });
+            }
+        }
+    });
+    preview.on_remove_annotation(actions.on_index(Action::RemovePreviewAnnotation));
+    preview.on_flag_lock_violations(actions.on(|| Action::FlagPreviewLockViolations));
+    preview.on_insert_comments(actions.on(|| Action::InsertPreviewComments));
+    preview.on_send_comments(actions.on(|| Action::SendPreviewComments));
 
     let prompt = window.global::<Prompt>();
     prompt.on_allow(actions.on_request(Action::Allow));
@@ -699,6 +763,15 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
         actions.send(Action::Quit);
         slint::CloseRequestResponse::HideWindow
     });
+}
+
+fn annotation_kind_from_slint(kind: PreviewAnnotationKind) -> edualc_core::plan::AnnotationKind {
+    match kind {
+        PreviewAnnotationKind::Comment => edualc_core::plan::AnnotationKind::Comment,
+        PreviewAnnotationKind::Replace => edualc_core::plan::AnnotationKind::Replace,
+        PreviewAnnotationKind::Remove => edualc_core::plan::AnnotationKind::Remove,
+        PreviewAnnotationKind::Keep => edualc_core::plan::AnnotationKind::Keep,
+    }
 }
 
 /// Puts a line break in `text` in place of what lies between the byte offsets `from` and `to`,

@@ -150,7 +150,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 69;
+pub const PROTOCOL: u32 = 70;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -442,6 +442,14 @@ pub enum Read {
     Saved(SessionId),
     /// What edualcd finds on its machine, for Settings' Doctor: `Answer::Doctor`.
     Doctor,
+    /// Reads a Markdown file (`.md` / `.markdown`) for the review workbench:
+    /// `Answer::MarkdownFile`.
+    MarkdownFile {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+        root: PathBuf,
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+        path: PathBuf,
+    },
 }
 
 /// What edualcd finds on its machine: itself, the programs, and where the settings are kept.
@@ -567,6 +575,7 @@ pub enum Answer {
     ProgramDefaults(ProgramDefaults),
     Saved(Saved),
     Doctor(Doctor),
+    MarkdownFile(Result<String, String>),
 }
 
 /// A choice offered for a program's default model or mode.
