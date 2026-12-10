@@ -207,8 +207,9 @@ async fn adapt(args: Args) -> Result<(), Error> {
     let inbox = inbox::Inbox::open(&claude, agent, &id, &cwd, &name)?;
     tracing::info!(inbox = %inbox.socket().display(), %name, "the session's inbox is open");
     let program = on_path(agent.program()).ok_or(Error::NotOnPath(agent))?;
-    // Held until the adapter ends: on Windows the agent's processes end with it.
-    let _contained = Contained::agents()
+    // Held until the adapter ends: on Windows the agent's processes end with it, unless the
+    // agent ended by itself.
+    let contained = Contained::agents()
         .inspect_err(|error| {
             tracing::warn!(%error, "the agent's processes may outlive a killed session");
         })
@@ -306,7 +307,14 @@ async fn adapt(args: Args) -> Result<(), Error> {
     // Its input closed, the agent ends; one that doesn't within a while is killed.
     drop(out);
     let ended = match tokio::time::timeout(GRACE, process.wait()).await {
-        Ok(ended) => ended,
+        Ok(ended) => {
+            if let Some(contained) = contained
+                && let Err(error) = contained.release()
+            {
+                tracing::warn!(%error, %agent, "what the agent left running ends with the session");
+            }
+            ended
+        }
         Err(_late) => {
             if let Err(error) = process.start_kill() {
                 tracing::warn!(%error, %agent, "couldn't kill the agent");

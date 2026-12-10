@@ -98,4 +98,8 @@ impl Contained {
     pub(in crate::acp) fn agents() -> std::io::Result<Self> {
         Ok(Self)
     }
+
+    pub(in crate::acp) fn release(self) -> std::io::Result<()> {
+        Ok(())
+    }
 }

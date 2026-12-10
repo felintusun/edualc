@@ -13,9 +13,9 @@ use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::signal::windows::{CtrlBreak, CtrlC, CtrlClose, CtrlShutdown};
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-    SetInformationJobObject,
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
@@ -189,12 +189,12 @@ impl Ending {
     }
 }
 
-/// The job the adapter runs in, with every process the agent starts: closed as the adapter
-/// ends, it ends them all. An agent such as opencode or Cursor's CLI runs as a script that
-/// starts Node, which killing the script alone would leave running.
+/// The job the adapter runs in, with every process the agent starts: until it is released,
+/// the adapter's end, killed or not, ends them all. An agent such as opencode or Cursor's CLI
+/// runs as a script that starts Node, which killing the script alone would leave running.
 #[derive(Debug)]
 pub(in crate::acp) struct Contained {
-    _job: OwnedHandle,
+    job: OwnedHandle,
 }
 
 impl Contained {
@@ -206,16 +206,33 @@ impl Contained {
             return Err(std::io::Error::last_os_error());
         }
         // SAFETY: CreateJobObjectW opened it for us, and nothing else owns it.
-        let job = unsafe { OwnedHandle::from_raw_handle(raw) };
+        let job = Self {
+            job: unsafe { OwnedHandle::from_raw_handle(raw) },
+        };
+        job.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)?;
+        // SAFETY: both handles are open: the job's, and this process's pseudo-handle.
+        if unsafe { AssignProcessToJobObject(job.job.as_raw_handle(), GetCurrentProcess()) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(job)
+    }
+
+    /// Lets what the agent started outlive the adapter, for an agent that ended by itself: a
+    /// server it left running on purpose stays, as it would after a terminal's session.
+    pub(in crate::acp) fn release(self) -> std::io::Result<()> {
+        self.limit(0)
+    }
+
+    fn limit(&self, flags: JOB_OBJECT_LIMIT) -> std::io::Result<()> {
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits.BasicLimitInformation.LimitFlags = flags;
         let size = u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>())
             .map_err(std::io::Error::other)?;
         // SAFETY: `limits` is the structure JobObjectExtendedLimitInformation asks for, of the
         // size given.
         let set = unsafe {
             SetInformationJobObject(
-                job.as_raw_handle(),
+                self.job.as_raw_handle(),
                 JobObjectExtendedLimitInformation,
                 (&raw const limits).cast(),
                 size,
@@ -224,10 +241,97 @@ impl Contained {
         if set == 0 {
             return Err(std::io::Error::last_os_error());
         }
-        // SAFETY: both handles are open: the job's, and this process's pseudo-handle.
-        if unsafe { AssignProcessToJobObject(job.as_raw_handle(), GetCurrentProcess()) } == 0 {
-            return Err(std::io::Error::last_os_error());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::BufRead as _;
+    use std::time::Duration;
+
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    };
+
+    use super::*;
+
+    const CHILD: &str = "EDUALC_CONTAINED_CHILD";
+    const TEST: &str =
+        "acp::local::windows::tests::what_the_agent_starts_ends_with_the_adapter_unless_released";
+
+    /// Returns whether process `pid` ends within `wait`, and ends it if it doesn't.
+    fn ends_within(pid: u32, wait: Duration) -> bool {
+        // SAFETY: no handle is inherited; a null handle is checked before use.
+        let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid) };
+        if process.is_null() {
+            // Gone already.
+            return true;
         }
-        Ok(Self { _job: job })
+        let milliseconds = u32::try_from(wait.as_millis()).expect("a short wait");
+        // SAFETY: `process` is open for SYNCHRONIZE.
+        let ended = unsafe { WaitForSingleObject(process, milliseconds) } == WAIT_OBJECT_0;
+        // SAFETY: `process` is open for PROCESS_TERMINATE, and closed once.
+        unsafe {
+            if !ended {
+                TerminateProcess(process, 1);
+            }
+            CloseHandle(process);
+        }
+        ended
+    }
+
+    /// Runs this test's child, which puts itself in a job, starts a long `ping`, tells its pid,
+    /// and ends, releasing the job first if `released`; returns that pid.
+    fn ping_left_by_a_child(released: bool) -> u32 {
+        let role = if released { "release" } else { "keep" };
+        let mut child = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args(["--exact", TEST, "--test-threads=1", "--nocapture"])
+            .env(CHILD, role)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("the child starts");
+        // The ping holds the child's output too, so it ends only with the ping: read up to the
+        // pid, and wait for the child itself.
+        let output = child.stdout.take().expect("its output");
+        let pid = std::io::BufReader::new(output)
+            .lines()
+            .map_while(Result::ok)
+            // libtest prints the test's name first, on the same line.
+            .find_map(|line| line.rsplit_once("ping ").map(|(_, pid)| pid.to_owned()))
+            .and_then(|pid| pid.parse().ok())
+            .expect("the ping's pid");
+        let status = child.wait().expect("the child ended");
+        assert!(status.success(), "{status}");
+        pid
+    }
+
+    #[test]
+    fn what_the_agent_starts_ends_with_the_adapter_unless_released() {
+        if let Some(role) = std::env::var_os(CHILD) {
+            let contained = Contained::agents().expect("in a job");
+            let system32 =
+                PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot")).join("System32");
+            let ping = std::process::Command::new(system32.join("PING.EXE"))
+                .args(["-n", "60", "127.0.0.1"])
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .expect("ping starts");
+            println!("ping {}", ping.id());
+            if role == "release" {
+                contained.release().expect("released");
+            }
+            std::process::exit(0);
+        }
+        assert!(
+            ends_within(ping_left_by_a_child(false), Duration::from_secs(10)),
+            "the job ends what the agent left as the adapter ends"
+        );
+        assert!(
+            !ends_within(ping_left_by_a_child(true), Duration::from_secs(1)),
+            "released, it stays"
+        );
     }
 }
