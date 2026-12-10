@@ -144,7 +144,12 @@ fn adapter() -> Result<(), Error> {
         .enable_all()
         .build()
         .map_err(Error::Runtime)?;
-    runtime.block_on(adapt(args))
+    let adapted = runtime.block_on(adapt(args));
+    // Threads of the runtime's still read the agent's pipes where a process it started holds
+    // them open (Node behind a launcher killed on Windows), and would hold the adapter's exit,
+    // and with it the end of that process, forever.
+    runtime.shutdown_background();
+    adapted
 }
 
 /// Returns how you want other sessions' messages let in, as the settings say now. Settings
@@ -276,13 +281,25 @@ async fn adapt(args: Args) -> Result<(), Error> {
     out.carry_out(&mut translator, started).await;
     // Told to end, it ends as when its input closes, and takes its files away.
     let mut ending = Ending::listen().map_err(Error::Runtime)?;
+    // Once the window's side closed, when the agent has had its while to end: Cursor's CLI
+    // (2026.12.10) doesn't end as its input closes, and its output would never end the loop.
+    let mut agent_due: Option<tokio::time::Instant> = None;
+    let mut waited = false;
     loop {
         let said = tokio::select! {
             () = ending.told() => break,
             () = out.inbox.take(&posted) => continue,
+            () = tokio::time::sleep_until(agent_due.unwrap_or_else(tokio::time::Instant::now)),
+                if agent_due.is_some() => {
+                waited = true;
+                break;
+            }
             said = hearing.recv() => said,
         };
         let Some(said) = said else { break };
+        if matches!(said, Heard::Window(None)) && agent_due.is_none() {
+            agent_due = Some(tokio::time::Instant::now() + GRACE);
+        }
         if let Heard::ToolDone(call, answer, spawned_peer) = said {
             if let Some(peer) = spawned_peer {
                 translator.let_sender_in(peer);
@@ -306,18 +323,21 @@ async fn adapt(args: Args) -> Result<(), Error> {
     }
     // Its input closed, the agent ends; one that doesn't within a while is killed.
     drop(out);
-    let ended = match tokio::time::timeout(GRACE, process.wait()).await {
-        Ok(ended) => {
-            if let Some(contained) = contained
-                && let Err(error) = contained.release()
-            {
-                tracing::warn!(%error, %agent, "what the agent left running ends with the session");
-            }
-            ended
-        }
+    let grace = if waited {
+        std::time::Duration::ZERO
+    } else {
+        GRACE
+    };
+    let ended = match tokio::time::timeout(grace, process.wait()).await {
+        // It ended by itself: `contained`, dropped as the adapter ends, lets what it left
+        // running on purpose go on.
+        Ok(ended) => ended,
         Err(_late) => {
             if let Err(error) = process.start_kill() {
                 tracing::warn!(%error, %agent, "couldn't kill the agent");
+            }
+            if let Some(contained) = contained {
+                contained.end_with_adapter();
             }
             process.wait().await
         }

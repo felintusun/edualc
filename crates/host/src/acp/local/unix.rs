@@ -99,7 +99,5 @@ impl Contained {
         Ok(Self)
     }
 
-    pub(in crate::acp) fn release(self) -> std::io::Result<()> {
-        Ok(())
-    }
+    pub(in crate::acp) fn end_with_adapter(self) {}
 }
