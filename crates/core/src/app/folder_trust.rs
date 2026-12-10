@@ -128,13 +128,14 @@ impl<F: Frontend> App<F> {
         };
         // As the card says: for Claude Code, trusted in `~/.claude.json` too so its permission
         // rules apply.
-        if self.status.backend == crate::provider::Backend::Claude {
-            self.ask_daemon(
+        match self.status.backend {
+            crate::provider::Backend::Claude => self.ask_daemon(
                 Act::TrustForClaudeCode {
                     folder: cwd.clone(),
                 },
                 Acting::Desktop,
-            );
+            ),
+            crate::provider::Backend::Agy | crate::provider::Backend::Opencode => {}
         }
         self.change_settings(settings::Change::Trust(cwd));
         self.launch(resume, FolderConfiguration::Read);

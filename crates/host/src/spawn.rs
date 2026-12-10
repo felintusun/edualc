@@ -217,10 +217,14 @@ fn spawn_acp(
     {
         command.arg(format!("--reply-language={code}"));
     }
-    if launch.backend == crate::provider::Backend::Opencode
-        && launch.folder_configuration == FolderConfiguration::Skipped
-    {
-        command.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+    // A folder you haven't trusted: its own configuration is left out where the program can.
+    if launch.folder_configuration == FolderConfiguration::Skipped {
+        match launch.backend {
+            crate::provider::Backend::Opencode => {
+                command.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+            }
+            crate::provider::Backend::Claude | crate::provider::Backend::Agy => {}
+        }
     }
     for variable in INHERITED_SESSION {
         command.env_remove(variable);

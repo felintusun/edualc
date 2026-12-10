@@ -347,7 +347,7 @@ fn read_markdown_file(root: &Path, path: &Path) -> Result<String, String> {
 fn merge_live(mut live: Vec<LiveSession>, external: &[ExternalSession]) -> Vec<LiveSession> {
     let now = SystemTime::now();
     for ext in external {
-        if ext.backend != Backend::Agy
+        if !keeps_brain(ext.backend)
             || !ext.cwd.is_dir()
             || live.iter().any(|session| session.id == ext.id)
         {
@@ -391,7 +391,7 @@ fn merge_projects(local: Vec<ProjectInfo>, external: &[ExternalSession]) -> Vec<
         if !ext.cwd.is_dir() {
             continue;
         }
-        let modified = if ext.backend == Backend::Agy {
+        let modified = if keeps_brain(ext.backend) {
             brain::steps_file(&ext.id)
                 .and_then(|path| path.metadata().ok()?.modified().ok())
                 .max(ext.modified)
@@ -431,8 +431,17 @@ fn merge_sessions(
     merged
 }
 
+/// Returns whether `backend` keeps a brain of its sessions (agy's), which tells whether one
+/// runs, when it last did something and what it last said.
+fn keeps_brain(backend: Backend) -> bool {
+    match backend {
+        Backend::Agy => true,
+        Backend::Claude | Backend::Opencode => false,
+    }
+}
+
 fn external_info(ext: &ExternalSession) -> SessionInfo {
-    let (brain_mod, last_said) = if ext.backend == Backend::Agy {
+    let (brain_mod, last_said) = if keeps_brain(ext.backend) {
         match brain::last_said(&ext.id) {
             Some((brain_mod, said)) => (Some(brain_mod), Some(said)),
             None => (
