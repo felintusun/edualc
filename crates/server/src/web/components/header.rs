@@ -271,7 +271,7 @@ pub fn Header() -> Element {
 #[component]
 fn ThemePopover(look: Look, appearance: Appearance, close: EventHandler<()>) -> Element {
     let view = use_context::<View>();
-    let themes: [(Look, &str, &str, &str, &str, &str); 9] = [
+    let themes: [(Look, &str, &str, &str, &str, &str); 12] = [
         (
             Look::Gruvbox,
             "Gruvbox",
@@ -322,6 +322,30 @@ fn ThemePopover(look: Look, appearance: Appearance, close: EventHandler<()>) -> 
             "#000000",
             "#ffffff",
             "#62b6ff",
+        ),
+        (
+            Look::BlueTui,
+            "Blue TUI",
+            "TUI",
+            "#0000aa",
+            "#ffffff",
+            "#00aaaa",
+        ),
+        (
+            Look::AmberCrt,
+            "Amber CRT",
+            "TUI",
+            "#120c04",
+            "#ffb000",
+            "#ffd060",
+        ),
+        (
+            Look::Classic95,
+            "Classic 95",
+            "1995",
+            "#c0c0c0",
+            "#000000",
+            "#000080",
         ),
     ];
     let modes: [(Appearance, &str); 3] = [

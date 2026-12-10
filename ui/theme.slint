@@ -1,9 +1,10 @@
 // The window's look in one place: Gruvbox (github.com/morhetz/gruvbox), plain greys, five
-// community palettes (Catppuccin, Tokyo Night, Rosé Pine, Everforest, Nord), and two WCAG AAA
-// palettes (Modus and Modus Colorblind), each with matched dark and light variants. Where a
-// palette colour falls short of its contrast floor (4.5:1 AA, or 7:1 AAA for Modus; 3:1 / 4.5:1
-// for control edges) on the surface it is used on, it is moved towards the text colour just far
-// enough; those are marked "lifted". Elements use these, never literal values.
+// community palettes (Catppuccin, Tokyo Night, Rosé Pine, Everforest, Nord), two WCAG AAA
+// palettes (Modus and Modus Colorblind), and three retro palettes (Blue TUI, Amber CRT, and
+// Classic 95), each with matched dark and light variants. Where a palette colour falls short of
+// its contrast floor (4.5:1 AA, or 7:1 AAA for Modus; 3:1 / 4.5:1 for control edges) on the
+// surface it is used on, it is moved towards the text colour just far enough; those are marked
+// "lifted". Elements use these, never literal values.
 
 import { Palette } from "std-widgets.slint";
 import { Cjk, CjkChars } from "types.slint";
@@ -24,6 +25,9 @@ export enum Look {
     nord,
     modus,
     modus-colorblind,
+    blue-tui,
+    amber-crt,
+    classic-95,
 }
 
 // Whether dark/light follows the desktop or stays fixed.
@@ -803,6 +807,244 @@ export global Theme {
             deleted: #7d3500,
         },
     };
+    // Classic blue-screen TUI (dark) & silver-navy TUI (light).
+    property <Colours> blue-tui-dark: {
+        surface: #0000aa,
+        surface-raised: #000080,
+        card: #000090,
+        shadow: #000000cc,
+        dim: #00000099,
+        bubble: #004488,
+        code: #000066,
+        field: #000077,
+        divider: #00aaaa,
+        control-border: #55ffff,
+        text: #ffffff,
+        text-secondary: #dddddd,
+        text-tertiary: #aaffff,
+        text-faint: #88cccc,
+        accent: #00aaaa,
+        on-accent: #000000,
+        link: #55ffff,
+        selection: #00aaaa,
+        selection-text: #000000,
+        agent: #ffff55,
+        success: #55ff55,
+        warning: #ffff55,
+        warning-text: #ffff55,
+        danger: #ff5555,
+        danger-text: #ff7777,
+        info: #55ffff,
+        added: #55ff55,
+        syntax: {
+            comment: #88cccc,
+            keyword: #ffff55,
+            string: #55ff55,
+            constant: #ff55ff,
+            type-name: #55ffff,
+            function: #ffffff,
+            inserted: #55ff55,
+            deleted: #ff7777,
+        },
+    };
+    property <Colours> blue-tui-light: {
+        surface: #c0c0c0,
+        surface-raised: #a8a8a8,
+        card: #d4d4d4,
+        shadow: #00000088,
+        dim: #00000055,
+        bubble: #b4c8d8,
+        code: #e4e4e4,
+        field: #ffffff,
+        divider: #555555,
+        control-border: #000000,
+        text: #000000,
+        text-secondary: #1a1a1a,
+        text-tertiary: #333333,
+        text-faint: #4a4a4a,
+        accent: #0000aa,
+        on-accent: #ffffff,
+        link: #0000aa,
+        selection: #0000aa,
+        selection-text: #ffff55,
+        agent: #0000aa,
+        success: #005200, // lifted
+        warning: #804000,
+        warning-text: #663300,
+        danger: #aa0000,
+        danger-text: #990000,
+        info: #005252, // lifted
+        added: #005200,
+        syntax: {
+            comment: #555555,
+            keyword: #0000aa,
+            string: #006600,
+            constant: #880088,
+            type-name: #006666,
+            function: #804000,
+            inserted: #006600,
+            deleted: #aa0000,
+        },
+    };
+    // Amber CRT: P3 phosphor monochrome terminal (dark) & tractor-feed paper (light).
+    property <Colours> amber-crt-dark: {
+        surface: #120c04,
+        surface-raised: #0a0602,
+        card: #1b1206,
+        shadow: #000000cc,
+        dim: #00000099,
+        bubble: #261a08,
+        code: #0d0802,
+        field: #1b1206,
+        divider: #5c3d0a,
+        control-border: #cc8800,
+        text: #ffb000,
+        text-secondary: #e09800,
+        text-tertiary: #c48200,
+        text-faint: #b37600, // lifted
+        accent: #ffb000,
+        on-accent: #120c04,
+        link: #ffd060,
+        selection: #ffb000,
+        selection-text: #120c04,
+        agent: #ffd060,
+        success: #ffd060,
+        warning: #ffb000,
+        warning-text: #ffd060,
+        danger: #ff6b2b,
+        danger-text: #ff7e45,
+        info: #e09800,
+        added: #ffd060,
+        syntax: {
+            comment: #a87000, // lifted
+            keyword: #ffe08a,
+            string: #ffb000,
+            constant: #ffd060,
+            type-name: #f0a830,
+            function: #ffe08a,
+            inserted: #ffd060,
+            deleted: #ff7e45,
+        },
+    };
+    property <Colours> amber-crt-light: {
+        surface: #f4eedc,
+        surface-raised: #e8dfc6,
+        card: #faf6ea,
+        shadow: #2b200844,
+        dim: #2b200833,
+        bubble: #e2d6b6,
+        code: #ebe3cc,
+        field: #fdfbf2,
+        divider: #c2b38c,
+        control-border: #6e5520,
+        text: #2b2008,
+        text-secondary: #42310d,
+        text-tertiary: #594414,
+        text-faint: #6b531c,
+        accent: #8f5200,
+        on-accent: #fdfbf2,
+        link: #7a4500,
+        selection: #d9c082,
+        selection-text: #1c1404,
+        agent: #8f5200,
+        success: #3e6412,
+        warning: #8f5200,
+        warning-text: #754200,
+        danger: #9e2a14,
+        danger-text: #942410,
+        info: #5e4b16,
+        added: #3e6412,
+        syntax: {
+            comment: #6b531c,
+            keyword: #7a3b00,
+            string: #3e6412,
+            constant: #8a4b00,
+            type-name: #594414,
+            function: #2b2008,
+            inserted: #3e6412,
+            deleted: #942410,
+        },
+    };
+    // Classic 95: 3D beveled neutral battleship-charcoal (dark) & silver-grey chrome with white
+    // document well (light).
+    property <Colours> classic-95-dark: {
+        surface: #202020,
+        surface-raised: #2d2d2d,
+        card: #363636,
+        shadow: #000000cc,
+        dim: #00000099,
+        bubble: #3c3c3c,
+        code: #181818,
+        field: #1b1b1b,
+        divider: #505050,
+        control-border: #8a8a8a,
+        text: #f0f0f0,
+        text-secondary: #d4d4d4,
+        text-tertiary: #b8b8b8,
+        text-faint: #a4a4a4, // lifted
+        accent: #66a3ff,
+        on-accent: #0c1626,
+        link: #70b0ff,
+        selection: #000080,
+        selection-text: #ffffff,
+        agent: #4fd1d1,
+        success: #66d98a,
+        warning: #f0c850,
+        warning-text: #f0c850,
+        danger: #f06e6e,
+        danger-text: #f48484,
+        info: #4fd1d1,
+        added: #66d98a,
+        syntax: {
+            comment: #9a9a9a,
+            keyword: #70b0ff,
+            string: #66d98a,
+            constant: #f0a0d0,
+            type-name: #f0c850,
+            function: #4fd1d1,
+            inserted: #66d98a,
+            deleted: #f48484,
+        },
+    };
+    property <Colours> classic-95-light: {
+        surface: #ffffff,
+        surface-raised: #c0c0c0,
+        card: #d4d4d4,
+        shadow: #00000066,
+        dim: #00000044,
+        bubble: #dfdfdf,
+        code: #f4f4f4,
+        field: #ffffff,
+        divider: #808080,
+        control-border: #404040,
+        text: #000000,
+        text-secondary: #1f1f1f,
+        text-tertiary: #383838,
+        text-faint: #4d4d4d,
+        accent: #000080,
+        on-accent: #ffffff,
+        link: #0000a0,
+        selection: #000080,
+        selection-text: #ffffff,
+        agent: #005555, // lifted
+        success: #005800, // lifted
+        warning: #7a5200,
+        warning-text: #664400,
+        danger: #990000,
+        danger-text: #880000,
+        info: #005555, // lifted
+        added: #005800,
+        syntax: {
+            comment: #555555,
+            keyword: #000080,
+            string: #005800,
+            constant: #800080,
+            type-name: #005555,
+            function: #7a3800,
+            inserted: #005800,
+            deleted: #880000,
+        },
+    };
 
     pure function palette-for(look: Look) -> Colours {
         return look == Look.plain ? (self.dark ? self.plain-dark : self.plain-light)
@@ -813,6 +1055,9 @@ export global Theme {
             : look == Look.nord ? (self.dark ? self.nord-dark : self.nord-light)
             : look == Look.modus ? (self.dark ? self.modus-dark : self.modus-light)
             : look == Look.modus-colorblind ? (self.dark ? self.modus-colorblind-dark : self.modus-colorblind-light)
+            : look == Look.blue-tui ? (self.dark ? self.blue-tui-dark : self.blue-tui-light)
+            : look == Look.amber-crt ? (self.dark ? self.amber-crt-dark : self.amber-crt-light)
+            : look == Look.classic-95 ? (self.dark ? self.classic-95-dark : self.classic-95-light)
             : (self.dark ? self.gruvbox-dark : self.gruvbox-light);
     }
 
@@ -910,6 +1155,14 @@ export global Theme {
     // desktop's sans and monospace where Fira isn't installed).
     in property <string> sans: "Fira Sans";
     in property <string> mono: "Fira Code";
+    // TUI themes use monospace everywhere; Classic 95 uses 3D bevels and sharp corners.
+    out property <bool> tui: self.look == Look.blue-tui || self.look == Look.amber-crt;
+    out property <bool> bevel: self.look == Look.classic-95;
+    out property <bool> square: self.tui || self.bevel;
+    out property <string> ui-font: self.tui ? self.mono : self.sans;
+    out property <color> bevel-light: self.dark ? #ffffff38 : #ffffff;
+    out property <color> bevel-shadow: self.dark ? #00000099 : #808080;
+    out property <color> bevel-deep: self.dark ? #000000dd : #404040;
     // The base text size, as the desktop configures it and the user zooms it (Ctrl+= and
     // Ctrl+-); in logical pixels, which the window scales for the screen.
     in property <length> base-size: 15px;
@@ -972,11 +1225,11 @@ export global Theme {
         return max(available * 0.7, min(available - 2 * self.column-margin, self.measure));
     }
 
-    // Corners.
-    out property <length> radius-s: 3px;
-    out property <length> radius-m: 5px;
-    out property <length> radius-l: 7px;
-    out property <length> bubble-radius: 8px;
+    // Corners: sharp on retro themes, rounded elsewhere.
+    out property <length> radius-s: self.square ? 0px : 3px;
+    out property <length> radius-m: self.square ? 0px : 5px;
+    out property <length> radius-l: self.square ? 0px : 7px;
+    out property <length> bubble-radius: self.square ? 0px : 8px;
 
     // Spacing, on a 4px grid.
     out property <length> space-xs: 4px;

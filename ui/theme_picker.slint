@@ -1,7 +1,7 @@
 // The colour theme and dark/light appearance popover, anchored below the top bar's palette button.
 
 import { Appearance, Look, Theme } from "theme.slint";
-import { Caption, Icon, Pressable } from "widgets.slint";
+import { Bevel, Caption, Icon, Pressable } from "widgets.slint";
 
 component ModeButton inherits Pressable {
     in property <Appearance> mode;
@@ -102,8 +102,50 @@ component ThemeRow inherits Pressable {
 }
 
 export component ThemePicker inherits VerticalLayout {
-    padding: Theme.space-m;
+    padding: Theme.bevel ? 4px : Theme.space-m;
     spacing: Theme.space-s;
+    if Theme.bevel: Rectangle {
+        height: 24px;
+        background: #000080;
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 3px;
+            spacing: 6px;
+            Text {
+                text: "Display Properties";
+                color: #ffffff;
+                font-weight: 700;
+                font-size: 1rem * Theme.small;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+            Rectangle {
+                width: 18px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.card;
+                Bevel {
+                    width: 100%;
+                    height: 100%;
+                    sunken: close-touch.pressed;
+                    double: false;
+                }
+                Text {
+                    text: "×";
+                    color: Theme.text;
+                    font-weight: 700;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    accessible-role: none;
+                }
+                close-touch := TouchArea {
+                    clicked => { Theme.picker-open = false; }
+                }
+            }
+        }
+    }
     HorizontalLayout {
         spacing: Theme.space-xs;
         ModeButton {
@@ -138,6 +180,18 @@ export component ThemePicker inherits VerticalLayout {
             ThemeRow { look: Look.nord; name: "Nord"; }
             ThemeRow { look: Look.modus; name: "Modus"; tag: "AAA"; }
             ThemeRow { look: Look.modus-colorblind; name: "Modus Colorblind"; tag: "AAA · CVD"; }
+            Rectangle {
+                height: 1px;
+                background: Theme.divider;
+            }
+            Caption {
+                text: "Retro";
+                color: Theme.text-tertiary;
+                accessible-role: none;
+            }
+            ThemeRow { look: Look.blue-tui; name: "Blue TUI"; tag: "TUI"; }
+            ThemeRow { look: Look.amber-crt; name: "Amber CRT"; tag: "TUI"; }
+            ThemeRow { look: Look.classic-95; name: "Classic 95"; tag: "1995"; }
         }
     }
 }

@@ -203,6 +203,9 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
                 Look::Nord => settings::Look::Nord,
                 Look::Modus => settings::Look::Modus,
                 Look::ModusColorblind => settings::Look::ModusColorblind,
+                Look::BlueTui => settings::Look::BlueTui,
+                Look::AmberCrt => settings::Look::AmberCrt,
+                Look::Classic95 => settings::Look::Classic95,
             }));
         }
     });

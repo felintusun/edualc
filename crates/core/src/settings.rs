@@ -144,6 +144,9 @@ pub enum Look {
     Nord,
     Modus,
     ModusColorblind,
+    BlueTui,
+    AmberCrt,
+    Classic95,
 }
 
 /// Whether the window follows the desktop's dark/light preference or stays dark or light.

@@ -84,6 +84,69 @@ export component AreaFence inherits FocusScope {
     }
 }
 
+// Classic 3D Windows bevel (raised by default, sunken when pressed or for input wells).
+export component Bevel inherits Rectangle {
+    in property <bool> sunken;
+    in property <bool> double: true;
+    background: transparent;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 1px;
+        background: root.sunken ? Theme.bevel-shadow : Theme.bevel-light;
+    }
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 1px;
+        height: parent.height;
+        background: root.sunken ? Theme.bevel-shadow : Theme.bevel-light;
+    }
+    Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: root.sunken ? Theme.bevel-light : (root.double ? Theme.bevel-deep : Theme.bevel-shadow);
+    }
+    Rectangle {
+        x: parent.width - 1px;
+        y: 0px;
+        width: 1px;
+        height: parent.height;
+        background: root.sunken ? Theme.bevel-light : (root.double ? Theme.bevel-deep : Theme.bevel-shadow);
+    }
+    if root.double: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: 1px;
+        background: root.sunken ? Theme.bevel-deep : Theme.surface-raised.brighter(0.15);
+    }
+    if root.double: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: 1px;
+        height: parent.height - 2px;
+        background: root.sunken ? Theme.bevel-deep : Theme.surface-raised.brighter(0.15);
+    }
+    if root.double: Rectangle {
+        x: 1px;
+        y: parent.height - 2px;
+        width: parent.width - 2px;
+        height: 1px;
+        background: root.sunken ? Theme.surface-raised.brighter(0.15) : Theme.bevel-shadow;
+    }
+    if root.double: Rectangle {
+        x: parent.width - 2px;
+        y: 1px;
+        width: 1px;
+        height: parent.height - 2px;
+        background: root.sunken ? Theme.surface-raised.brighter(0.15) : Theme.bevel-shadow;
+    }
+}
+
 export component Pressable inherits Rectangle {
     in property <bool> selected;
     // Where the arrow keys are in a list, shown as the pointer's hover is.
@@ -121,6 +184,12 @@ export component Pressable inherits Rectangle {
         border-radius: 1.5px;
         background: Theme.accent;
     }
+    if Theme.bevel && (touch.has-hover || touch.pressed || root.selected || root.highlighted) && root.enabled: Bevel {
+        width: 100%;
+        height: 100%;
+        sunken: touch.pressed || root.selected;
+        double: false;
+    }
     @children
     KeyPress {
         enabled: root.enabled && root.tab-stop;
@@ -144,8 +213,15 @@ export component IconButton inherits Rectangle {
     height: Theme.button;
     border-radius: Theme.radius-s;
     opacity: root.enabled ? 1 : 0.4;
-    background: touch.pressed ? Theme.pressed : touch.has-hover && root.enabled ? Theme.hover : transparent;
+    background: touch.pressed ? Theme.pressed
+        : touch.has-hover && root.enabled ? Theme.hover
+        : Theme.bevel ? Theme.card : transparent;
     animate background { duration: Motion.fast; easing: ease-out; }
+    if Theme.bevel: Bevel {
+        width: 100%;
+        height: 100%;
+        sunken: touch.pressed;
+    }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
@@ -198,10 +274,15 @@ export component TextButton inherits Rectangle {
     opacity: root.enabled ? 1 : 0.5;
     background: root.primary
         ? (touch.pressed ? Theme.accent.darker(0.2) : touch.has-hover ? Theme.accent.brighter(0.1) : Theme.accent)
-        : (touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : Theme.subtle);
-    border-width: root.primary ? 0 : 1px;
+        : (touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : Theme.bevel ? Theme.card : Theme.subtle);
+    border-width: (root.primary || Theme.bevel) ? 0 : 1px;
     border-color: Theme.divider;
     animate background { duration: Motion.fast; easing: ease-out; }
+    if Theme.bevel: Bevel {
+        width: 100%;
+        height: 100%;
+        sunken: touch.pressed;
+    }
     HorizontalLayout {
         padding-left: Theme.space-m;
         padding-right: Theme.space-m;

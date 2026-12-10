@@ -4,7 +4,7 @@
 import { Theme } from "theme.slint";
 import { FocusArea, LiveState, PlaceView, SessionRowKind, TaskKind } from "types.slint";
 import { Focus, Nav, Peek, Preferences, Session, Sessions, Usage } from "state.slint";
-import { AreaFence, Caption, Icon, IconButton, LiveDot, Meter, Pressable, Small, TextButton } from "widgets.slint";
+import { AreaFence, Bevel, Caption, Icon, IconButton, LiveDot, Meter, Pressable, Small, TextButton } from "widgets.slint";
 import { HeronMark } from "heron.slint";
 
 // What runs besides the turn's own steps, and how much ("2 agents, 1 command"); a click lists
@@ -343,10 +343,80 @@ export component TopBar inherits Rectangle {
         }
     }
 
-    height: Theme.header;
+    height: Theme.bevel ? Theme.header + 28px : Theme.header;
     background: Theme.surface-raised;
 
+    if Theme.bevel: Bevel {
+        width: 100%;
+        height: 100%;
+        double: false;
+    }
+
     VerticalLayout {
+        if Theme.bevel: Rectangle {
+            height: 28px;
+            background: Theme.surface-raised;
+            Rectangle {
+                x: 3px;
+                y: 3px;
+                width: parent.width - 6px;
+                height: parent.height - 4px;
+                background: #000080;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 3px;
+                    spacing: 6px;
+                    HeronMark {
+                        width: 15px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: Nav.view == PlaceView.session && Session.title != ""
+                            ? "edualc - " + Session.title
+                            : Nav.view == PlaceView.project && Nav.project-name != ""
+                            ? "edualc - " + Nav.project-name
+                            : "edualc";
+                        color: #ffffff;
+                        font-weight: 700;
+                        font-size: 1rem * Theme.small;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+                    // Classic 95 decorative caption buttons (x closes back when possible).
+                    for glyph in ["_", "□", "×"]: Rectangle {
+                        width: 18px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                        background: Theme.card;
+                        Bevel {
+                            width: 100%;
+                            height: 100%;
+                            sunken: cap-touch.pressed;
+                            double: false;
+                        }
+                        Text {
+                            text: glyph;
+                            color: Theme.text;
+                            font-weight: 700;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            accessible-role: none;
+                        }
+                        cap-touch := TouchArea {
+                            enabled: glyph == "×" && Nav.can-back;
+                            clicked => {
+                                if glyph == "×" && Nav.can-back {
+                                    Nav.back();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         top-start := AreaFence {
             area: FocusArea.topbar;
             crossed => {

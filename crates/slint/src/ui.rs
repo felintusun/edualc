@@ -783,6 +783,9 @@ impl Frontend for SlintFrontend {
                 Look::Nord => slint_ui::Look::Nord,
                 Look::Modus => slint_ui::Look::Modus,
                 Look::ModusColorblind => slint_ui::Look::ModusColorblind,
+                Look::BlueTui => slint_ui::Look::BlueTui,
+                Look::AmberCrt => slint_ui::Look::AmberCrt,
+                Look::Classic95 => slint_ui::Look::Classic95,
             }),
             Command::Appearance(appearance) => {
                 window

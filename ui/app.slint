@@ -5,7 +5,7 @@ import { ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
 import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, QueuedItem, QueuedState, SendKey, SideView, SignInWith, SwitcherItem, WaitingItem } from "types.slint";
 import { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
-import { AreaFence, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
+import { AreaFence, Bevel, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { ChangesPanel } from "changes.slint";
 import { DiffView, EntryView } from "transcript.slint";
 import { Heron } from "heron.slint";
@@ -246,7 +246,7 @@ component NeedsYouPopover inherits Rectangle {
                             Text {
                                 text: root.current.summary;
                                 color: Theme.text;
-                                font-family: root.current.summary-prose ? Theme.sans : Theme.mono;
+                                font-family: root.current.summary-prose ? Theme.ui-font : Theme.mono;
                                 font-size: root.current.summary-prose ? 1rem : 1rem * Theme.code-size;
                                 wrap: word-wrap;
                                 horizontal-stretch: 1;
@@ -726,7 +726,7 @@ component PromptBar inherits Rectangle {
                         Text {
                             text: Prompt.summary;
                             color: Theme.text;
-                            font-family: Prompt.summary-prose ? Theme.sans : Theme.mono;
+                            font-family: Prompt.summary-prose ? Theme.ui-font : Theme.mono;
                             font-size: Prompt.summary-prose ? 1rem : 1rem * Theme.code-size;
                             wrap: word-wrap;
                             horizontal-stretch: 1;
@@ -1213,7 +1213,7 @@ component QueuedPromptEditor inherits Rectangle {
                 single-line: false;
                 wrap: word-wrap;
                 color: Theme.text;
-                font-family: Theme.sans;
+                font-family: Theme.ui-font;
                 language: Theme.language-tag(root.han-cjk);
                 line-height-factor: Theme.line-factor(root.han-cjk);
                 selection-background-color: Theme.selection;
@@ -1778,7 +1778,7 @@ component EditArea inherits Rectangle {
                 wrap: word-wrap;
                 color: Theme.text;
                 // A shell command is set as code.
-                font-family: Composer.shell ? Theme.mono : Theme.sans;
+                font-family: Composer.shell ? Theme.mono : Theme.ui-font;
                 language: Theme.language-tag(root.han-cjk);
                 line-height-factor: Theme.line-factor(root.han-cjk);
                 selection-background-color: Theme.selection;
@@ -2906,7 +2906,7 @@ export component AppWindow inherits Window {
     min-width: 480px;
     min-height: 480px;
     background: Theme.surface;
-    default-font-family: Theme.sans;
+    default-font-family: Theme.ui-font;
     default-font-size: Theme.base-size;
 
     // Copies through a text input, the way Slint reaches the clipboard.
@@ -3261,11 +3261,17 @@ export component AppWindow inherits Window {
             return reject;
         }
         VerticalLayout {
+            padding: Theme.bevel ? 3px : 0px;
             topbar := TopBar {
                 window-height: root.height;
             }
             workspace := Rectangle {
                 vertical-stretch: 1;
+                if Theme.bevel: Bevel {
+                    width: 100%;
+                    height: 100%;
+                    sunken: true;
+                }
                 if Nav.view == PlaceView.start: StartPage {
                     width: parent.width;
                     height: parent.height;
@@ -4192,6 +4198,10 @@ export component AppWindow inherits Window {
                 theme-picker := ThemePicker {
                     width: parent.width;
                     height: parent.height;
+                }
+                if Theme.bevel: Bevel {
+                    width: 100%;
+                    height: 100%;
                 }
             }
         }

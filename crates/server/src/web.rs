@@ -50,6 +50,9 @@ pub fn Frame(children: Element) -> Element {
         edualc_core::present::Look::Nord => "nord",
         edualc_core::present::Look::Modus => "modus",
         edualc_core::present::Look::ModusColorblind => "modus-colorblind",
+        edualc_core::present::Look::BlueTui => "blue-tui",
+        edualc_core::present::Look::AmberCrt => "amber-crt",
+        edualc_core::present::Look::Classic95 => "classic-95",
     };
     let appearance = match page.appearance {
         edualc_core::present::Appearance::Auto => "mode-auto",

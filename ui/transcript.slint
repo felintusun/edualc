@@ -352,7 +352,7 @@ component ToolCard inherits Rectangle {
                 if root.entry.tool-summary != "": Text {
                     text: root.entry.tool-summary;
                     color: Theme.text-secondary;
-                    font-family: root.entry.tool-summary-prose ? Theme.sans : Theme.mono;
+                    font-family: root.entry.tool-summary-prose ? Theme.ui-font : Theme.mono;
                     font-size: root.entry.tool-summary-prose ? 1rem : 1rem * Theme.code-size;
                     language: Theme.language-tag(root.entry.cjk.language != Cjk.none ? root.entry.cjk : {
                         language: Preferences.han-language == HanLanguage.japanese ? Cjk.japanese
