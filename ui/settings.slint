@@ -1,14 +1,14 @@
 // edualc's settings, over the conversation as the usage details are; Esc or the cross closes
-// them. Each takes effect at once and is kept in `config.toml`, but the API key, which the
+// them. Each takes effect at once and is kept in `config.toml`, except the API key, which the
 // keyring keeps.
 
 import { ScrollView } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { Motion, Theme } from "theme.slint";
 import { DoctorRow, FocusArea, HanLanguage, PeerMessages, Program, SendKey, SignInState } from "types.slint";
 import { Focus, Preferences, Session } from "state.slint";
 import { AreaFence, Caption, Field, Icon, IconButton, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 
-// One of a setting's choices: its name, what it means, and whether it is the one in use.
+// One of a dialog's choices (used by New session, Model picker, and Cleanup dialogs in app.slint).
 export component Choice inherits Pressable {
     in property <string> title;
     in property <string> detail;
@@ -23,20 +23,20 @@ export component Choice inherits Pressable {
         padding: Theme.space-s;
         padding-left: Theme.space-m;
         spacing: Theme.space-s;
-        // Centred on the title's line.
         Icon {
             source: root.chosen ? @image-url("@lucide/circle-check.svg") : @image-url("@lucide/circle.svg");
-            tint: root.chosen ? Theme.accent : Theme.text-tertiary;
             width: Theme.icon-small;
-            y: Theme.space-s + (title.preferred-height - self.height) / 2;
+            tint: root.chosen ? Theme.accent : Theme.text-tertiary;
+            y: (parent.height - self.height) / 2;
         }
         VerticalLayout {
             horizontal-stretch: 1;
             min-width: 0px;
-            title := Text {
+            Text {
                 text: root.title;
                 color: Theme.text;
-                wrap: word-wrap;
+                font-size: 1rem * Theme.message;
+                overflow: elide;
                 min-width: 0px;
                 accessible-role: none;
             }
@@ -49,24 +49,179 @@ export component Choice inherits Pressable {
     }
 }
 
-// A group's heading in the settings.
-component Heading inherits Text {
-    font-weight: 600;
-    color: Theme.text;
+// A compact pill switch for boolean settings, sitting on the right side of a SettingRow.
+component ToggleSwitch inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+    width: 40px;
+    height: 22px;
+    border-radius: Theme.square ? 0px : 11px;
+    background: root.checked ? Theme.accent : Theme.surface;
+    border-width: 1px;
+    border-color: root.checked ? Theme.accent : Theme.divider;
+    animate background, border-color { duration: Motion.fast; easing: ease-out; }
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
+    accessible-action-default => {
+        if root.enabled {
+            root.toggled(!root.checked);
+        }
+    }
+
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        y: (parent.height - self.height) / 2;
+        border-radius: Theme.square ? 0px : 8px;
+        background: root.checked ? Theme.surface : Theme.text-secondary;
+        animate x, background { duration: Motion.fast; easing: ease-out; }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.toggled(!root.checked); }
+    }
 }
 
-// What a group is for, under its heading.
-component Explanation inherits Small {
-    wrap: word-wrap;
-    min-width: 0px;
+// A compact, content-sized selectable pill (never stretches across the full settings row).
+component OptionChip inherits Pressable {
+    in property <string> label;
+    in property <bool> chosen;
+    selected: root.chosen;
+    border-width: 1px;
+    border-color: root.chosen ? Theme.accent.with-alpha(0.6) : Theme.divider;
+    animate border-color { duration: Motion.fast; easing: ease-out; }
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: root.chosen;
+    accessible-label: root.label;
+    HorizontalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-m;
+        padding-top: Theme.space-xs;
+        padding-bottom: Theme.space-xs;
+        spacing: Theme.space-xs;
+        if root.chosen: Icon {
+            source: @image-url("@lucide/check.svg");
+            width: 13px;
+            tint: Theme.accent;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.label;
+            color: root.chosen ? Theme.text : Theme.text-secondary;
+            font-size: 1rem * Theme.small;
+            font-weight: root.chosen ? 600 : 400;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
 }
 
-// The settings' groups, one shown at a time.
+// A hairline separating rows inside a SettingsGroup surface card.
+component RowDivider inherits Rectangle {
+    height: 1px;
+    background: Theme.divider;
+}
+
+// A section heading above a grouped surface card, matching niri-center's `rows::group`.
+component SettingsGroup inherits VerticalLayout {
+    in property <string> heading;
+    spacing: Theme.space-xs;
+    if root.heading != "": Text {
+        text: root.heading;
+        color: Theme.text-secondary;
+        font-size: 1rem * Theme.small;
+        font-weight: 600;
+    }
+    Rectangle {
+        background: Theme.card;
+        border-radius: Theme.radius-l;
+        border-width: 1px;
+        border-color: Theme.divider;
+        VerticalLayout {
+            @children
+        }
+    }
+}
+
+// Two-column setting row: label + optional help on the left, compact control on the right.
+component SettingRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> detail;
+    padding-left: Theme.space-m;
+    padding-right: Theme.space-m;
+    padding-top: Theme.space-s + 2px;
+    padding-bottom: Theme.space-s + 2px;
+    spacing: Theme.space-m;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 1rem * Theme.message;
+            overflow: elide;
+            min-width: 0px;
+        }
+        if root.detail != "": Small {
+            text: root.detail;
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.space-xs;
+        @children
+    }
+}
+
+// Stacked setting row for wide controls (text fields, wrapping chips, folder pickers).
+component WideSettingRow inherits VerticalLayout {
+    in property <string> title;
+    in property <string> detail;
+    padding-left: Theme.space-m;
+    padding-right: Theme.space-m;
+    padding-top: Theme.space-s + 2px;
+    padding-bottom: Theme.space-s + 2px;
+    spacing: Theme.space-s;
+    VerticalLayout {
+        spacing: 2px;
+        if root.title != "": Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 1rem * Theme.message;
+            overflow: elide;
+            min-width: 0px;
+        }
+        if root.detail != "": Small {
+            text: root.detail;
+            wrap: word-wrap;
+            min-width: 0px;
+        }
+    }
+    @children
+}
+
+// The settings' categories, one shown at a time.
 enum SettingsTab { input, programs, sessions, speech, account, daemon, doctor }
 
 // What the Doctor found of one thing: its name, and where it is or why it wasn't found.
 component DoctorLine inherits HorizontalLayout {
     in property <DoctorRow> entry;
+    padding-left: Theme.space-m;
+    padding-right: Theme.space-m;
+    padding-top: Theme.space-s;
+    padding-bottom: Theme.space-s;
     spacing: Theme.space-s;
     accessible-role: text;
     accessible-label: root.entry.label + ": " + root.entry.value;
@@ -79,7 +234,7 @@ component DoctorLine inherits HorizontalLayout {
     label := Text {
         text: root.entry.label;
         color: Theme.text;
-        width: 8.5rem;
+        width: 10rem;
         overflow: elide;
         accessible-role: none;
     }
@@ -97,18 +252,30 @@ export component SettingsPanel inherits Rectangle {
     // Shut down was pressed once: the second press, on the button that says what ends, does it.
     property <bool> confirming-shutdown;
     property <SettingsTab> shown-tab: SettingsTab.input;
-    property <[{tab: SettingsTab, label: string}]> tabs: [
-        { tab: SettingsTab.input, label: "Input" },
-        { tab: SettingsTab.programs, label: "Programs" },
-        { tab: SettingsTab.sessions, label: "Sessions" },
-        { tab: SettingsTab.speech, label: "Speech" },
-        { tab: SettingsTab.account, label: "Account" },
-        { tab: SettingsTab.daemon, label: "Daemon" },
-        { tab: SettingsTab.doctor, label: "Doctor" },
+    property <bool> wide: root.width >= 44rem;
+    property <[{tab: SettingsTab, label: string, icon: image}]> tabs: [
+        { tab: SettingsTab.input, label: "Input", icon: @image-url("@lucide/keyboard.svg") },
+        { tab: SettingsTab.programs, label: "Programs", icon: @image-url("@lucide/cpu.svg") },
+        { tab: SettingsTab.sessions, label: "Sessions", icon: @image-url("@lucide/layers.svg") },
+        { tab: SettingsTab.speech, label: "Speech", icon: @image-url("@lucide/mic.svg") },
+        { tab: SettingsTab.account, label: "Account", icon: @image-url("@lucide/user.svg") },
+        { tab: SettingsTab.daemon, label: "Daemon", icon: @image-url("@lucide/server.svg") },
+        { tab: SettingsTab.doctor, label: "Doctor", icon: @image-url("@lucide/stethoscope.svg") },
     ];
     property <bool> knows-account: Session.email != "" || Session.organization != "" || Session.provider != "" || Session.version != "" || Session.cost != "";
     preferred-height: panel-layout.preferred-height;
     background: Theme.surface;
+
+    function select-tab(tab: SettingsTab) {
+        root.shown-tab = tab;
+        if tab == SettingsTab.programs {
+            Preferences.load-program-defaults();
+        }
+        if tab == SettingsTab.doctor {
+            Preferences.load-doctor();
+        }
+    }
+
     // The focus comes in as it opens, and Tab goes round within it: what is typed must not go
     // to the composer it covers.
     init => {
@@ -130,9 +297,10 @@ export component SettingsPanel inherits Rectangle {
         }
     }
     panel-layout := VerticalLayout {
+        // Header band.
         HorizontalLayout {
             min-height: Theme.header;
-            padding-left: root.width < 34rem ? Theme.space-l : Theme.space-xl;
+            padding-left: Theme.space-l;
             padding-right: Theme.space-m;
             padding-top: Theme.space-s;
             padding-bottom: Theme.space-s;
@@ -140,7 +308,7 @@ export component SettingsPanel inherits Rectangle {
             Icon {
                 source: @image-url("@lucide/settings.svg");
                 tint: Theme.agent;
-                width: 22px;
+                width: 20px;
                 y: (parent.height - self.height) / 2;
             }
             VerticalLayout {
@@ -160,202 +328,220 @@ export component SettingsPanel inherits Rectangle {
                 clicked => { root.close(); }
             }
         }
-        HorizontalLayout {
-            padding-left: root.width < 34rem ? Theme.space-l : Theme.space-xl;
-            padding-right: Theme.space-m;
-            padding-bottom: Theme.space-s;
-            spacing: Theme.space-xs;
-            alignment: start;
-            accessible-role: tab-list;
-            for entry[index] in root.tabs: Pressable {
-                height: Theme.chip;
-                selected: entry.tab == root.shown-tab;
-                border-width: 1px;
-                border-color: entry.tab == root.shown-tab ? Theme.accent.with-alpha(0.5) : Theme.divider;
-                accessible-role: tab;
-                accessible-label: entry.label;
-                accessible-item-selectable: true;
-                accessible-item-selected: entry.tab == root.shown-tab;
-                accessible-item-index: index;
-                accessible-item-count: root.tabs.length;
-                clicked => {
-                    root.shown-tab = entry.tab;
-                    if entry.tab == SettingsTab.programs {
-                        Preferences.load-program-defaults();
-                    }
-                    if entry.tab == SettingsTab.doctor {
-                        Preferences.load-doctor();
-                    }
+        RowDivider {}
+
+        // Compact wrapping top tabs when the window is narrow.
+        if !root.wide: VerticalLayout {
+            FlexboxLayout {
+                padding-left: Theme.space-l;
+                padding-right: Theme.space-l;
+                padding-top: Theme.space-s;
+                padding-bottom: Theme.space-s;
+                flex-direction: FlexboxLayoutDirection.row;
+                flex-wrap: FlexboxLayoutWrap.wrap;
+                alignment: LayoutAlignment.start;
+                spacing: Theme.space-xs;
+                for entry[index] in root.tabs: OptionChip {
+                    label: entry.label;
+                    chosen: entry.tab == root.shown-tab;
+                    clicked => { root.select-tab(entry.tab); }
                 }
-                HorizontalLayout {
-                    padding-left: Theme.space-m;
-                    padding-right: Theme.space-m;
-                    Text {
-                        text: entry.label;
-                        font-size: 1rem * Theme.small;
-                        font-weight: entry.tab == root.shown-tab ? 600 : 400;
-                        color: entry.tab == root.shown-tab ? Theme.text : Theme.text-secondary;
-                        vertical-alignment: center;
-                        accessible-role: none;
+            }
+            RowDivider {}
+        }
+
+        // Main body: left navigation sidebar (on wide windows) + centered scrollable settings page.
+        HorizontalLayout {
+            vertical-stretch: 1;
+            min-height: 0px;
+
+            if root.wide: Rectangle {
+                width: 196px;
+                background: Theme.surface;
+                VerticalLayout {
+                    padding: Theme.space-m;
+                    spacing: 4px;
+                    alignment: start;
+                    accessible-role: tab-list;
+                    for entry[index] in root.tabs: Pressable {
+                        height: 34px;
+                        selected: entry.tab == root.shown-tab;
+                        border-width: entry.tab == root.shown-tab ? 1px : 0px;
+                        border-color: entry.tab == root.shown-tab ? Theme.accent.with-alpha(0.45) : transparent;
+                        accessible-role: tab;
+                        accessible-label: entry.label;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: entry.tab == root.shown-tab;
+                        accessible-item-index: index;
+                        accessible-item-count: root.tabs.length;
+                        clicked => { root.select-tab(entry.tab); }
+                        HorizontalLayout {
+                            padding-left: Theme.space-s + 2px;
+                            padding-right: Theme.space-s;
+                            spacing: Theme.space-s;
+                            Icon {
+                                source: entry.icon;
+                                width: Theme.icon-small;
+                                tint: entry.tab == root.shown-tab ? Theme.accent : Theme.text-tertiary;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: entry.label;
+                                font-size: 1rem * Theme.small;
+                                font-weight: entry.tab == root.shown-tab ? 600 : 400;
+                                color: entry.tab == root.shown-tab ? Theme.text : Theme.text-secondary;
+                                vertical-alignment: center;
+                                accessible-role: none;
+                            }
+                        }
                     }
                 }
             }
-        }
-        Rectangle {
-            height: 1px;
-            background: Theme.divider;
-        }
-        scroll := ScrollView {
-            vertical-stretch: 1;
-            min-height: 0px;
-            preferred-height: page.preferred-height;
-            horizontal-scrollbar-policy: always-off;
-            content-width: self.visible-width;
-            content-height: page.preferred-height;
-            page := VerticalLayout {
-                // At least `space-l` on each side so Fluent's overlay scrollbar never covers controls.
-                property <length> gutter: root.width < 34rem ? Theme.space-l : Theme.space-xl;
-                x: max(self.gutter, (scroll.visible-width - self.width) / 2);
-                width: min(max(0px, scroll.visible-width - 2 * self.gutter), 640px);
-                padding-top: Theme.space-l;
-                padding-bottom: Theme.space-xl;
-                alignment: start;
-                if root.shown-tab == SettingsTab.input: VerticalLayout {
-                    spacing: Theme.space-xs;
-                    Heading {
-                        text: "Sending";
-                    }
-                    Choice {
-                        title: "Enter sends";
-                        chosen: Preferences.send-key == SendKey.enter;
-                        clicked => { Preferences.choose-send-key(SendKey.enter); }
-                    }
-                    Choice {
-                        title: "Ctrl+Enter sends";
-                        chosen: Preferences.send-key == SendKey.ctrl-enter;
-                        clicked => { Preferences.choose-send-key(SendKey.ctrl-enter); }
-                    }
-                    Rectangle {
-                        height: Theme.space-m;
-                    }
-                    Heading {
-                        text: "Text size";
-                    }
-                    Explanation {
-                        text: "Ctrl+=, Ctrl+- and Ctrl+0 zoom from anywhere.";
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.space-s;
-                        alignment: start;
-                        TextButton {
-                            text: "−";
-                            enabled: Preferences.zoom-percent > 70;
-                            opacity: Preferences.zoom-percent > 70 ? 1 : 0.72;
-                            clicked => { Session.zoom(-1); }
-                        }
-                        Text {
-                            text: Preferences.zoom-percent + "%";
-                            color: Theme.text;
-                            min-width: 3.5rem;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        TextButton {
-                            text: "+";
-                            enabled: Preferences.zoom-percent < 200;
-                            opacity: Preferences.zoom-percent < 200 ? 1 : 0.72;
-                            clicked => { Session.zoom(1); }
-                        }
-                        if Preferences.zoom-percent != 100: TextButton {
-                            text: "Reset";
-                            clicked => { Session.zoom(0); }
-                        }
-                    }
-                    Rectangle {
-                        height: Theme.space-m;
-                    }
-                    // Kana and Hangul tell a text's language themselves; Han characters alone don't.
-                    Heading {
-                        text: "Text in Han characters alone";
-                    }
-                    Explanation {
-                        text: "Text with kana is set as Japanese, with Hangul as Korean.";
-                    }
-                    Choice {
-                        title: "Japanese";
-                        detail: "Noto Sans CJK JP";
-                        chosen: Preferences.han-language == HanLanguage.japanese;
-                        clicked => { Preferences.choose-han-language(HanLanguage.japanese); }
-                    }
-                    Choice {
-                        title: "Simplified Chinese";
-                        detail: "Noto Sans CJK SC";
-                        chosen: Preferences.han-language == HanLanguage.simplified-chinese;
-                        clicked => { Preferences.choose-han-language(HanLanguage.simplified-chinese); }
-                    }
-                    Choice {
-                        title: "Traditional Chinese";
-                        detail: "Noto Sans CJK TC";
-                        chosen: Preferences.han-language == HanLanguage.traditional-chinese;
-                        clicked => { Preferences.choose-han-language(HanLanguage.traditional-chinese); }
-                    }
-                    Choice {
-                        title: "Korean";
-                        detail: "Noto Sans CJK KR";
-                        chosen: Preferences.han-language == HanLanguage.korean;
-                        clicked => { Preferences.choose-han-language(HanLanguage.korean); }
-                    }
-                }
-                if root.shown-tab == SettingsTab.programs: VerticalLayout {
-                    spacing: Theme.space-s;
-                    HorizontalLayout {
-                        spacing: Theme.space-s;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            min-width: 0px;
-                            spacing: Theme.space-xs;
-                            Heading {
-                                text: "Default model and mode";
+
+            if root.wide: Rectangle {
+                width: 1px;
+                background: Theme.divider;
+            }
+
+            scroll := ScrollView {
+                horizontal-stretch: 1;
+                vertical-stretch: 1;
+                min-width: 0px;
+                min-height: 0px;
+                preferred-height: page.preferred-height;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: page.preferred-height;
+
+                page := VerticalLayout {
+                    property <length> gutter: root.wide ? Theme.space-xl : Theme.space-l;
+                    x: max(self.gutter, (scroll.visible-width - self.width) / 2);
+                    width: min(max(0px, scroll.visible-width - 2 * self.gutter), 660px);
+                    padding-top: Theme.space-l;
+                    padding-bottom: Theme.space-xl;
+                    spacing: Theme.space-l;
+                    alignment: start;
+
+                    // ── Input ────────────────────────────────────────────────────────────
+                    if root.shown-tab == SettingsTab.input: VerticalLayout {
+                        spacing: Theme.space-l;
+                        SettingsGroup {
+                            heading: "Composer";
+                            SettingRow {
+                                title: "Send message with";
+                                detail: "Which shortcut sends the draft.";
+                                OptionChip {
+                                    label: "Enter";
+                                    chosen: Preferences.send-key == SendKey.enter;
+                                    clicked => { Preferences.choose-send-key(SendKey.enter); }
+                                }
+                                OptionChip {
+                                    label: "Ctrl+Enter";
+                                    chosen: Preferences.send-key == SendKey.ctrl-enter;
+                                    clicked => { Preferences.choose-send-key(SendKey.ctrl-enter); }
+                                }
                             }
-                            Explanation {
-                                text: "Saved to each program's own settings file, so terminal sessions use the same defaults.";
+                            RowDivider {}
+                            SettingRow {
+                                title: "Text size";
+                                detail: "Ctrl+=, Ctrl+- and Ctrl+0 zoom from anywhere.";
+                                TextButton {
+                                    text: "−";
+                                    enabled: Preferences.zoom-percent > 70;
+                                    opacity: Preferences.zoom-percent > 70 ? 1 : 0.65;
+                                    clicked => { Session.zoom(-1); }
+                                }
+                                Text {
+                                    text: Preferences.zoom-percent + "%";
+                                    color: Theme.text;
+                                    min-width: 3.2rem;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TextButton {
+                                    text: "+";
+                                    enabled: Preferences.zoom-percent < 200;
+                                    opacity: Preferences.zoom-percent < 200 ? 1 : 0.65;
+                                    clicked => { Session.zoom(1); }
+                                }
+                                if Preferences.zoom-percent != 100: TextButton {
+                                    text: "Reset";
+                                    clicked => { Session.zoom(0); }
+                                }
                             }
                         }
-                        IconButton {
-                            icon: @image-url("@lucide/refresh-cw.svg");
-                            label: "Refresh programs";
-                            y: 0px;
-                            clicked => { Preferences.load-program-defaults(); }
+                        SettingsGroup {
+                            heading: "Typography";
+                            SettingRow {
+                                title: "Text in Han characters alone";
+                                detail: "Text with kana is set as Japanese, with Hangul as Korean.";
+                                MenuButton {
+                                    below: true;
+                                    heading: "Han character language";
+                                    icon: @image-url("@lucide/languages.svg");
+                                    max-width: 14rem;
+                                    model: [
+                                        { title: "Japanese", description: "Noto Sans CJK JP" },
+                                        { title: "Simplified Chinese", description: "Noto Sans CJK SC" },
+                                        { title: "Traditional Chinese", description: "Noto Sans CJK TC" },
+                                        { title: "Korean", description: "Noto Sans CJK KR" },
+                                    ];
+                                    current-index: Preferences.han-language == HanLanguage.japanese ? 0
+                                        : Preferences.han-language == HanLanguage.simplified-chinese ? 1
+                                        : Preferences.han-language == HanLanguage.traditional-chinese ? 2
+                                        : 3;
+                                    selected(index) => {
+                                        Preferences.choose-han-language(
+                                            index == 0 ? HanLanguage.japanese
+                                            : index == 1 ? HanLanguage.simplified-chinese
+                                            : index == 2 ? HanLanguage.traditional-chinese
+                                            : HanLanguage.korean
+                                        );
+                                    }
+                                }
+                            }
                         }
                     }
-                    for row in Preferences.program-defaults: Rectangle {
-                        background: Theme.card;
-                        border-radius: Theme.radius-m;
-                        border-width: 1px;
-                        border-color: Theme.divider;
-                        VerticalLayout {
-                            padding: Theme.space-m;
+
+                    // ── Programs ─────────────────────────────────────────────────────────
+                    if root.shown-tab == SettingsTab.programs: VerticalLayout {
+                        spacing: Theme.space-m;
+                        HorizontalLayout {
                             spacing: Theme.space-s;
-                            Heading {
-                                text: row.label;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                spacing: 2px;
+                                Text {
+                                    text: "Default model and mode";
+                                    color: Theme.text;
+                                    font-weight: 600;
+                                }
+                                Small {
+                                    text: "Saved to each program's own settings file, so terminal sessions use the same defaults.";
+                                    wrap: word-wrap;
+                                }
                             }
-                            if row.loading: Small {
-                                text: "Loading models and modes…";
+                            IconButton {
+                                icon: @image-url("@lucide/refresh-cw.svg");
+                                label: "Refresh programs";
+                                y: 0px;
+                                clicked => { Preferences.load-program-defaults(); }
+                            }
+                        }
+                        for row in Preferences.program-defaults: SettingsGroup {
+                            heading: row.label;
+                            if row.loading: WideSettingRow {
+                                detail: "Loading models and modes…";
                             }
                             if !row.loading: VerticalLayout {
-                                spacing: Theme.space-xs;
-                                HorizontalLayout {
-                                    spacing: Theme.space-s;
-                                    Small {
-                                        text: "Model";
-                                        width: 5.5rem;
-                                        vertical-alignment: center;
-                                    }
+                                SettingRow {
+                                    title: "Model";
                                     MenuButton {
-                                        horizontal-stretch: 1;
                                         below: true;
                                         heading: row.label + " default model";
                                         icon: @image-url("@lucide/sparkles.svg");
+                                        max-width: 18rem;
                                         model: row.models;
                                         current-index: row.model-index;
                                         selected(index) => {
@@ -363,18 +549,14 @@ export component SettingsPanel inherits Rectangle {
                                         }
                                     }
                                 }
-                                HorizontalLayout {
-                                    spacing: Theme.space-s;
-                                    Small {
-                                        text: "Mode";
-                                        width: 5.5rem;
-                                        vertical-alignment: center;
-                                    }
+                                RowDivider {}
+                                SettingRow {
+                                    title: "Mode";
                                     MenuButton {
-                                        horizontal-stretch: 1;
                                         below: true;
                                         heading: row.label + " default mode";
                                         icon: @image-url("@lucide/shield.svg");
+                                        max-width: 18rem;
                                         model: row.modes;
                                         current-index: row.mode-index;
                                         selected(index) => {
@@ -383,494 +565,508 @@ export component SettingsPanel inherits Rectangle {
                                     }
                                 }
                             }
-                            if row.note != "": Explanation {
-                                text: row.note;
-                                color: Theme.danger-text;
-                            }
-                        }
-                    }
-                }
-                if root.shown-tab == SettingsTab.sessions: VerticalLayout {
-                    spacing: Theme.space-xs;
-                    Heading {
-                        text: "Notifications";
-                    }
-                    Explanation {
-                        text: "When another session starts waiting for you.";
-                    }
-                    Choice {
-                        title: "Show notifications";
-                        chosen: Preferences.notifications;
-                        clicked => { Preferences.set-notifications(true); }
-                    }
-                    Choice {
-                        title: "Off";
-                        chosen: !Preferences.notifications;
-                        clicked => { Preferences.set-notifications(false); }
-                    }
-                    Rectangle {
-                        height: Theme.space-m;
-                    }
-                    Heading {
-                        text: "Messages from other sessions";
-                    }
-                    Explanation {
-                        text: "For agy and opencode. Claude Code uses its crossSessionInbound setting.";
-                    }
-                    Choice {
-                        title: "Ask once per sender";
-                        chosen: Preferences.peer-messages == PeerMessages.ask-each-sender;
-                        clicked => { Preferences.choose-peer-messages(PeerMessages.ask-each-sender); }
-                    }
-                    Choice {
-                        title: "Let every message in";
-                        chosen: Preferences.peer-messages == PeerMessages.let-all-in;
-                        clicked => { Preferences.choose-peer-messages(PeerMessages.let-all-in); }
-                    }
-                    Rectangle {
-                        height: Theme.space-m;
-                    }
-                    Heading {
-                        text: "Editor";
-                    }
-                    Explanation {
-                        text: Preferences.editors.length > 0
-                            ? "A session's menu and its top bar open its folder in it."
-                            : "None of VS Code, Cursor, Zed, Sublime Text, IntelliJ IDEA and RustRover is on PATH. Another can be named in config.toml (see the docs).";
-                    }
-                    for editor[index] in Preferences.editors: Choice {
-                        title: editor;
-                        chosen: index == Preferences.editor-index;
-                        clicked => { Preferences.choose-editor(index); }
-                    }
-                    Rectangle {
-                        height: Theme.space-m;
-                    }
-                    Heading {
-                        text: "New projects";
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.space-s;
-                        Field {
-                            property <string> saved: Preferences.new-projects-in;
-                            changed saved => { self.text = self.saved; }
-                            init => { self.text = Preferences.new-projects-in; }
-                            horizontal-stretch: 1;
-                            min-width: 80px;
-                            placeholder: "Folder for new projects";
-                            accepted(text) => { Preferences.set-new-projects-in(text); }
-                            changed has-focus => {
-                                if !self.has-focus && self.text != Preferences.new-projects-in {
-                                    Preferences.set-new-projects-in(self.text);
+                            if row.note != "": WideSettingRow {
+                                Small {
+                                    text: row.note;
+                                    color: Theme.danger-text;
+                                    wrap: word-wrap;
                                 }
                             }
                         }
-                        TextButton {
-                            text: "Browse…";
-                            horizontal-stretch: 0;
-                            may-shorten: true;
-                            clicked => { Preferences.browse-new-projects-in(); }
-                        }
                     }
-                }
-                if root.shown-tab == SettingsTab.speech: VerticalLayout {
-                    spacing: Theme.space-xs;
-                    Heading {
-                        text: "Speech input (STT)";
-                    }
-                    Explanation {
-                        text: "Opt-in. Dictate prompts locally with RNNoise noise cancellation and auto gain.";
-                    }
-                    Choice {
-                        title: "Enabled";
-                        chosen: Preferences.stt-enabled;
-                        clicked => { Preferences.set-stt-enabled(true); }
-                    }
-                    Choice {
-                        title: "Off";
-                        chosen: !Preferences.stt-enabled;
-                        clicked => { Preferences.set-stt-enabled(false); }
-                    }
-                    if Preferences.stt-enabled: VerticalLayout {
-                        spacing: Theme.space-xs;
-                        Explanation {
-                            text: "Language:";
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            MenuButton {
-                                below: true;
-                                heading: "Speech input language";
-                                model: Preferences.speech-languages;
-                                current-index: Preferences.stt-language-index;
-                                max-width: 18rem;
-                                icon: @image-url("@lucide/languages.svg");
-                                selected(index) => { Preferences.choose-stt-language(index); }
+
+                    // ── Sessions ─────────────────────────────────────────────────────────
+                    if root.shown-tab == SettingsTab.sessions: VerticalLayout {
+                        spacing: Theme.space-l;
+                        SettingsGroup {
+                            heading: "Activity";
+                            SettingRow {
+                                title: "Desktop notifications";
+                                detail: "Notify when another session starts waiting for you.";
+                                ToggleSwitch {
+                                    checked: Preferences.notifications;
+                                    label: "Desktop notifications";
+                                    toggled(on) => { Preferences.set-notifications(on); }
+                                }
+                            }
+                            RowDivider {}
+                            SettingRow {
+                                title: "Messages from other sessions";
+                                detail: "For agy and opencode. Claude Code uses crossSessionInbound.";
+                                OptionChip {
+                                    label: "Ask once";
+                                    chosen: Preferences.peer-messages == PeerMessages.ask-each-sender;
+                                    clicked => { Preferences.choose-peer-messages(PeerMessages.ask-each-sender); }
+                                }
+                                OptionChip {
+                                    label: "Let all in";
+                                    chosen: Preferences.peer-messages == PeerMessages.let-all-in;
+                                    clicked => { Preferences.choose-peer-messages(PeerMessages.let-all-in); }
+                                }
                             }
                         }
-                        Explanation {
-                            text: "Topic / domain:";
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            MenuButton {
-                                below: true;
-                                heading: "Speech topic / domain";
-                                model: Preferences.stt-domains;
-                                current-index: Preferences.stt-domain-index;
-                                max-width: 18rem;
-                                icon: @image-url("@lucide/book-open.svg");
-                                selected(index) => { Preferences.choose-stt-domain(index); }
+                        SettingsGroup {
+                            heading: "Workspace";
+                            WideSettingRow {
+                                title: "Editor";
+                                detail: Preferences.editors.length > 0
+                                    ? "Opens a session's folder from its menu or top bar."
+                                    : "None of VS Code, Cursor, Zed, Sublime Text, IntelliJ IDEA and RustRover is on PATH. Another can be named in config.toml.";
+                                if Preferences.editors.length > 0: FlexboxLayout {
+                                    flex-direction: FlexboxLayoutDirection.row;
+                                    flex-wrap: FlexboxLayoutWrap.wrap;
+                                    alignment: LayoutAlignment.start;
+                                    spacing: Theme.space-xs;
+                                    for editor[index] in Preferences.editors: OptionChip {
+                                        label: editor;
+                                        chosen: index == Preferences.editor-index;
+                                        clicked => { Preferences.choose-editor(index); }
+                                    }
+                                }
                             }
-                        }
-                        if Preferences.stt-project-name != "": VerticalLayout {
-                            spacing: Theme.space-xs;
-                            Explanation {
-                                text: "Project lingo for \{Preferences.stt-project-name} (primes recognition with project terms):";
-                            }
-                            Field {
-                                property <string> saved: Preferences.stt-project-topic;
-                                changed saved => { self.text = self.saved; }
-                                init => { self.text = Preferences.stt-project-topic; }
-                                placeholder: "Optional terms or sample sentence (e.g. Slint, Candle, Kokoro, Landlock)";
-                                accepted(text) => { Preferences.set-stt-project-topic(text); }
-                                changed has-focus => {
-                                    if !self.has-focus && self.text != Preferences.stt-project-topic {
-                                        Preferences.set-stt-project-topic(self.text);
+                            RowDivider {}
+                            WideSettingRow {
+                                title: "New projects folder";
+                                HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Field {
+                                        property <string> saved: Preferences.new-projects-in;
+                                        changed saved => { self.text = self.saved; }
+                                        init => { self.text = Preferences.new-projects-in; }
+                                        horizontal-stretch: 1;
+                                        min-width: 80px;
+                                        placeholder: "Folder for new projects";
+                                        accepted(text) => { Preferences.set-new-projects-in(text); }
+                                        changed has-focus => {
+                                            if !self.has-focus && self.text != Preferences.new-projects-in {
+                                                Preferences.set-new-projects-in(self.text);
+                                            }
+                                        }
+                                    }
+                                    TextButton {
+                                        text: "Browse…";
+                                        horizontal-stretch: 0;
+                                        may-shorten: true;
+                                        clicked => { Preferences.browse-new-projects-in(); }
                                     }
                                 }
                             }
                         }
-                        Explanation {
-                            text: Preferences.stt-engines.length > 0
-                                ? "Engine:"
-                                : "No built-in speech-to-text engine was found on PATH. Install whisper-cli or whisper, or set a custom command below (EDUALC_STT_AUDIO and EDUALC_STT_LANG set).";
+                    }
+
+                    // ── Speech ───────────────────────────────────────────────────────────
+                    if root.shown-tab == SettingsTab.speech: VerticalLayout {
+                        spacing: Theme.space-l;
+                        SettingsGroup {
+                            heading: "Speech input (STT)";
+                            SettingRow {
+                                title: "Enable dictation";
+                                detail: "Opt-in local microphone dictation with RNNoise denoising and auto gain.";
+                                ToggleSwitch {
+                                    checked: Preferences.stt-enabled;
+                                    label: "Enable speech input";
+                                    toggled(on) => { Preferences.set-stt-enabled(on); }
+                                }
+                            }
+                            // Keep dependent rows always in place and smoothly dim them when off
+                            // so toggling dictation never causes layout jumps.
+                            VerticalLayout {
+                                opacity: Preferences.stt-enabled ? 1.0 : 0.42;
+                                animate opacity { duration: Motion.medium; easing: ease-out; }
+                                RowDivider {}
+                                SettingRow {
+                                    title: "Language";
+                                    detail: "Auto-detect or lock to a specific language.";
+                                    MenuButton {
+                                        below: true;
+                                        enabled: Preferences.stt-enabled;
+                                        heading: "Speech input language";
+                                        model: Preferences.speech-languages;
+                                        current-index: Preferences.stt-language-index;
+                                        max-width: 15rem;
+                                        icon: @image-url("@lucide/languages.svg");
+                                        selected(index) => { Preferences.choose-stt-language(index); }
+                                    }
+                                }
+                                RowDivider {}
+                                SettingRow {
+                                    title: "Topic / domain";
+                                    detail: "Primes recognition with domain lingo and code-switching style.";
+                                    MenuButton {
+                                        below: true;
+                                        enabled: Preferences.stt-enabled;
+                                        heading: "Speech topic / domain";
+                                        model: Preferences.stt-domains;
+                                        current-index: Preferences.stt-domain-index;
+                                        max-width: 15rem;
+                                        icon: @image-url("@lucide/book-open.svg");
+                                        selected(index) => { Preferences.choose-stt-domain(index); }
+                                    }
+                                }
+                                if Preferences.stt-project-name != "": VerticalLayout {
+                                    RowDivider {}
+                                    WideSettingRow {
+                                        title: "Project lingo (" + Preferences.stt-project-name + ")";
+                                        detail: "Optional project-specific names or jargon.";
+                                        Field {
+                                            enabled: Preferences.stt-enabled;
+                                            property <string> saved: Preferences.stt-project-topic;
+                                            changed saved => { self.text = self.saved; }
+                                            init => { self.text = Preferences.stt-project-topic; }
+                                            placeholder: "e.g. Slint, Candle, Kokoro, Landlock";
+                                            accepted(text) => { Preferences.set-stt-project-topic(text); }
+                                            changed has-focus => {
+                                                if !self.has-focus && self.text != Preferences.stt-project-topic {
+                                                    Preferences.set-stt-project-topic(self.text);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                RowDivider {}
+                                WideSettingRow {
+                                    title: "Engine";
+                                    detail: Preferences.stt-engines.length > 0
+                                        ? "Local speech-to-text backend."
+                                        : "No built-in STT engine found. Build edualc-speech, install whisper-cli, or set a custom command below.";
+                                    if Preferences.stt-engines.length > 0: FlexboxLayout {
+                                        flex-direction: FlexboxLayoutDirection.row;
+                                        flex-wrap: FlexboxLayoutWrap.wrap;
+                                        alignment: LayoutAlignment.start;
+                                        spacing: Theme.space-xs;
+                                        for engine[index] in Preferences.stt-engines: OptionChip {
+                                            enabled: Preferences.stt-enabled;
+                                            label: engine;
+                                            chosen: index == Preferences.stt-engine-index;
+                                            clicked => { Preferences.choose-stt-engine(index); }
+                                        }
+                                    }
+                                }
+                                RowDivider {}
+                                WideSettingRow {
+                                    title: "Custom STT command";
+                                    detail: "Optional. Reads $EDUALC_STT_AUDIO, $EDUALC_STT_LANG, $EDUALC_STT_PROMPT and prints text.";
+                                    Field {
+                                        enabled: Preferences.stt-enabled;
+                                        property <string> saved: Preferences.stt-command;
+                                        changed saved => { self.text = self.saved; }
+                                        init => { self.text = Preferences.stt-command; }
+                                        placeholder: "Custom command (optional)";
+                                        accepted(text) => { Preferences.set-stt-command(text); }
+                                        changed has-focus => {
+                                            if !self.has-focus && self.text != Preferences.stt-command {
+                                                Preferences.set-stt-command(self.text);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        for engine[index] in Preferences.stt-engines: Choice {
-                            title: engine;
-                            chosen: index == Preferences.stt-engine-index;
-                            clicked => { Preferences.choose-stt-engine(index); }
-                        }
-                        Field {
-                            property <string> saved: Preferences.stt-command;
-                            changed saved => { self.text = self.saved; }
-                            init => { self.text = Preferences.stt-command; }
-                            placeholder: "Custom STT command (reads $EDUALC_STT_AUDIO, prints text)";
-                            accepted(text) => { Preferences.set-stt-command(text); }
-                            changed has-focus => {
-                                if !self.has-focus && self.text != Preferences.stt-command {
-                                    Preferences.set-stt-command(self.text);
+
+                        SettingsGroup {
+                            heading: "Speech output (TTS)";
+                            SettingRow {
+                                title: "Enable read aloud";
+                                detail: "Opt-in. Adds a read-aloud button to assistant answers. Code blocks are skipped.";
+                                ToggleSwitch {
+                                    checked: Preferences.tts-enabled;
+                                    label: "Enable speech output";
+                                    toggled(on) => { Preferences.set-tts-enabled(on); }
+                                }
+                            }
+                            VerticalLayout {
+                                opacity: Preferences.tts-enabled ? 1.0 : 0.42;
+                                animate opacity { duration: Motion.medium; easing: ease-out; }
+                                RowDivider {}
+                                SettingRow {
+                                    title: "Read finished answers aloud";
+                                    detail: "Automatically speak each reply when a turn completes.";
+                                    ToggleSwitch {
+                                        enabled: Preferences.tts-enabled;
+                                        checked: Preferences.tts-auto-read;
+                                        label: "Read finished answers aloud";
+                                        toggled(on) => { Preferences.set-tts-auto-read(on); }
+                                    }
+                                }
+                                RowDivider {}
+                                SettingRow {
+                                    title: "Language";
+                                    MenuButton {
+                                        below: true;
+                                        enabled: Preferences.tts-enabled;
+                                        heading: "Speech output language";
+                                        model: Preferences.speech-languages;
+                                        current-index: Preferences.tts-language-index;
+                                        max-width: 15rem;
+                                        icon: @image-url("@lucide/languages.svg");
+                                        selected(index) => { Preferences.choose-tts-language(index); }
+                                    }
+                                }
+                                RowDivider {}
+                                SettingRow {
+                                    title: "Voice";
+                                    MenuButton {
+                                        below: true;
+                                        enabled: Preferences.tts-enabled;
+                                        heading: "Voice";
+                                        max-width: 16rem;
+                                        icon: @image-url("@lucide/audio-lines.svg");
+                                        model: [
+                                            { title: "Auto (by language)", description: "Default voice for the chosen language" },
+                                            { title: "Japanese — Female (Alpha)", description: "jf_alpha" },
+                                            { title: "Japanese — Female (Gongitsune)", description: "jf_gongitsune" },
+                                            { title: "Japanese — Male (Kumo)", description: "jm_kumo" },
+                                            { title: "English — Female (Heart)", description: "af_heart" },
+                                        ];
+                                        current-index: Preferences.tts-voice == "jf_alpha" ? 1
+                                            : Preferences.tts-voice == "jf_gongitsune" ? 2
+                                            : Preferences.tts-voice == "jm_kumo" ? 3
+                                            : Preferences.tts-voice == "af_heart" ? 4
+                                            : 0;
+                                        selected(index) => {
+                                            Preferences.set-tts-voice(
+                                                index == 1 ? "jf_alpha"
+                                                : index == 2 ? "jf_gongitsune"
+                                                : index == 3 ? "jm_kumo"
+                                                : index == 4 ? "af_heart"
+                                                : ""
+                                            );
+                                        }
+                                    }
+                                }
+                                RowDivider {}
+                                WideSettingRow {
+                                    title: "Engine";
+                                    detail: Preferences.tts-engines.length > 0
+                                        ? "Local text-to-speech backend."
+                                        : "No built-in speech engine found. Build edualc-speech, install espeak-ng, or set a custom command below.";
+                                    if Preferences.tts-engines.length > 0: FlexboxLayout {
+                                        flex-direction: FlexboxLayoutDirection.row;
+                                        flex-wrap: FlexboxLayoutWrap.wrap;
+                                        alignment: LayoutAlignment.start;
+                                        spacing: Theme.space-xs;
+                                        for engine[index] in Preferences.tts-engines: OptionChip {
+                                            enabled: Preferences.tts-enabled;
+                                            label: engine;
+                                            chosen: index == Preferences.tts-engine-index;
+                                            clicked => { Preferences.choose-tts-engine(index); }
+                                        }
+                                    }
+                                }
+                                RowDivider {}
+                                WideSettingRow {
+                                    title: "Custom voice / command";
+                                    detail: "Optional voice ID (e.g. Kyoko, VOICEVOX speaker) or custom command reading text from stdin.";
+                                    Field {
+                                        enabled: Preferences.tts-enabled;
+                                        property <string> saved: Preferences.tts-voice;
+                                        changed saved => { self.text = self.saved; }
+                                        init => { self.text = Preferences.tts-voice; }
+                                        placeholder: "Custom voice or speaker ID (optional)";
+                                        accepted(text) => { Preferences.set-tts-voice(text); }
+                                        changed has-focus => {
+                                            if !self.has-focus && self.text != Preferences.tts-voice {
+                                                Preferences.set-tts-voice(self.text);
+                                            }
+                                        }
+                                    }
+                                    Field {
+                                        enabled: Preferences.tts-enabled;
+                                        property <string> saved: Preferences.tts-command;
+                                        changed saved => { self.text = self.saved; }
+                                        init => { self.text = Preferences.tts-command; }
+                                        placeholder: "Custom speech command (reads text from stdin)";
+                                        accepted(text) => { Preferences.set-tts-command(text); }
+                                        changed has-focus => {
+                                            if !self.has-focus && self.text != Preferences.tts-command {
+                                                Preferences.set-tts-command(self.text);
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                    Rectangle {
-                        height: Theme.space-m;
-                    }
-                    Heading {
-                        text: "Speech output (TTS)";
-                    }
-                    Explanation {
-                        text: "Opt-in. Adds a read-aloud button to assistant answers and optional automatic reading. Code blocks are skipped.";
-                    }
-                    Choice {
-                        title: "Enabled";
-                        chosen: Preferences.tts-enabled;
-                        clicked => { Preferences.set-tts-enabled(true); }
-                    }
-                    Choice {
-                        title: "Off";
-                        chosen: !Preferences.tts-enabled;
-                        clicked => { Preferences.set-tts-enabled(false); }
-                    }
-                    if Preferences.tts-enabled: VerticalLayout {
-                        spacing: Theme.space-xs;
-                        Explanation {
-                            text: "When a turn finishes:";
+
+                    // ── Account ──────────────────────────────────────────────────────────
+                    if root.shown-tab == SettingsTab.account: VerticalLayout {
+                        spacing: Theme.space-l;
+                        if root.knows-account: SettingsGroup {
+                            heading: Session.sign-in == SignInState.signed-in ? "Signed in"
+                                : Session.sign-in == SignInState.signed-out ? "Account (not signed in)" : "Account";
+                            for line in [
+                                { label: "Email", value: Session.email },
+                                { label: "Organization", value: Session.organization },
+                                { label: "Provider", value: Session.provider },
+                                { label: Session.program, value: Session.version },
+                                { label: "This session", value: Session.cost },
+                            ]: HorizontalLayout {
+                                padding-left: Theme.space-m;
+                                padding-right: Theme.space-m;
+                                padding-top: line.value != "" ? Theme.space-s : 0px;
+                                padding-bottom: line.value != "" ? Theme.space-s : 0px;
+                                spacing: Theme.space-s;
+                                visible: line.value != "";
+                                height: line.value != "" ? self.preferred-height : 0px;
+                                Small {
+                                    text: line.label;
+                                    width: min(8.5rem, page.width * 38%);
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: line.value;
+                                    color: Theme.text;
+                                    font-size: 1rem * Theme.small;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                }
+                            }
                         }
-                        Choice {
-                            title: "Read finished answers aloud";
-                            chosen: Preferences.tts-auto-read;
-                            clicked => { Preferences.set-tts-auto-read(true); }
+                        SettingsGroup {
+                            heading: "Anthropic API key";
+                            WideSettingRow {
+                                detail: "For Claude Code sessions billed per token. Kept in your keyring.";
+                                HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    api-key := Field {
+                                        secret: true;
+                                        horizontal-stretch: 1;
+                                        min-width: 80px;
+                                        placeholder: Preferences.api-key-kept ? "New key" : "sk-ant-api…";
+                                        accepted(text) => {
+                                            if text != "" {
+                                                Preferences.store-api-key(text);
+                                                self.text = "";
+                                            }
+                                        }
+                                    }
+                                    TextButton {
+                                        text: "Keep";
+                                        enabled: api-key.text != "";
+                                        opacity: api-key.text != "" ? 1 : 0.72;
+                                        horizontal-stretch: 0;
+                                        may-shorten: true;
+                                        clicked => {
+                                            Preferences.store-api-key(api-key.text);
+                                            api-key.text = "";
+                                        }
+                                    }
+                                    if Preferences.api-key-kept: TextButton {
+                                        text: "Remove";
+                                        danger: true;
+                                        horizontal-stretch: 0;
+                                        may-shorten: true;
+                                        clicked => { Preferences.remove-api-key(); }
+                                    }
+                                }
+                                if Preferences.api-key-note != "": Small {
+                                    text: Preferences.api-key-note;
+                                    color: Theme.danger-text;
+                                    wrap: word-wrap;
+                                }
+                            }
                         }
-                        Choice {
-                            title: "Manual only";
-                            chosen: !Preferences.tts-auto-read;
-                            clicked => { Preferences.set-tts-auto-read(false); }
+                    }
+
+                    // ── Daemon ───────────────────────────────────────────────────────────
+                    if root.shown-tab == SettingsTab.daemon: VerticalLayout {
+                        spacing: Theme.space-l;
+                        SettingsGroup {
+                            heading: "edualc's daemon";
+                            WideSettingRow {
+                                title: "Shut down daemon";
+                                detail: "Runs every window's sessions. A new edualc version takes over after a shutdown, which ends all sessions.";
+                                FlexboxLayout {
+                                    flex-direction: FlexboxLayoutDirection.row;
+                                    flex-wrap: FlexboxLayoutWrap.wrap;
+                                    alignment: LayoutAlignment.start;
+                                    spacing: Theme.space-s;
+                                    TextButton {
+                                        text: !root.confirming-shutdown ? "Shut down edualc…"
+                                            : Preferences.running-sessions == 1 ? "End 1 session and shut down"
+                                            : "End " + Preferences.running-sessions + " sessions and shut down";
+                                        danger: true;
+                                        horizontal-stretch: 0;
+                                        may-shorten: true;
+                                        clicked => {
+                                            if root.confirming-shutdown {
+                                                root.confirming-shutdown = false;
+                                                Preferences.shut-down();
+                                            } else {
+                                                root.confirming-shutdown = true;
+                                            }
+                                        }
+                                    }
+                                    if root.confirming-shutdown: TextButton {
+                                        text: "Cancel";
+                                        horizontal-stretch: 0;
+                                        clicked => { root.confirming-shutdown = false; }
+                                    }
+                                }
+                            }
                         }
-                        Explanation {
-                            text: "Language:";
-                        }
+                    }
+
+                    // ── Doctor ───────────────────────────────────────────────────────────
+                    if root.shown-tab == SettingsTab.doctor: VerticalLayout {
+                        spacing: Theme.space-l;
                         HorizontalLayout {
-                            alignment: start;
-                            MenuButton {
-                                below: true;
-                                heading: "Speech output language";
-                                model: Preferences.speech-languages;
-                                current-index: Preferences.tts-language-index;
-                                max-width: 18rem;
-                                icon: @image-url("@lucide/languages.svg");
-                                selected(index) => { Preferences.choose-tts-language(index); }
-                            }
-                        }
-                        Explanation {
-                            text: Preferences.tts-engines.length > 0
-                                ? "Engine:"
-                                : "No built-in speech engine was found on PATH. Install espeak-ng or spd-say, or set a custom command below (text on stdin, EDUALC_TTS_LANG and EDUALC_TTS_VOICE set).";
-                        }
-                        for engine[index] in Preferences.tts-engines: Choice {
-                            title: engine;
-                            chosen: index == Preferences.tts-engine-index;
-                            clicked => { Preferences.choose-tts-engine(index); }
-                        }
-                        Explanation {
-                            text: "Voice:";
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            MenuButton {
-                                below: true;
-                                heading: "Voice";
-                                model: [
-                                    { title: "Auto (by language)", description: "Default voice for the chosen language" },
-                                    { title: "Japanese — Female (Alpha)", description: "jf_alpha" },
-                                    { title: "Japanese — Female (Gongitsune)", description: "jf_gongitsune" },
-                                    { title: "Japanese — Male (Kumo)", description: "jm_kumo" },
-                                    { title: "English — Female (Heart)", description: "af_heart" },
-                                ];
-                                current-index: Preferences.tts-voice == "jf_alpha" ? 1
-                                    : Preferences.tts-voice == "jf_gongitsune" ? 2
-                                    : Preferences.tts-voice == "jm_kumo" ? 3
-                                    : Preferences.tts-voice == "af_heart" ? 4
-                                    : 0;
-                                max-width: 20rem;
-                                icon: @image-url("@lucide/audio-lines.svg");
-                                selected(index) => {
-                                    Preferences.set-tts-voice(
-                                        index == 1 ? "jf_alpha"
-                                        : index == 2 ? "jf_gongitsune"
-                                        : index == 3 ? "jm_kumo"
-                                        : index == 4 ? "af_heart"
-                                        : ""
-                                    );
-                                }
-                            }
-                        }
-                        Field {
-                            property <string> saved: Preferences.tts-voice;
-                            changed saved => { self.text = self.saved; }
-                            init => { self.text = Preferences.tts-voice; }
-                            placeholder: "Custom voice / speaker ID (optional, for external engines)";
-                            accepted(text) => { Preferences.set-tts-voice(text); }
-                            changed has-focus => {
-                                if !self.has-focus && self.text != Preferences.tts-voice {
-                                    Preferences.set-tts-voice(self.text);
-                                }
-                            }
-                        }
-                        Field {
-                            property <string> saved: Preferences.tts-command;
-                            changed saved => { self.text = self.saved; }
-                            init => { self.text = Preferences.tts-command; }
-                            placeholder: "Custom speech command (reads text from stdin)";
-                            accepted(text) => { Preferences.set-tts-command(text); }
-                            changed has-focus => {
-                                if !self.has-focus && self.text != Preferences.tts-command {
-                                    Preferences.set-tts-command(self.text);
-                                }
-                            }
-                        }
-                    }
-                }
-                if root.shown-tab == SettingsTab.account: VerticalLayout {
-                    spacing: Theme.space-xs;
-                    if root.knows-account: Heading {
-                        text: Session.sign-in == SignInState.signed-in ? "Signed in"
-                            : Session.sign-in == SignInState.signed-out ? "Account (not signed in)" : "Account";
-                    }
-                    if root.knows-account: VerticalLayout {
-                        spacing: Theme.space-xs;
-                        for line in [
-                            { label: "Email", value: Session.email },
-                            { label: "Organization", value: Session.organization },
-                            { label: "Provider", value: Session.provider },
-                            { label: Session.program, value: Session.version },
-                            { label: "This session", value: Session.cost },
-                        ]: HorizontalLayout {
                             spacing: Theme.space-s;
-                            visible: line.value != "";
-                            height: line.value != "" ? self.preferred-height : 0;
                             Small {
-                                text: line.label;
-                                width: min(8.5rem, page.width * 38%);
-                                overflow: elide;
-                                vertical-alignment: center;
-                            }
-                            Text {
-                                text: line.value;
-                                color: Theme.text;
-                                font-size: 1rem * Theme.small;
-                                overflow: elide;
-                                vertical-alignment: center;
+                                text: Preferences.doctor-loading ? "Looking…" : "Daemon: " + Preferences.doctor-daemon;
                                 horizontal-stretch: 1;
-                                min-width: 0px;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            IconButton {
+                                icon: @image-url("@lucide/refresh-cw.svg");
+                                label: "Look again";
+                                clicked => { Preferences.load-doctor(); }
                             }
                         }
-                    }
-                    if root.knows-account: Rectangle {
-                        height: Theme.space-m;
-                    }
-                    Heading {
-                        text: "Anthropic API key";
-                    }
-                    Explanation {
-                        text: "For Claude Code sessions billed per token. Kept in your keyring.";
-                    }
-                    HorizontalLayout {
-                        spacing: Theme.space-s;
-                        api-key := Field {
-                            secret: true;
-                            horizontal-stretch: 1;
-                            min-width: 80px;
-                            placeholder: Preferences.api-key-kept ? "New key" : "sk-ant-api…";
-                            accepted(text) => {
-                                if text != "" {
-                                    Preferences.store-api-key(text);
-                                    self.text = "";
+                        SettingsGroup {
+                            heading: "Programs";
+                            for row in Preferences.doctor-programs: DoctorLine {
+                                entry: row;
+                            }
+                        }
+                        SettingsGroup {
+                            heading: "Editors";
+                            for row in Preferences.doctor-editors: DoctorLine {
+                                entry: row;
+                            }
+                        }
+                        SettingsGroup {
+                            heading: "Speech output (TTS)";
+                            for row in Preferences.doctor-tts: DoctorLine {
+                                entry: row;
+                            }
+                        }
+                        SettingsGroup {
+                            heading: "Speech input (STT)";
+                            for row in Preferences.doctor-stt: DoctorLine {
+                                entry: row;
+                            }
+                        }
+                        SettingsGroup {
+                            heading: "Files";
+                            for row in Preferences.doctor-files: DoctorLine {
+                                entry: row;
+                            }
+                            if Preferences.can-open-config && Preferences.open-in != "": WideSettingRow {
+                                HorizontalLayout {
+                                    alignment: start;
+                                    TextButton {
+                                        text: "Open config.toml";
+                                        horizontal-stretch: 0;
+                                        may-shorten: true;
+                                        clicked => { Preferences.open-config(); }
+                                    }
                                 }
                             }
-                        }
-                        TextButton {
-                            text: "Keep";
-                            enabled: api-key.text != "";
-                            opacity: api-key.text != "" ? 1 : 0.72;
-                            horizontal-stretch: 0;
-                            may-shorten: true;
-                            clicked => {
-                                Preferences.store-api-key(api-key.text);
-                                api-key.text = "";
-                            }
-                        }
-                        if Preferences.api-key-kept: TextButton {
-                            text: "Remove";
-                            danger: true;
-                            horizontal-stretch: 0;
-                            may-shorten: true;
-                            clicked => { Preferences.remove-api-key(); }
-                        }
-                    }
-                    if Preferences.api-key-note != "": Explanation {
-                        text: Preferences.api-key-note;
-                        color: Theme.danger-text;
-                    }
-                }
-                if root.shown-tab == SettingsTab.daemon: VerticalLayout {
-                    spacing: Theme.space-xs;
-                    Heading {
-                        text: "edualc's daemon";
-                    }
-                    Explanation {
-                        text: "Runs every window's sessions. A new edualc version takes over after a shutdown, which ends all sessions.";
-                    }
-                    FlexboxLayout {
-                        flex-direction: FlexboxLayoutDirection.row;
-                        flex-wrap: FlexboxLayoutWrap.wrap;
-                        alignment: LayoutAlignment.start;
-                        spacing: Theme.space-s;
-                        TextButton {
-                            text: !root.confirming-shutdown ? "Shut down edualc…"
-                                : Preferences.running-sessions == 1 ? "End 1 session and shut down"
-                                : "End " + Preferences.running-sessions + " sessions and shut down";
-                            danger: true;
-                            horizontal-stretch: 0;
-                            may-shorten: true;
-                            clicked => {
-                                if root.confirming-shutdown {
-                                    root.confirming-shutdown = false;
-                                    Preferences.shut-down();
-                                } else {
-                                    root.confirming-shutdown = true;
-                                }
-                            }
-                        }
-                        if root.confirming-shutdown: TextButton {
-                            text: "Cancel";
-                            horizontal-stretch: 0;
-                            clicked => { root.confirming-shutdown = false; }
-                        }
-                    }
-                }
-                if root.shown-tab == SettingsTab.doctor: VerticalLayout {
-                    spacing: Theme.space-xs;
-                    HorizontalLayout {
-                        spacing: Theme.space-s;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            min-width: 0px;
-                            spacing: Theme.space-xs;
-                            Heading {
-                                text: "Programs";
-                            }
-                            Explanation {
-                                text: Preferences.doctor-loading ? "Looking…" : "As edualc's daemon finds them, at " + Preferences.doctor-daemon;
-                            }
-                        }
-                        IconButton {
-                            icon: @image-url("@lucide/refresh-cw.svg");
-                            label: "Look again";
-                            y: 0px;
-                            clicked => { Preferences.load-doctor(); }
-                        }
-                    }
-                    for row in Preferences.doctor-programs: DoctorLine {
-                        entry: row;
-                    }
-                    Rectangle {
-                        height: Theme.space-m;
-                    }
-                    Heading {
-                        text: "Editors";
-                    }
-                    Explanation {
-                        text: "As this window found them when it opened.";
-                    }
-                    for row in Preferences.doctor-editors: DoctorLine {
-                        entry: row;
-                    }
-                    Rectangle {
-                        height: Theme.space-m;
-                    }
-                    Heading {
-                        text: "Speech output (TTS)";
-                    }
-                    for row in Preferences.doctor-tts: DoctorLine {
-                        entry: row;
-                    }
-                    Rectangle {
-                        height: Theme.space-m;
-                    }
-                    Heading {
-                        text: "Speech input (STT)";
-                    }
-                    for row in Preferences.doctor-stt: DoctorLine {
-                        entry: row;
-                    }
-                    Rectangle {
-                        height: Theme.space-m;
-                    }
-                    Heading {
-                        text: "Files";
-                    }
-                    for row in Preferences.doctor-files: DoctorLine {
-                        entry: row;
-                    }
-                    if Preferences.can-open-config && Preferences.open-in != "": HorizontalLayout {
-                        alignment: start;
-                        TextButton {
-                            text: "Open config.toml";
-                            horizontal-stretch: 0;
-                            may-shorten: true;
-                            clicked => { Preferences.open-config(); }
                         }
                     }
                 }

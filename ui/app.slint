@@ -4280,10 +4280,10 @@ export component AppWindow inherits Window {
                 scroll-event(event) => { return accept; }
             }
             Rectangle {
-                width: min(parent.width - 2 * Theme.space-xl, 680px);
-                height: min(parent.height - 2 * Theme.space-xl, settings.preferred-height);
+                width: min(parent.width - 2 * Theme.space-xl, 920px);
+                height: min(parent.height - 2 * Theme.space-xl, 700px);
                 x: (parent.width - self.width) / 2;
-                y: Theme.space-xl;
+                y: (parent.height - self.height) / 2;
                 background: Theme.surface;
                 border-radius: Theme.radius-l;
                 border-width: 1px;
@@ -4291,6 +4291,7 @@ export component AppWindow inherits Window {
                 drop-shadow-blur: 24px;
                 drop-shadow-color: Theme.shadow;
                 clip: true;
+                animate width, height { duration: Motion.medium; easing: ease-out; }
                 // Clicks on the panel stay with it.
                 TouchArea { }
                 settings := SettingsPanel {
