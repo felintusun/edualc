@@ -1,0 +1,15 @@
+# zip 7.4.0 is pulled in by candle-core 0.10 / any-tts 0.2 in edualc-speech.
+# edualc-speech only reads SHA-256-verified PyTorch .pth tensors in memory inside a read-only
+# Landlock + seccomp sandbox (never calls extract(), ZipStreamReader, AES, or legacy decoders).
+# Patched versions require zip >= 9.0.5 (major upgrade upstream in candle-core / any-tts).
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0367",
+  "RUSTSEC-2026-0368",
+  "RUSTSEC-2026-0369",
+  "RUSTSEC-2026-0429",
+  "RUSTSEC-2026-0545",
+  "RUSTSEC-2026-0546",
+  "RUSTSEC-2026-0547",
+  "RUSTSEC-2026-0548",
+]

@@ -68,12 +68,9 @@ pub struct Settings {
     pub stt_language: SpeechLanguage,
     /// Domain preset priming Whisper's `<|startofprev|>` decoder prompt.
     pub stt_domain: SttDomain,
-    /// Optional speech strings (voice name, custom TTS/STT commands), stored compactly so
-    /// [`Settings`] stays small on the wire.
+    /// Optional speech strings (voice name, custom TTS/STT commands, per-project STT topics),
+    /// stored compactly so [`Settings`] stays small on the wire and inside `FromDaemon::Hello`.
     pub(crate) speech_text: Vec<(SpeechText, String)>,
-    /// Optional per-project topic/lingo hints for speech-to-text, keyed by project folder.
-    #[cfg_attr(test, generator(crate::ipc::generate::project_topics()))]
-    pub stt_project_topics: BTreeMap<PathBuf, String>,
     /// Project folders pinned, hidden or removed on the start page.
     #[cfg_attr(test, generator(crate::ipc::generate::project_marks()))]
     pub project_marks: BTreeMap<PathBuf, ProjectMark>,
@@ -93,12 +90,13 @@ pub struct Settings {
 
 /// Which optional speech string a [`Settings::speech_text`] entry holds.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SpeechText {
     TtsVoice,
     TtsCommand,
     SttCommand,
+    SttProjectTopic(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
 }
 
 /// A session you have open, and the project folder it was opened in.
@@ -225,7 +223,6 @@ impl Default for Settings {
             stt_language: SpeechLanguage::default(),
             stt_domain: SttDomain::default(),
             speech_text: Vec::new(),
-            stt_project_topics: BTreeMap::new(),
             project_marks: BTreeMap::new(),
             project_sort: ProjectSort::default(),
             show_hidden_projects: false,
@@ -286,22 +283,25 @@ impl Settings {
 
     /// Returns the optional voice or speaker name for speech output.
     pub fn tts_voice(&self) -> Option<&str> {
-        self.speech_value(SpeechText::TtsVoice)
+        self.speech_value(&SpeechText::TtsVoice)
     }
 
     /// Returns the custom speech output command, if configured.
     pub fn tts_command(&self) -> Option<&str> {
-        self.speech_value(SpeechText::TtsCommand)
+        self.speech_value(&SpeechText::TtsCommand)
     }
 
     /// Returns the custom speech-to-text command, if configured.
     pub fn stt_command(&self) -> Option<&str> {
-        self.speech_value(SpeechText::SttCommand)
+        self.speech_value(&SpeechText::SttCommand)
     }
 
     /// Returns the per-project speech-to-text topic/lingo hint for `folder`, if set.
     pub fn stt_project_topic(&self, folder: &Path) -> Option<&str> {
-        self.stt_project_topics.get(folder).map(String::as_str)
+        self.speech_text
+            .iter()
+            .find(|(k, _)| matches!(k, SpeechText::SttProjectTopic(path) if path == folder))
+            .map(|(_, value)| value.as_str())
     }
 
     /// Returns the language new sessions should ask the model to reply in, when speech output is
@@ -313,15 +313,15 @@ impl Settings {
             .then_some(self.tts_language)
     }
 
-    fn speech_value(&self, key: SpeechText) -> Option<&str> {
+    fn speech_value(&self, key: &SpeechText) -> Option<&str> {
         self.speech_text
             .iter()
-            .find(|(k, _)| *k == key)
+            .find(|(k, _)| k == key)
             .map(|(_, value)| value.as_str())
     }
 
     fn set_speech_value(&mut self, key: SpeechText, value: Option<String>) {
-        self.speech_text.retain(|(k, _)| *k != key);
+        self.speech_text.retain(|(k, _)| k != &key);
         if let Some(trimmed) = value
             .map(|text| text.trim().to_owned())
             .filter(|text| !text.is_empty())
@@ -447,24 +447,15 @@ impl Settings {
             Change::SttLanguage(language) => self.stt_language = language,
             Change::SttDomain(domain) => self.stt_domain = domain,
             Change::SttProjectTopic { folder, topic } => {
-                match topic
-                    .map(|text| text.trim().to_owned())
-                    .filter(|text| !text.is_empty())
-                {
-                    Some(text) => {
-                        self.stt_project_topics.insert(folder, text);
-                    }
-                    None => {
-                        self.stt_project_topics.remove(&folder);
-                    }
-                }
+                self.set_speech_value(SpeechText::SttProjectTopic(folder), topic);
             }
             Change::SttCommand(command) => self.set_speech_value(SpeechText::SttCommand, command),
             Change::TogglePinProject(folder) => self.toggle_mark(folder, ProjectMark::Pinned),
             Change::ToggleHideProject(folder) => self.toggle_mark(folder, ProjectMark::Hidden),
             Change::RemoveProject(folder) => {
                 self.recent_projects.retain(|recent| recent.path != folder);
-                self.stt_project_topics.remove(&folder);
+                self.speech_text
+                    .retain(|(k, _)| !matches!(k, SpeechText::SttProjectTopic(p) if p == &folder));
                 self.project_marks.insert(folder, ProjectMark::Removed);
             }
             Change::ProjectSort(sort) => self.project_sort = sort,
@@ -615,7 +606,14 @@ impl From<&Settings> for State {
             composer_height_px: settings.composer_height_px,
             not_for_claude_code: settings.not_for_claude_code.clone(),
             project_marks: settings.project_marks.clone(),
-            stt_project_topics: settings.stt_project_topics.clone(),
+            stt_project_topics: settings
+                .speech_text
+                .iter()
+                .filter_map(|(key, value)| match key {
+                    SpeechText::SttProjectTopic(path) => Some((path.clone(), value.clone())),
+                    SpeechText::TtsVoice | SpeechText::TtsCommand | SpeechText::SttCommand => None,
+                })
+                .collect(),
             show_hidden_projects: settings.show_hidden_projects,
             show_all_projects: settings.show_all_projects,
             recent_projects: settings.recent_projects.clone(),
@@ -651,7 +649,6 @@ impl Settings {
             stt_language: config.stt_language,
             stt_domain: config.stt_domain,
             speech_text: Vec::new(),
-            stt_project_topics: state.stt_project_topics,
             project_marks: state.project_marks,
             project_sort: config.project_sort,
             show_hidden_projects: state.show_hidden_projects,
@@ -662,6 +659,9 @@ impl Settings {
         settings.set_speech_value(SpeechText::TtsVoice, config.tts_voice);
         settings.set_speech_value(SpeechText::TtsCommand, config.tts_command);
         settings.set_speech_value(SpeechText::SttCommand, config.stt_command);
+        for (folder, topic) in state.stt_project_topics {
+            settings.set_speech_value(SpeechText::SttProjectTopic(folder), Some(topic));
+        }
         settings
     }
 }
@@ -787,7 +787,6 @@ impl From<Legacy> for Settings {
             stt_language: SpeechLanguage::default(),
             stt_domain: SttDomain::default(),
             speech_text: Vec::new(),
-            stt_project_topics: BTreeMap::new(),
             project_marks,
             project_sort: legacy.project_sort,
             show_hidden_projects: legacy.show_hidden_projects,

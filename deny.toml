@@ -29,6 +29,17 @@ ignore = [
   { id = "RUSTSEC-2024-0436", reason = "paste, unmaintained: a proc-macro of image's AVIF and EXR decoders, which dioxus-desktop turns on" },
   { id = "RUSTSEC-2025-0057", reason = "fxhash, unmaintained: the selectors crate in kuchikiki, which wry's Android backend parses HTML with" },
   { id = "RUSTSEC-2024-0370", reason = "proc-macro-error, unmaintained: gtk-rs 0.18's macros, wry's Linux backend, which edualc never builds (its `mobile` feature is Android's)" },
+  # zip 7.4.0 via candle-core 0.10 / any-tts 0.2 in edualc-speech: only reads SHA-256-verified
+  # PyTorch .pth tensors in memory inside a Landlock + seccomp sandbox (never calls extract(),
+  # AES, or legacy decoders); patched versions require zip >= 9.0.5.
+  { id = "RUSTSEC-2026-0367", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never calls extract(); reads SHA-256-verified .pth weights in memory" },
+  { id = "RUSTSEC-2026-0368", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never calls extract(); reads SHA-256-verified .pth weights in memory" },
+  { id = "RUSTSEC-2026-0369", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never calls extract(); reads SHA-256-verified .pth weights in memory" },
+  { id = "RUSTSEC-2026-0429", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never calls extract(); reads SHA-256-verified .pth weights in memory" },
+  { id = "RUSTSEC-2026-0545", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never reads AES-encrypted zip entries" },
+  { id = "RUSTSEC-2026-0546", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never calls extract(); reads SHA-256-verified .pth weights in memory" },
+  { id = "RUSTSEC-2026-0547", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never reads legacy Shrink/Reduce/Implode entries" },
+  { id = "RUSTSEC-2026-0548", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never uses ZipStreamReader" },
 ]
 
 [licenses]
