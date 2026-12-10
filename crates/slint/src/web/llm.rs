@@ -1,6 +1,6 @@
 //! Bridge to the optional in-browser WebGPU language model (`globalThis.__edualcLlm` in
-//! `web/index.html`). When loaded by the user, prompts stream real tokens from the sandboxed
-//! browser model instead of the scripted demo.
+//! `web/index.html`). When loaded by the user, prompts stream real tokens from the browser model
+//! instead of the scripted demo.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -15,27 +15,30 @@ use crate::agent::{self, Output};
 use crate::app::{Event, Mode, PermissionMode};
 use crate::external::wire::{
     ApiMessage, ContentBlock, Delta, MessageStart, ModelUsage, ResultKind, StreamEvent, System,
-    TurnResult, Usage,
+    TurnResult, Usage, UserContent, UserLine,
 };
 use crate::ids::{MessageId, SessionId};
 use crate::ipc::Generation;
 
+const SENTINEL_DONE: &str = "\u{0000}DONE";
+const SENTINEL_ABORTED: &str = "\u{0000}ABORTED";
+
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(js_namespace = ["globalThis", "__edualcLlm"], js_name = isReady)]
-    fn js_is_ready() -> bool;
+    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = isReady)]
+    fn js_is_ready() -> Result<bool, JsValue>;
 
-    #[wasm_bindgen(js_namespace = ["globalThis", "__edualcLlm"], js_name = modelName)]
-    fn js_model_name() -> String;
+    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = modelName)]
+    fn js_model_name() -> Result<String, JsValue>;
 
-    #[wasm_bindgen(js_namespace = ["globalThis", "__edualcLlm"], js_name = startTurn)]
-    fn js_start_turn(messages_json: &str) -> js_sys::Promise;
+    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = startTurn)]
+    fn js_start_turn(turn_id: u32, messages_json: &str) -> Result<js_sys::Promise, JsValue>;
 
-    #[wasm_bindgen(js_namespace = ["globalThis", "__edualcLlm"], js_name = nextChunk)]
-    fn js_next_chunk() -> js_sys::Promise;
+    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = nextChunk)]
+    fn js_next_chunk(turn_id: u32) -> Result<js_sys::Promise, JsValue>;
 
-    #[wasm_bindgen(js_namespace = ["globalThis", "__edualcLlm"], js_name = abortTurn)]
-    fn js_abort_turn();
+    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = abortTurn)]
+    fn js_abort_turn(turn_id: u32) -> Result<(), JsValue>;
 }
 
 /// Role of a message in the OpenAI-compatible chat history sent to WebLLM.
@@ -54,38 +57,47 @@ pub(super) struct ChatMessage {
     pub(super) content: String,
 }
 
+/// How an in-browser WebGPU turn ended.
+#[derive(Debug)]
+pub(super) enum TurnOutcome {
+    Completed(String),
+    Aborted,
+    Failed,
+}
+
 /// Returns whether the user has loaded the in-browser WebGPU model.
 pub(super) fn is_ready() -> bool {
-    js_is_ready()
+    js_is_ready().unwrap_or(false)
 }
 
-/// Aborts any in-flight generation in the WebGPU worker.
-pub(super) fn abort() {
-    js_abort_turn();
+/// Aborts a specific in-flight turn in the WebGPU worker.
+pub(super) fn abort(turn_id: u32) {
+    let _aborted = js_abort_turn(turn_id);
 }
 
-/// Builds the initial system message describing the sandboxed browser environment.
+/// Builds the initial system message describing the browser demo environment.
 pub(super) fn system_message(cwd: &std::path::Path) -> ChatMessage {
     ChatMessage {
         role: Role::System,
         content: format!(
-            "You are a helpful coding assistant running locally inside the user's browser via WebGPU (sandboxed inside the edualc WebAssembly demo, with no network or disk access). The active demo folder is {}. Keep replies clear, accurate, and concise.",
+            "You are a helpful coding assistant running locally inside the user's browser via WebGPU in the edualc WebAssembly demo (with no disk access or live tools). The active demo folder is {}. Keep replies clear, accurate, and concise.",
             cwd.display()
         ),
     }
 }
 
-/// Runs one live WebGPU turn, streaming `StreamEvent` deltas directly into `events` and returning
-/// the final assistant text on completion.
+/// Runs one live WebGPU turn, streaming `StreamEvent` deltas directly into `events` and reporting
+/// the final outcome on `done`.
 pub(super) async fn run_turn(
     key: Generation,
+    turn_id: u32,
     session_id: SessionId,
     cwd: PathBuf,
     messages: Vec<ChatMessage>,
     events: Sender<Event>,
-    done: Sender<(Generation, String)>,
+    done: Sender<(Generation, u32, TurnOutcome)>,
 ) {
-    let model = js_model_name();
+    let model = js_model_name().unwrap_or_else(|_| "webgpu-local".to_owned());
     let started = Instant::now();
     send_event(
         &events,
@@ -107,16 +119,26 @@ pub(super) async fn run_turn(
                 &model,
                 &format!("couldn't encode prompt: {error}"),
             );
+            let _sent = done.try_send((key, turn_id, TurnOutcome::Failed));
             return;
         }
     };
 
-    if let Err(error) = JsFuture::from(js_start_turn(&payload)).await {
+    let start_promise = match js_start_turn(turn_id, &payload) {
+        Ok(promise) => promise,
+        Err(error) => {
+            emit_error(&events, key, &model, &js_error_text(&error));
+            let _sent = done.try_send((key, turn_id, TurnOutcome::Failed));
+            return;
+        }
+    };
+    if let Err(error) = JsFuture::from(start_promise).await {
         emit_error(&events, key, &model, &js_error_text(&error));
+        let _sent = done.try_send((key, turn_id, TurnOutcome::Failed));
         return;
     }
 
-    let message_id = MessageId::from(format!("msg_webgpu_{}", started.elapsed().as_nanos()));
+    let message_id = MessageId::from(format!("msg_webgpu_{turn_id}"));
     send_event(
         &events,
         key,
@@ -145,12 +167,29 @@ pub(super) async fn run_turn(
 
     let mut full_text = String::new();
     let mut output_chunks = 0u64;
+    let mut was_aborted = false;
     loop {
-        match JsFuture::from(js_next_chunk()).await {
+        let next_promise = match js_next_chunk(turn_id) {
+            Ok(promise) => promise,
+            Err(error) => {
+                send_block_stop(&events, key);
+                emit_error(&events, key, &model, &js_error_text(&error));
+                let _sent = done.try_send((key, turn_id, TurnOutcome::Failed));
+                return;
+            }
+        };
+        match JsFuture::from(next_promise).await {
             Ok(value) => {
                 let Some(delta) = value.as_string() else {
                     break;
                 };
+                if delta == SENTINEL_DONE {
+                    break;
+                }
+                if delta == SENTINEL_ABORTED {
+                    was_aborted = true;
+                    break;
+                }
                 if delta.is_empty() {
                     continue;
                 }
@@ -169,28 +208,30 @@ pub(super) async fn run_turn(
                 );
             }
             Err(error) => {
-                send_event(
-                    &events,
-                    key,
-                    &agent::Event::Stream {
-                        event: StreamEvent::ContentBlockStop { index: 0 },
-                        parent_tool_use_id: None,
-                    },
-                );
+                send_block_stop(&events, key);
                 emit_error(&events, key, &model, &js_error_text(&error));
+                let _sent = done.try_send((key, turn_id, TurnOutcome::Failed));
                 return;
             }
         }
     }
 
-    send_event(
-        &events,
-        key,
-        &agent::Event::Stream {
-            event: StreamEvent::ContentBlockStop { index: 0 },
-            parent_tool_use_id: None,
-        },
-    );
+    send_block_stop(&events, key);
+
+    if was_aborted {
+        send_event(
+            &events,
+            key,
+            &agent::Event::User(UserLine::of_session(UserContent::Blocks(vec![
+                ContentBlock::Text {
+                    text: "[Request interrupted by user]".to_owned(),
+                },
+            ]))),
+        );
+        emit_result(&events, key, model, "interrupted", 0, started);
+        let _sent = done.try_send((key, turn_id, TurnOutcome::Aborted));
+        return;
+    }
 
     let usage = Usage {
         input_tokens: 0,
@@ -213,14 +254,37 @@ pub(super) async fn run_turn(
             error: None,
         },
     );
+    emit_result(&events, key, model, &full_text, output_chunks, started);
+    let _sent = done.try_send((key, turn_id, TurnOutcome::Completed(full_text)));
+}
+
+fn send_block_stop(events: &Sender<Event>, key: Generation) {
+    send_event(
+        events,
+        key,
+        &agent::Event::Stream {
+            event: StreamEvent::ContentBlockStop { index: 0 },
+            parent_tool_use_id: None,
+        },
+    );
+}
+
+fn emit_result(
+    events: &Sender<Event>,
+    key: Generation,
+    model: String,
+    text: &str,
+    output_tokens: u64,
+    started: Instant,
+) {
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     send_event(
-        &events,
+        events,
         key,
         &agent::Event::Result(TurnResult {
             subtype: ResultKind::Success,
             is_error: false,
-            result: Some(full_text.clone()),
+            result: Some(text.to_owned()),
             errors: Vec::new(),
             total_cost_usd: Some(0.0),
             model_usage: HashMap::from([(
@@ -231,11 +295,14 @@ pub(super) async fn run_turn(
             )]),
             api_error_status: None,
             duration_ms: Some(duration_ms),
-            usage,
+            usage: Usage {
+                input_tokens: 0,
+                cache_creation_input_tokens: 0,
+                cache_read_input_tokens: 0,
+                output_tokens,
+            },
         }),
     );
-
-    let _recorded = done.try_send((key, full_text));
 }
 
 fn emit_error(events: &Sender<Event>, key: Generation, model: &str, message: &str) {
@@ -279,5 +346,5 @@ fn js_error_text(value: &JsValue) -> String {
                 .ok()
                 .and_then(|msg| msg.as_string())
         })
-        .unwrap_or_else(|| format!("{value:?}"))
+        .unwrap_or_else(|| "In-browser model error.".to_owned())
 }

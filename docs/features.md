@@ -533,6 +533,15 @@ scaling, or KDE's), scaled for the screen.
 - Controls and rows grow with the text. In a narrow window, the top bar trims extra labels and the
   side panel gives way first.
 
+## Speech (opt-in)
+
+Speech input and speech output are off by default. Turn either on in Settings → Speech.
+
+- **Built-in sandboxed models (`edualc-speech`):** On Linux, the local helper runs Kokoro-82M (text-to-speech in English, Japanese, Chinese, Spanish, French, Hindi, Italian, and Portuguese) and Whisper (speech-to-text across 99 languages, with 48 kHz stereo center-focus filtering, RNNoise denoising, and 30 s window chunking) inside a Landlock + seccomp sandbox with read-only access to the model folder and no network or socket access. Run `edualc-speech download` once to fetch and SHA-256-verify the weights.
+- **Your own local setup:** Settings detects installed tools (`spd-say`, `espeak-ng`, `espeak`, macOS `say`, Windows Speech, `whisper-cli`, `whisper-cpp`, `whisper`) and always offers **Custom command** so you can plug in an existing local speech pipeline.
+- **Dictation and topic priming:** Click the microphone button in the composer to record with a live waveform meter; transcribed text is appended to your draft and never sent on its own. You can pick a domain preset (such as Programming, Law, Medicine, or Finance) and set per-project lingo hints to improve recognition of specialized terms.
+- **Agent replies in speech language:** Inside Speech output, turning on **Agent replies in this language** asks the model to answer in your chosen speech output language regardless of input language while keeping code, identifiers, file paths, and command output in their original form.
+
 ## The heron
 
 edualc's mascot is a heron (`assets/heron.svg`). It stands beside a new session and greets it. It

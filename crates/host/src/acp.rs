@@ -248,12 +248,18 @@ fn peer_messages() -> PeerMessages {
     }
 }
 
-/// Returns the reply language currently configured for speech output, if any.
+/// Returns the reply language currently configured for speech output, if `config.toml` can be
+/// read cleanly; `Err` preserves the session's existing reply language instead of clearing it.
 #[cfg(unix)]
-fn live_reply_language() -> Option<crate::tts::SpeechLanguage> {
-    settings::load()
-        .ok()
-        .and_then(|loaded| loaded.tts_reply_language())
+async fn live_reply_language() -> Option<Option<crate::tts::SpeechLanguage>> {
+    tokio::task::spawn_blocking(|| {
+        settings::load()
+            .ok()
+            .map(|loaded| loaded.tts_reply_language())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// What the loop is told.
@@ -371,10 +377,12 @@ async fn adapt(args: Args) -> Result<(), Error> {
             out.sync_status(&translator);
             continue;
         }
-        if matches!(said, Heard::Window(Some(_))) {
-            // Re-read the live speech reply language so switching language in Settings applies on
-            // the very next turn without needing to start a new session.
-            translator.set_reply_language(live_reply_language());
+        if matches!(said, Heard::Window(Some(_)))
+            && let Some(language) = live_reply_language().await
+        {
+            // Re-read the live speech reply language off the async loop so switching language in
+            // Settings applies on the next turn without blocking or clearing on transient errors.
+            translator.set_reply_language(language);
         }
         let ControlFlow::Continue(effects) = out.heard(&mut translator, said) else {
             break;

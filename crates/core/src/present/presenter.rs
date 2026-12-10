@@ -389,6 +389,11 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.tts_engine_index = chosen
             .and_then(|index| i32::try_from(index).ok())
             .unwrap_or(-1);
+        let chosen_engine = chosen.and_then(|index| offered.get(index).copied());
+        self.preferences.tts_engine_is_kokoro =
+            chosen_engine == Some(crate::tts::TtsEngine::Candle);
+        self.preferences.tts_engine_is_custom =
+            chosen_engine == Some(crate::tts::TtsEngine::Custom);
     }
 
     pub fn set_stt_enabled(&mut self, enabled: bool) {
@@ -424,6 +429,9 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.stt_engine_index = chosen
             .and_then(|index| i32::try_from(index).ok())
             .unwrap_or(-1);
+        let chosen_engine = chosen.and_then(|index| offered.get(index).copied());
+        self.preferences.stt_engine_is_custom =
+            chosen_engine == Some(crate::stt::SttEngine::Custom);
     }
 
     pub(crate) fn set_dictation_state(&mut self, state: crate::stt::DictationState) {
@@ -526,6 +534,19 @@ impl<F: Frontend> Presenter<F> {
                     .iter()
                     .find(|found| found.engine == engine)
                     .map(|found| &found.program);
+                if engine == crate::tts::TtsEngine::Candle
+                    && let Some(path) = program
+                    && !candle_kokoro_weights_present()
+                {
+                    return model::DoctorRow {
+                        label: engine.name().to_owned(),
+                        value: format!(
+                            "{} (missing weights — run `edualc-speech download`)",
+                            path.display()
+                        ),
+                        found: false,
+                    };
+                }
                 on_path(engine.name().to_owned(), program)
             })
             .collect();
@@ -536,6 +557,19 @@ impl<F: Frontend> Presenter<F> {
                     .iter()
                     .find(|found| found.engine == engine)
                     .map(|found| &found.program);
+                if engine == crate::stt::SttEngine::Candle
+                    && let Some(path) = program
+                    && !candle_whisper_weights_present()
+                {
+                    return model::DoctorRow {
+                        label: engine.name().to_owned(),
+                        value: format!(
+                            "{} (missing weights — run `edualc-speech download`)",
+                            path.display()
+                        ),
+                        found: false,
+                    };
+                }
                 on_path(engine.name().to_owned(), program)
             })
             .collect();
@@ -1207,6 +1241,35 @@ fn row_of(entries: &[Entry], index: usize) -> usize {
         .take(index)
         .filter(|entry| !entry.hidden)
         .count()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn candle_kokoro_weights_present() -> bool {
+    dirs::data_local_dir().is_some_and(|base| {
+        base.join("edualc/models/kokoro-82m/kokoro-v1_0.pth")
+            .is_file()
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn candle_kokoro_weights_present() -> bool {
+    false
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn candle_whisper_weights_present() -> bool {
+    dirs::data_local_dir().is_some_and(|base| {
+        base.join("edualc/models/whisper-small/model.safetensors")
+            .is_file()
+            || base
+                .join("edualc/models/whisper-base/model.safetensors")
+                .is_file()
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn candle_whisper_weights_present() -> bool {
+    false
 }
 
 #[cfg(test)]

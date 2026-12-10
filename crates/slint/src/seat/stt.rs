@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::app::Event;
+use crate::ids::DictationId;
 use crate::stt::{Recorder, SttEngine};
 use crate::tts::SpeechLanguage;
 
@@ -16,20 +17,20 @@ const WAVEFORM_BARS: usize = 56;
 
 enum Order {
     Start {
-        id: u64,
+        id: DictationId,
         engine: SttEngine,
         language: SpeechLanguage,
         prompt: Option<String>,
         custom_command: Option<String>,
     },
     Stop {
-        id: u64,
+        id: DictationId,
     },
     Cancel,
 }
 
 struct Recording {
-    id: u64,
+    id: DictationId,
     child: Child,
     pcm_rx: mpsc::Receiver<Vec<u8>>,
     sample_rate: u32,
@@ -56,7 +57,7 @@ impl Listener {
 
     pub(crate) fn start_dictation(
         &self,
-        id: u64,
+        id: DictationId,
         engine: SttEngine,
         language: SpeechLanguage,
         prompt: Option<String>,
@@ -77,7 +78,7 @@ impl Listener {
         }
     }
 
-    pub(crate) fn stop_dictation(&self, id: u64) {
+    pub(crate) fn stop_dictation(&self, id: DictationId) {
         if self.orders.send(Order::Stop { id }).is_err() {
             tracing::warn!("the speech-to-text thread is gone");
         }
@@ -90,11 +91,23 @@ impl Listener {
     }
 }
 
+/// Upper bound on transcript frame bytes read from `edualc-speech serve-stt`.
+const MAX_TRANSCRIPT_BYTES: usize = 64 * 1024;
+/// Upper bound on captured raw PCM bytes (~5.5 minutes at 48 kHz stereo 16-bit).
+const MAX_RECORDING_BYTES: usize = 64 * 1024 * 1024;
+
 /// A warm, Landlock-confined `edualc-speech serve-stt` process kept alive between dictations.
 struct CandleSttWorker {
     child: Child,
     stdin: ChildStdin,
     stdout: ChildStdout,
+}
+
+impl Drop for CandleSttWorker {
+    fn drop(&mut self) {
+        let _kill = self.child.kill();
+        let _wait = self.child.wait();
+    }
 }
 
 impl CandleSttWorker {
@@ -105,6 +118,8 @@ impl CandleSttWorker {
             .ok_or_else(|| "couldn't find edualc-speech helper binary".to_owned())?;
         let mut cmd = Command::new(&helper);
         cmd.arg("serve-stt")
+            .env_remove("HF_TOKEN")
+            .env_remove("HF_ENDPOINT")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -132,9 +147,11 @@ impl CandleSttWorker {
         prompt: Option<&str>,
     ) -> Result<String, String> {
         let lang_bytes = lang.unwrap_or("").as_bytes();
-        let lang_len = u32::try_from(lang_bytes.len()).unwrap_or(0);
+        let lang_len = u32::try_from(lang_bytes.len())
+            .map_err(|error| format!("language tag is too large: {error}"))?;
         let prompt_bytes = prompt.unwrap_or("").as_bytes();
-        let prompt_len = u32::try_from(prompt_bytes.len()).unwrap_or(0);
+        let prompt_len = u32::try_from(prompt_bytes.len())
+            .map_err(|error| format!("topic prompt is too large: {error}"))?;
         let wav_len = u32::try_from(wav_bytes.len())
             .map_err(|error| format!("recording is too large to transcribe: {error}"))?;
         self.stdin
@@ -151,7 +168,10 @@ impl CandleSttWorker {
         self.stdout
             .read_exact(&mut header)
             .map_err(|error| format!("couldn't read transcript from edualc-speech: {error}"))?;
-        let text_len = usize::try_from(u32::from_le_bytes(header)).unwrap_or(0);
+        let text_len = usize::try_from(u32::from_le_bytes(header)).unwrap_or(usize::MAX);
+        if text_len > MAX_TRANSCRIPT_BYTES {
+            return Err("edualc-speech returned an oversized transcript frame".to_owned());
+        }
         let mut buf = vec![0u8; text_len];
         self.stdout
             .read_exact(&mut buf)
@@ -159,9 +179,8 @@ impl CandleSttWorker {
         Ok(String::from_utf8_lossy(&buf).trim().to_owned())
     }
 
-    fn stop(mut self) {
-        let _kill = self.child.kill();
-        let _wait = self.child.wait();
+    fn stop(self) {
+        drop(self);
     }
 }
 
@@ -255,7 +274,7 @@ fn abort_recording(mut recording: Recording) {
 }
 
 fn start_recording(
-    id: u64,
+    id: DictationId,
     engine: SttEngine,
     language: SpeechLanguage,
     prompt: Option<String>,
@@ -356,7 +375,7 @@ fn start_recording(
 /// SNR-calibrated waveform bar levels every 25 ms, and returns all captured PCM bytes when the
 /// recorder closes stdout.
 fn capture_and_meter(
-    id: u64,
+    id: DictationId,
     mut stdout: ChildStdout,
     sample_rate: u32,
     channels: u16,
@@ -383,7 +402,11 @@ fn capture_and_meter(
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 let slice = buf.get(..n).unwrap_or(&[]);
-                all_pcm.extend_from_slice(slice);
+                let remaining = MAX_RECORDING_BYTES.saturating_sub(all_pcm.len());
+                if remaining > 0 {
+                    all_pcm
+                        .extend_from_slice(slice.get(..slice.len().min(remaining)).unwrap_or(&[]));
+                }
                 pending.extend_from_slice(slice);
                 while pending.len() >= chunk_bytes {
                     let level = meter.push_chunk(pending.get(..chunk_bytes).unwrap_or(&[]));
@@ -543,7 +566,7 @@ fn finish_recorder(child: &mut Child) {
 }
 
 fn transcribe(
-    id: u64,
+    id: DictationId,
     wav_bytes: &[u8],
     engine: SttEngine,
     language: SpeechLanguage,
@@ -571,14 +594,56 @@ fn transcribe(
         };
     }
 
-    // External CLI engines expect a WAV file on disk.
-    let audio_path =
-        std::env::temp_dir().join(format!("edualc-stt-{}-{id}.wav", std::process::id()));
-    std::fs::write(&audio_path, wav_bytes)
-        .map_err(|error| format!("couldn't write recorded audio: {error}"))?;
-    let outcome = transcribe_file(&audio_path, engine, language, prompt, custom_command);
-    remove_if_exists(&audio_path);
-    outcome
+    // External CLI engines expect a WAV file on disk; keep it inside a private 0700 directory
+    // removed on drop so other local users cannot read recordings or pre-plant symlinks.
+    let temp_dir = PrivateTempDir::create(id)?;
+    let audio_path = temp_dir.path.join("recording.wav");
+    write_private_file(&audio_path, wav_bytes)?;
+    transcribe_file(&audio_path, engine, language, prompt, custom_command)
+}
+
+struct PrivateTempDir {
+    path: std::path::PathBuf,
+}
+
+impl PrivateTempDir {
+    fn create(id: DictationId) -> Result<Self, String> {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let base = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(std::path::PathBuf::from)
+            .filter(|dir| dir.is_dir())
+            .unwrap_or_else(std::env::temp_dir);
+        let path = base.join(format!("edualc-stt-{}-{id}-{nonce:x}", std::process::id()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+            .create(&path)
+            .map_err(|error| format!("couldn't create private audio folder: {error}"))?;
+        Ok(Self { path })
+    }
+}
+
+impl Drop for PrivateTempDir {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_dir_all(&self.path) {
+            tracing::debug!(%error, path = %self.path.display(), "couldn't remove private audio folder");
+        }
+    }
+}
+
+fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut file = opts
+        .open(path)
+        .map_err(|error| format!("couldn't create recorded audio file: {error}"))?;
+    file.write_all(bytes)
+        .map_err(|error| format!("couldn't write recorded audio: {error}"))
 }
 
 fn transcribe_file(
@@ -612,9 +677,13 @@ fn transcribe_file(
             command.env("EDUALC_STT_AUDIO", audio_path);
             if let Some(lang) = language.iso_code() {
                 command.env("EDUALC_STT_LANG", lang);
+            } else {
+                command.env_remove("EDUALC_STT_LANG");
             }
             if let Some(prompt) = prompt {
                 command.env("EDUALC_STT_PROMPT", prompt);
+            } else {
+                command.env_remove("EDUALC_STT_PROMPT");
             }
             run_capture(&mut command, engine.name())
         }
@@ -629,7 +698,7 @@ fn transcribe_file(
                 command.args(["-l", lang]);
             }
             if let Some(prompt) = prompt {
-                command.args(["--prompt", prompt]);
+                command.arg(format!("--prompt={prompt}"));
             }
             run_capture(&mut command, engine.name())
         }
@@ -643,20 +712,19 @@ fn transcribe_file(
                 .map_or_else(std::env::temp_dir, Path::to_path_buf);
             let mut command = Command::new(&program);
             command
-                .arg(audio_path)
                 .args(["--output_format", "txt", "--output_dir"])
                 .arg(&out_dir);
             if let Some(lang) = language.iso_code() {
                 command.args(["--language", lang]);
             }
             if let Some(prompt) = prompt {
-                command.args(["--initial_prompt", prompt]);
+                command.arg(format!("--initial_prompt={prompt}"));
             }
+            command.arg("--").arg(audio_path);
             let _stdout = run_capture(&mut command, engine.name())?;
             let txt_path = audio_path.with_extension("txt");
             let text = std::fs::read_to_string(&txt_path)
                 .map_err(|error| format!("couldn't read whisper transcript: {error}"))?;
-            remove_if_exists(&txt_path);
             Ok(text.trim().to_owned())
         }
     }
@@ -679,12 +747,4 @@ fn run_capture(command: &mut Command, name: &str) -> Result<String, String> {
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-}
-
-fn remove_if_exists(path: &Path) {
-    if path.exists()
-        && let Err(error) = std::fs::remove_file(path)
-    {
-        tracing::debug!(%error, path = %path.display(), "couldn't remove temporary audio file");
-    }
 }

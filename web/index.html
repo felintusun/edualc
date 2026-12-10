@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;">
   <title>edualc demo</title>
   <link rel="icon" href="edualc.svg" type="image/svg+xml">
-  <meta name="description" content="edualc, a native Linux window for Claude Code, running in your browser on a demo project. Optionally load a sandboxed WebGPU model locally in your browser.">
+  <meta name="description" content="edualc, a native Linux window for Claude Code, running in your browser on a demo project. Scripted by default; optionally load a local WebGPU model in your browser.">
   <style>
     html, body { margin: 0; height: 100%; background: #282828; color: #ebdbb2;
                  font: 14px "Fira Sans", system-ui, sans-serif; overflow: hidden; }
@@ -36,7 +37,7 @@
     <strong>edualc</strong>
     <span id="status">The real window, compiled to WebAssembly. Scripted by default; nothing leaves your browser.</span>
     <div class="llm-controls">
-      <select id="model-select" title="In-browser WebGPU model (cached locally after download)">
+      <select id="model-select" title="In-browser WebGPU model (downloads weights once from Hugging Face; prompts stay local)">
         <option value="Qwen2.5-0.5B-Instruct-q4f16_1-MLC">Qwen2.5-0.5B (~380 MB)</option>
         <option value="Qwen2.5-1.5B-Instruct-q4f16_1-MLC" selected>Qwen2.5-1.5B (~950 MB)</option>
         <option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Llama-3.2-1B (~700 MB)</option>
@@ -50,6 +51,12 @@
   <div id="loading">Loading edualc, about 4 MB.</div>
   <script type="module">
     const WEBLLM_CDN = "https://esm.run/@mlc-ai/web-llm@0.2.79";
+    const ALLOWED_MODELS = new Set([
+      "Qwen2.5-0.5B-Instruct-q4f16_1-MLC",
+      "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
+      "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+      "SmolLM2-1.7B-Instruct-q4f16_1-MLC",
+    ]);
     const statusEl = document.getElementById("status");
     const modelSelect = document.getElementById("model-select");
     const toggleBtn = document.getElementById("llm-toggle");
@@ -57,49 +64,74 @@
     let engine = null;
     let activeModel = "";
     let liveEnabled = false;
-    let currentStream = null;
-    let aborted = false;
+    // Per-turn stream registry keyed by monotonic turnId so concurrent or aborted turns never
+    // interleave across sessions.
+    const turns = new Map();
 
-    globalThis.__edualcLlm = {
+    const bridge = Object.freeze({
       isReady() {
         return Boolean(engine && liveEnabled);
       },
       modelName() {
         return activeModel || "webgpu-local";
       },
-      async startTurn(messagesJson) {
+      async startTurn(turnId, messagesJson) {
         if (!engine || !liveEnabled) {
           throw new Error("In-browser model is not loaded.");
         }
-        aborted = false;
+        const entry = { stream: null, aborted: false };
+        turns.set(turnId, entry);
         const messages = JSON.parse(messagesJson);
-        currentStream = await engine.chat.completions.create({
+        const stream = await engine.chat.completions.create({
           messages,
           stream: true,
           temperature: 0.6,
           max_tokens: 1024,
         });
-      },
-      async nextChunk() {
-        if (!currentStream || aborted) {
-          currentStream = null;
-          return null;
+        if (entry.aborted) {
+          turns.delete(turnId);
+          return;
         }
-        const next = await currentStream.next();
-        if (next.done || aborted) {
-          currentStream = null;
-          return null;
+        entry.stream = stream;
+      },
+      async nextChunk(turnId) {
+        const entry = turns.get(turnId);
+        if (!entry || entry.aborted) {
+          turns.delete(turnId);
+          return "\u0000ABORTED";
+        }
+        if (!entry.stream) {
+          turns.delete(turnId);
+          return "\u0000DONE";
+        }
+        const next = await entry.stream.next();
+        if (entry.aborted) {
+          turns.delete(turnId);
+          return "\u0000ABORTED";
+        }
+        if (next.done) {
+          turns.delete(turnId);
+          return "\u0000DONE";
         }
         return next.value?.choices?.[0]?.delta?.content ?? "";
       },
-      abortTurn() {
-        aborted = true;
-        currentStream = null;
+      abortTurn(turnId) {
+        const entry = turns.get(turnId);
+        if (entry) {
+          entry.aborted = true;
+          entry.stream = null;
+          turns.delete(turnId);
+        }
         if (engine && typeof engine.interruptGenerate === "function") {
           engine.interruptGenerate();
         }
       },
-    };
+    });
+    Object.defineProperty(globalThis, "__edualcLlm", {
+      value: bridge,
+      writable: false,
+      configurable: false,
+    });
 
     async function loadWebGpuModel() {
       if (!navigator.gpu) {
@@ -111,13 +143,18 @@
         statusEl.textContent = "WebGPU found no GPU adapter (in Firefox on Linux, try gfx.webgpu.ignore-blocklist = true and restart).";
         return;
       }
+      const baseModel = ALLOWED_MODELS.has(modelSelect.value)
+        ? modelSelect.value
+        : "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
       const hasF16 = adapter.features && adapter.features.has("shader-f16");
       const selected = hasF16
-        ? modelSelect.value
-        : modelSelect.value.replace("-q4f16_1-MLC", "-q4f32_1-MLC");
+        ? baseModel
+        : baseModel.replace("-q4f16_1-MLC", "-q4f32_1-MLC");
       toggleBtn.disabled = true;
       modelSelect.disabled = true;
       statusEl.textContent = `Loading WebLLM runtime for ${selected}…`;
+      let worker = null;
+      let workerUrl = null;
       try {
         const webllm = await import(WEBLLM_CDN);
         const workerSource = `
@@ -125,10 +162,12 @@
           const handler = new WebWorkerMLCEngineHandler();
           self.onmessage = (msg) => handler.onmessage(msg);
         `;
-        const workerUrl = URL.createObjectURL(
+        workerUrl = URL.createObjectURL(
           new Blob([workerSource], { type: "text/javascript" })
         );
-        const worker = new Worker(workerUrl, { type: "module" });
+        worker = new Worker(workerUrl, { type: "module" });
+        URL.revokeObjectURL(workerUrl);
+        workerUrl = null;
         engine = await webllm.CreateWebWorkerMLCEngine(worker, selected, {
           initProgressCallback: (report) => {
             const pct = typeof report.progress === "number"
@@ -142,8 +181,10 @@
         toggleBtn.textContent = "Live model ON (switch to script)";
         toggleBtn.classList.add("live");
         toggleBtn.disabled = false;
-        statusEl.textContent = `Live sandboxed model ready: ${selected} (WebGPU, 100% local in your browser).`;
+        statusEl.textContent = `Live model ready: ${selected} (WebGPU — weights cached locally, prompts stay in your browser).`;
       } catch (error) {
+        if (workerUrl) URL.revokeObjectURL(workerUrl);
+        if (worker) worker.terminate();
         engine = null;
         liveEnabled = false;
         toggleBtn.disabled = false;
@@ -158,9 +199,11 @@
         if (liveEnabled) {
           toggleBtn.textContent = "Live model ON (switch to script)";
           toggleBtn.classList.add("live");
-          statusEl.textContent = `Live sandboxed model active: ${activeModel} (WebGPU, 100% local in your browser).`;
+          statusEl.textContent = `Live model active: ${activeModel} (WebGPU — prompts stay in your browser).`;
         } else {
-          globalThis.__edualcLlm.abortTurn();
+          for (const turnId of [...turns.keys()]) {
+            bridge.abortTurn(turnId);
+          }
           toggleBtn.textContent = "Use live model";
           toggleBtn.classList.remove("live");
           statusEl.textContent = "Scripted demo active (local WebGPU model still cached in memory).";

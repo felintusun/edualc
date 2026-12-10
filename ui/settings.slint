@@ -59,8 +59,8 @@ component ToggleSwitch inherits Rectangle {
     height: 22px;
     border-radius: Theme.square ? 0px : 11px;
     background: root.checked ? Theme.accent : Theme.surface;
-    border-width: 1px;
-    border-color: root.checked ? Theme.accent : Theme.divider;
+    border-width: scope.has-focus ? 2px : 1px;
+    border-color: scope.has-focus || root.checked ? Theme.accent : Theme.divider;
     animate background, border-color { duration: Motion.fast; easing: ease-out; }
     accessible-role: switch;
     accessible-checkable: true;
@@ -82,10 +82,23 @@ component ToggleSwitch inherits Rectangle {
         animate x, background { duration: Motion.fast; easing: ease-out; }
     }
 
-    TouchArea {
+    scope := FocusScope {
         enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.toggled(!root.checked); }
+        key-pressed(event) => {
+            if root.enabled && (event.text == " " || event.text == Key.Return) {
+                root.toggled(!root.checked);
+                return accept;
+            }
+            reject
+        }
+        TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => {
+                scope.focus();
+                root.toggled(!root.checked);
+            }
+        }
     }
 }
 
@@ -671,8 +684,7 @@ export component SettingsPanel inherits Rectangle {
                             // Keep dependent rows always in place and smoothly dim them when off
                             // so toggling dictation never causes layout jumps.
                             stt-controls := VerticalLayout {
-                                property <bool> stt-custom-selected: Preferences.stt-engine-index >= 0
-                                    && Preferences.stt-engines[Preferences.stt-engine-index] == "Custom command";
+                                property <bool> stt-custom-selected: Preferences.stt-engine-is-custom;
                                 opacity: Preferences.stt-enabled ? 1.0 : 0.42;
                                 animate opacity { duration: Motion.medium; easing: ease-out; }
                                 RowDivider {}
@@ -779,10 +791,8 @@ export component SettingsPanel inherits Rectangle {
                                 }
                             }
                             tts-controls := VerticalLayout {
-                                property <bool> kokoro-selected: Preferences.tts-engine-index >= 0
-                                    && Preferences.tts-engines[Preferences.tts-engine-index] == "Built-in Candle Kokoro (sandboxed)";
-                                property <bool> custom-selected: Preferences.tts-engine-index >= 0
-                                    && Preferences.tts-engines[Preferences.tts-engine-index] == "Custom command";
+                                property <bool> kokoro-selected: Preferences.tts-engine-is-kokoro;
+                                property <bool> custom-selected: Preferences.tts-engine-is-custom;
                                 opacity: Preferences.tts-enabled ? 1.0 : 0.42;
                                 animate opacity { duration: Motion.medium; easing: ease-out; }
                                 RowDivider {}

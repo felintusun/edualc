@@ -11,6 +11,9 @@ use tokenizers::Tokenizer;
 use crate::confine;
 
 const MAX_TOKENS: usize = 224;
+const MAX_LANG_BYTES: usize = 64;
+const MAX_PROMPT_BYTES: usize = 8 * 1024;
+const MAX_WAV_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum WavProblem {
@@ -20,6 +23,8 @@ pub(crate) enum WavProblem {
     TruncatedChunk,
     #[error("truncated fmt chunk")]
     TruncatedFmt,
+    #[error("only uncompressed PCM WAV (format tag 1) is supported")]
+    UnsupportedFormat,
     #[error("only 16-bit PCM WAV is supported")]
     UnsupportedBitDepth,
     #[error("missing data chunk")]
@@ -38,6 +43,10 @@ pub(crate) enum Error {
     },
     #[error("invalid 16-bit PCM WAV file: {0}")]
     InvalidWav(#[from] WavProblem),
+    #[error("invalid Whisper config: num_mel_bins={0}")]
+    InvalidMelBins(usize),
+    #[error("IPC frame exceeded maximum size ({len} > {max} bytes)")]
+    FrameTooLarge { len: usize, max: usize },
     #[error("couldn't confine speech process: {0}")]
     Confine(#[from] confine::Error),
     #[error("couldn't read model file {path}: {source}")]
@@ -85,6 +94,9 @@ pub(crate) fn run(
         source,
     })?;
     let config: Config = serde_json::from_slice(&config_bytes)?;
+    if config.num_mel_bins == 0 || config.num_mel_bins > 256 {
+        return Err(Error::InvalidMelBins(config.num_mel_bins));
+    }
 
     let tokenizer_path = model_dir.join("tokenizer.json");
     let tokenizer = Tokenizer::from_file(&tokenizer_path)
@@ -127,6 +139,9 @@ pub(crate) fn serve(model_dir: &Path) -> Result<(), Error> {
         source,
     })?;
     let config: Config = serde_json::from_slice(&config_bytes)?;
+    if config.num_mel_bins == 0 || config.num_mel_bins > 256 {
+        return Err(Error::InvalidMelBins(config.num_mel_bins));
+    }
 
     let tokenizer_path = model_dir.join("tokenizer.json");
     let tokenizer = Tokenizer::from_file(&tokenizer_path)
@@ -146,11 +161,11 @@ pub(crate) fn serve(model_dir: &Path) -> Result<(), Error> {
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
 
-    while let Some(lang_bytes) = read_frame(&mut stdin)? {
-        let Some(prompt_bytes) = read_frame(&mut stdin)? else {
+    while let Some(lang_bytes) = read_frame(&mut stdin, MAX_LANG_BYTES)? {
+        let Some(prompt_bytes) = read_frame(&mut stdin, MAX_PROMPT_BYTES)? else {
             break;
         };
-        let Some(wav_bytes) = read_frame(&mut stdin)? else {
+        let Some(wav_bytes) = read_frame(&mut stdin, MAX_WAV_BYTES)? else {
             break;
         };
         let lang_str = String::from_utf8_lossy(&lang_bytes);
@@ -182,17 +197,31 @@ pub(crate) fn serve(model_dir: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-fn read_frame(reader: &mut impl std::io::Read) -> Result<Option<Vec<u8>>, Error> {
+fn read_frame(reader: &mut impl std::io::Read, max_bytes: usize) -> Result<Option<Vec<u8>>, Error> {
     let mut header = [0u8; 4];
     match reader.read_exact(&mut header) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(error) => return Err(Error::Stream(error)),
     }
-    let len = usize::try_from(u32::from_le_bytes(header)).unwrap_or(0);
+    let len = usize::try_from(u32::from_le_bytes(header)).unwrap_or(usize::MAX);
+    if len > max_bytes {
+        return Err(Error::FrameTooLarge {
+            len,
+            max: max_bytes,
+        });
+    }
     let mut buf = vec![0u8; len];
     reader.read_exact(&mut buf).map_err(Error::Stream)?;
     Ok(Some(buf))
+}
+
+struct SpecialTokens {
+    sot: u32,
+    transcribe: u32,
+    no_timestamps: u32,
+    eot: u32,
+    lang: Option<u32>,
 }
 
 fn decode_greedy(
@@ -203,23 +232,55 @@ fn decode_greedy(
     prompt: Option<&str>,
     device: &Device,
 ) -> Result<String, Error> {
+    let (_, _, content_frames) = mel.dims3()?;
+    if content_frames == 0 {
+        return Ok(String::new());
+    }
+
+    let mut special = SpecialTokens {
+        sot: token_id(tokenizer, whisper::SOT_TOKEN)?,
+        transcribe: token_id(tokenizer, whisper::TRANSCRIBE_TOKEN)?,
+        no_timestamps: token_id(tokenizer, whisper::NO_TIMESTAMPS_TOKEN)?,
+        eot: token_id(tokenizer, whisper::EOT_TOKEN)?,
+        lang: lang.and_then(|code| token_id(tokenizer, &format!("<|{code}|>")).ok()),
+    };
+    let mut chunks = Vec::new();
+    let mut seek = 0usize;
+    while seek < content_frames {
+        let chunk_frames = (content_frames - seek).min(whisper::N_FRAMES);
+        let mel_chunk = mel.narrow(2, seek, chunk_frames)?;
+        let audio_features = model.encoder.forward(&mel_chunk, true)?;
+        if special.lang.is_none() {
+            // Detect language acoustically from [SOT] on the first chunk before prepending any prompt.
+            special.lang =
+                detect_language_token(model, tokenizer, &audio_features, special.sot, device)?;
+        }
+        let text = decode_window(model, tokenizer, &audio_features, &special, prompt, device)?;
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            chunks.push(trimmed.to_owned());
+        }
+        seek += chunk_frames;
+    }
+
+    Ok(chunks.join(" "))
+}
+
+fn decode_window(
+    model: &mut whisper::model::Whisper,
+    tokenizer: &Tokenizer,
+    audio_features: &Tensor,
+    special: &SpecialTokens,
+    prompt: Option<&str>,
+    device: &Device,
+) -> Result<String, Error> {
     const MAX_PROMPT_TOKENS: usize = 200;
 
-    let sot = token_id(tokenizer, whisper::SOT_TOKEN)?;
-    let transcribe = token_id(tokenizer, whisper::TRANSCRIBE_TOKEN)?;
-    let no_timestamps = token_id(tokenizer, whisper::NO_TIMESTAMPS_TOKEN)?;
-    let eot = token_id(tokenizer, whisper::EOT_TOKEN)?;
-
-    let (_, _, content_frames) = mel.dims3()?;
-    let chunk_frames = content_frames.min(whisper::N_FRAMES);
-    let mel_chunk = mel.narrow(2, 0, chunk_frames)?;
-    let audio_features = model.encoder.forward(&mel_chunk, true)?;
-
-    // Detect language acoustically from [SOT] alone before prepending any topic prompt.
-    let lang_token = match lang {
-        Some(code) => token_id(tokenizer, &format!("<|{code}|>")).ok(),
-        None => detect_language_token(model, tokenizer, &audio_features, sot, device)?,
-    };
+    let sot = special.sot;
+    let transcribe = special.transcribe;
+    let no_timestamps = special.no_timestamps;
+    let eot = special.eot;
+    let lang_token = special.lang;
 
     let mut tokens: Vec<u32> = Vec::new();
     if let Some(prompt_text) = prompt.map(str::trim).filter(|text| !text.is_empty())
@@ -336,7 +397,17 @@ fn decode_wav_f32(bytes: &[u8]) -> Result<Vec<f32>, Error> {
         let chunk_end = chunk_start.saturating_add(chunk_len).min(bytes.len());
         let chunk = bytes.get(chunk_start..chunk_end).unwrap_or(&[]);
 
-        if id == b"fmt " && chunk.len() >= 16 {
+        if id == b"fmt " {
+            if chunk.len() < 16 {
+                return Err(WavProblem::TruncatedFmt.into());
+            }
+            let fmt_tag_bytes: [u8; 2] = chunk
+                .get(0..2)
+                .and_then(|s| s.try_into().ok())
+                .ok_or(WavProblem::TruncatedFmt)?;
+            if u16::from_le_bytes(fmt_tag_bytes) != 1 {
+                return Err(WavProblem::UnsupportedFormat.into());
+            }
             let ch_bytes: [u8; 2] = chunk
                 .get(2..4)
                 .and_then(|s| s.try_into().ok())

@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use crate::app::Event;
+use crate::ids::SpeechId;
 use crate::tts::{SpeechLanguage, TtsEngine};
 
 /// How often the playback thread polls an active speech process for exit while listening for Stop.
@@ -18,7 +19,7 @@ enum Order {
 }
 
 struct SpeakOrder {
-    id: u64,
+    id: SpeechId,
     text: String,
     engine: TtsEngine,
     language: SpeechLanguage,
@@ -27,10 +28,21 @@ struct SpeakOrder {
 }
 
 /// A warm, Landlock-confined `edualc-speech serve-tts` process kept alive between utterances.
+/// Upper bounds on binary IPC frames from `edualc-speech serve-tts` so a corrupted or hostile
+/// stream can never trigger an OOM allocation in the GUI process.
+const MAX_ERR_FRAME_BYTES: usize = 8 * 1024;
+const MAX_PCM_CHUNK_BYTES: usize = 16 * 1024 * 1024;
+
 struct CandleWorker {
     child: Child,
     stdin: ChildStdin,
     stdout: ChildStdout,
+}
+
+impl Drop for CandleWorker {
+    fn drop(&mut self) {
+        stop_child(&mut self.child);
+    }
 }
 
 impl CandleWorker {
@@ -41,6 +53,8 @@ impl CandleWorker {
             .ok_or_else(|| "couldn't find edualc-speech helper binary".to_owned())?;
         let mut cmd = Command::new(&helper);
         cmd.arg("serve-tts")
+            .env_remove("HF_TOKEN")
+            .env_remove("HF_ENDPOINT")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -60,8 +74,8 @@ impl CandleWorker {
         })
     }
 
-    fn stop(mut self) {
-        stop_child(&mut self.child);
+    fn stop(self) {
+        drop(self);
     }
 }
 
@@ -103,7 +117,7 @@ impl Speaker {
 
     pub(crate) fn speak(
         &self,
-        id: u64,
+        id: SpeechId,
         text: String,
         engine: TtsEngine,
         language: SpeechLanguage,
@@ -134,7 +148,7 @@ impl Speaker {
 }
 
 fn serve(taken: &mpsc::Receiver<Order>, events: &async_channel::Sender<Event>) {
-    let mut current: Option<(u64, Running)> = None;
+    let mut current: Option<(SpeechId, Running)> = None;
     let mut warm_candle: Option<CandleWorker> = None;
 
     loop {
@@ -336,12 +350,22 @@ fn spawn_candle_stream(
                 // surface to the window and keep the warm worker alive for the next utterance.
                 let mut err_len_bytes = [0u8; 4];
                 let message = if worker.stdout.read_exact(&mut err_len_bytes).is_ok() {
-                    let err_len = usize::try_from(u32::from_le_bytes(err_len_bytes)).unwrap_or(0);
-                    let mut err_buf = vec![0u8; err_len];
-                    if worker.stdout.read_exact(&mut err_buf).is_ok() {
-                        String::from_utf8_lossy(&err_buf).into_owned()
+                    let err_len =
+                        usize::try_from(u32::from_le_bytes(err_len_bytes)).unwrap_or(usize::MAX);
+                    if err_len <= MAX_ERR_FRAME_BYTES {
+                        let mut err_buf = vec![0u8; err_len];
+                        if worker.stdout.read_exact(&mut err_buf).is_ok() {
+                            String::from_utf8_lossy(&err_buf).into_owned()
+                        } else {
+                            "Speech synthesis failed.".to_owned()
+                        }
                     } else {
-                        "Speech synthesis failed.".to_owned()
+                        drop(player_stdin);
+                        worker.stop();
+                        let _sent = events_tx.send_blocking(Event::SeatFailed(
+                            "Speech worker sent an oversized error frame.".to_owned(),
+                        ));
+                        return;
                     }
                 } else {
                     "Speech synthesis failed.".to_owned()
@@ -351,12 +375,20 @@ fn spawn_candle_stream(
                 let _sent = events_tx.send_blocking(Event::SeatFailed(message));
                 return;
             }
-            let len = usize::try_from(raw_len).unwrap_or(0);
+            let len = usize::try_from(raw_len).unwrap_or(usize::MAX);
             if len == 0 {
                 // End of utterance: close player stdin so it finishes buffered playback, and
                 // return the warm worker for instant reuse on the next utterance.
                 drop(player_stdin);
                 let _returned = return_tx.send(worker);
+                return;
+            }
+            if len > MAX_PCM_CHUNK_BYTES {
+                drop(player_stdin);
+                worker.stop();
+                let _sent = events_tx.send_blocking(Event::SeatFailed(
+                    "Speech worker sent an oversized audio frame.".to_owned(),
+                ));
                 return;
             }
             let mut pcm = vec![0u8; len];
@@ -390,7 +422,12 @@ fn write_tts_frame(
     text: &str,
 ) -> std::io::Result<()> {
     for part in [lang.as_bytes(), voice.as_bytes(), text.as_bytes()] {
-        let len = u32::try_from(part.len()).unwrap_or(u32::MAX);
+        let len = u32::try_from(part.len()).map_err(|error| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("speech frame exceeds 4 GiB: {error}"),
+            )
+        })?;
         stdin.write_all(&len.to_le_bytes())?;
         stdin.write_all(part)?;
     }
@@ -482,13 +519,18 @@ fn build_command(
         };
         if let Some(lang) = language.iso_code() {
             command.env("EDUALC_TTS_LANG", lang);
+        } else {
+            command.env_remove("EDUALC_TTS_LANG");
         }
         if let Some(voice) = voice {
             command.env("EDUALC_TTS_VOICE", voice);
+        } else {
+            command.env_remove("EDUALC_TTS_VOICE");
         }
         return Ok(command);
     }
 
+    let safe_voice = voice.filter(|name| !name.starts_with('-'));
     let path = std::env::var_os("PATH").unwrap_or_default();
     let program = engine
         .program_on(&path)
@@ -500,19 +542,19 @@ fn build_command(
             if let Some(lang) = language.iso_code() {
                 command.args(["-l", lang]);
             }
-            if let Some(voice) = voice {
+            if let Some(voice) = safe_voice {
                 command.args(["-y", voice]);
             }
         }
         TtsEngine::EspeakNg | TtsEngine::Espeak => {
             command.arg("--stdin");
-            if let Some(selected) = voice.or_else(|| language.iso_code()) {
+            if let Some(selected) = safe_voice.or_else(|| language.iso_code()) {
                 command.args(["-v", selected]);
             }
         }
         TtsEngine::Say => {
             command.args(["-f", "-"]);
-            if let Some(selected) = voice.or_else(|| language.macos_default_voice()) {
+            if let Some(selected) = safe_voice.or_else(|| language.macos_default_voice()) {
                 command.args(["-v", selected]);
             }
         }

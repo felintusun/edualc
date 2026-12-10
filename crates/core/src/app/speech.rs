@@ -2,6 +2,7 @@
 
 use super::App;
 use crate::chat::Body;
+use crate::ids::{DictationId, SpeechId};
 use crate::present::{Command, Frontend, Seat};
 use crate::settings;
 use crate::stt::{self, DictationState, SttDomain, SttEngine};
@@ -10,14 +11,14 @@ use crate::tts::{self, Found, SpeechLanguage, SpeechState, TtsEngine};
 /// An utterance currently playing on the desktop seat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Speaking {
-    pub(super) id: u64,
+    pub(super) id: SpeechId,
     pub(super) entry: usize,
 }
 
 /// An active speech-to-text recording or transcription on the desktop seat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Dictation {
-    pub(super) id: u64,
+    pub(super) id: DictationId,
     pub(super) state: DictationState,
 }
 
@@ -176,7 +177,13 @@ impl<F: Frontend> App<F> {
         let Some(engine) = self.tts_choices().offered.get(index).copied() else {
             return;
         };
+        let previous = self.tts_choices().chosen();
         self.change_settings(settings::Change::TtsEngine(engine));
+        if previous != Some(engine) && self.settings.tts_voice().is_some() {
+            // Voices are engine-specific (e.g. Kokoro's `jf_alpha` is invalid for Windows/say).
+            self.change_settings(settings::Change::TtsVoice(None));
+            self.view.set_tts_voice("");
+        }
         let choices = self.tts_choices();
         self.view.set_tts_engines(&choices.offered, choices.chosen);
         self.sync_tts_language_for_engine();
@@ -320,7 +327,7 @@ impl<F: Frontend> App<F> {
     }
 
     /// Marks utterance `id` as actively playing audio once the first chunk starts.
-    pub(super) fn speech_playing(&mut self, id: u64) {
+    pub(super) fn speech_playing(&mut self, id: SpeechId) {
         if let Some(speaking) = self.speaking
             && speaking.id == id
         {
@@ -330,7 +337,7 @@ impl<F: Frontend> App<F> {
     }
 
     /// Clears the speaking indicator when utterance `id` finishes on the seat.
-    pub(super) fn speech_ended(&mut self, id: u64) {
+    pub(super) fn speech_ended(&mut self, id: SpeechId) {
         if self.speaking.is_some_and(|speaking| speaking.id == id) {
             self.speaking = None;
             self.view.set_speaking(None, SpeechState::Idle);
@@ -385,7 +392,7 @@ impl<F: Frontend> App<F> {
                     return;
                 }
                 self.stop_speaking();
-                self.next_dictation_id = self.next_dictation_id.wrapping_add(1);
+                self.next_dictation_id = self.next_dictation_id.next();
                 let id = self.next_dictation_id;
                 self.dictation = Some(Dictation {
                     id,
@@ -413,7 +420,7 @@ impl<F: Frontend> App<F> {
     }
 
     /// Updates the live composer waveform while dictation `id` is actively recording.
-    pub(super) fn dictation_levels(&mut self, id: u64, levels: Vec<f32>) {
+    pub(super) fn dictation_levels(&mut self, id: DictationId, levels: Vec<f32>) {
         if self.dictation
             == Some(Dictation {
                 id,
@@ -425,7 +432,7 @@ impl<F: Frontend> App<F> {
     }
 
     /// Handles transcribed text (or an error) returning from the desktop seat.
-    pub(super) fn dictation_finished(&mut self, id: u64, result: Result<String, String>) {
+    pub(super) fn dictation_finished(&mut self, id: DictationId, result: Result<String, String>) {
         if !self.dictation.is_some_and(|d| d.id == id) {
             return;
         }
@@ -435,14 +442,7 @@ impl<F: Frontend> App<F> {
             Ok(text) => {
                 let trimmed = text.trim();
                 if !trimmed.is_empty() {
-                    let existing = self.view.draft();
-                    let addition = if existing.is_empty() || existing.ends_with(char::is_whitespace)
-                    {
-                        trimmed.to_owned()
-                    } else {
-                        format!(" {trimmed}")
-                    };
-                    self.view.command(Command::AppendDraft(addition));
+                    self.view.command(Command::AppendDraft(trimmed.to_owned()));
                     self.view.focus_composer();
                 }
             }
@@ -480,7 +480,7 @@ impl<F: Frontend> App<F> {
             }
             return;
         }
-        self.next_speech_id = self.next_speech_id.wrapping_add(1);
+        self.next_speech_id = self.next_speech_id.next();
         let id = self.next_speech_id;
         self.speaking = Some(Speaking { id, entry: index });
         self.view.set_speaking(Some(index), SpeechState::Preparing);

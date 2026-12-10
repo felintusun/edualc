@@ -522,6 +522,7 @@ export component TopBar inherits Rectangle {
                 border-color: Theme.warning-text;
                 accessible-label: Nav.needs-you == 1 ? "1 session needs you (Alt+N)" : "\{Nav.needs-you} sessions need you (Alt+N)";
                 clicked => {
+                    Theme.picker-open = false;
                     Usage.close();
                     Nav.needs-you-open = !Nav.needs-you-open;
                 }

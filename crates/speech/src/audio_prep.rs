@@ -212,7 +212,9 @@ fn hann_window(len: usize) -> Vec<f32> {
 /// In-place iterative radix-2 Cooley-Tukey FFT on a power-of-two slice of `(re, im)` pairs.
 fn fft_radix2(buf: &mut [(f32, f32)], inverse: bool) {
     let n = buf.len();
-    debug_assert!(n.is_power_of_two());
+    if n < 2 || !n.is_power_of_two() {
+        return;
+    }
 
     // Bit-reversal permutation.
     let mut j = 0usize;
@@ -327,7 +329,10 @@ fn downsample_48k_to_16k(samples48: &[f32]) -> Vec<f32> {
 /// speech probabilities (`0.0..=1.0`).
 fn denoise_rnnoise_16k(samples: &mut [f32]) -> Vec<f32> {
     let n = samples.len();
-    let mut up48 = Vec::with_capacity(n * 3);
+    let Some(cap) = n.checked_mul(3) else {
+        return Vec::new();
+    };
+    let mut up48 = Vec::with_capacity(cap);
     for i in 0..n {
         let cur = *samples.get(i).unwrap_or(&0.0);
         let next = *samples.get(i + 1).unwrap_or(&cur);
@@ -337,13 +342,9 @@ fn denoise_rnnoise_16k(samples: &mut [f32]) -> Vec<f32> {
     }
 
     let vad_frames = denoise_rnnoise_48k(&mut up48);
-
-    for (i, sample) in samples.iter_mut().enumerate() {
-        let base = i * 3;
-        let s0 = *up48.get(base).unwrap_or(&0.0);
-        let s1 = *up48.get(base + 1).unwrap_or(&s0);
-        let s2 = *up48.get(base + 2).unwrap_or(&s1);
-        *sample = ((s0 + s1 + s2) / 3.0).clamp(-1.0, 1.0);
+    let down16 = downsample_48k_to_16k(&up48);
+    for (dst, &src) in samples.iter_mut().zip(down16.iter()) {
+        *dst = src.clamp(-1.0, 1.0);
     }
 
     vad_frames

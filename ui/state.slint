@@ -500,6 +500,8 @@ export global Preferences {
     callback set-tts-voice(string);
     in property <[string]> tts-engines;
     in property <int> tts-engine-index: -1;
+    in property <bool> tts-engine-is-kokoro;
+    in property <bool> tts-engine-is-custom;
     callback choose-tts-engine(int);
     in property <string> tts-command;
     callback set-tts-command(string);
@@ -516,6 +518,7 @@ export global Preferences {
     callback set-stt-project-topic(string);
     in property <[string]> stt-engines;
     in property <int> stt-engine-index: -1;
+    in property <bool> stt-engine-is-custom;
     callback choose-stt-engine(int);
     in property <string> stt-command;
     callback set-stt-command(string);

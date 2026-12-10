@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use async_channel::{Receiver, Sender};
 
-use super::llm::{self, ChatMessage, Role};
+use super::llm::{self, ChatMessage, Role, TurnOutcome};
 use crate::agent::Command;
 use crate::app::Event;
 use crate::demo::script::{Session, Sink};
@@ -15,30 +15,26 @@ use crate::external::wire::ControlRequest;
 use crate::ids::SessionId;
 use crate::ipc::{Act, ActFailure, ActId, Answer, Assembler, Generation, Place, Read, ToDaemon};
 
+/// Maximum chat turns retained in memory per browser session (system message + 24 turns).
+const MAX_HISTORY_MESSAGES: usize = 25;
+
 struct DemoSession {
     script: Session,
     session_id: SessionId,
     cwd: PathBuf,
     history: Vec<ChatMessage>,
+    in_flight: Option<u32>,
     pieces: Assembler<()>,
 }
 
 /// Answers the window until it closes.
 pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
     let mut sessions: HashMap<Generation, DemoSession> = HashMap::new();
-    let (done_tx, done_rx) = async_channel::unbounded::<(Generation, String)>();
+    let (done_tx, done_rx) = async_channel::unbounded::<(Generation, u32, TurnOutcome)>();
+    let mut next_turn_id = 1u32;
 
     while let Ok(request) = requests.recv().await {
-        while let Ok((finished_key, reply)) = done_rx.try_recv() {
-            if let Some(session) = sessions.get_mut(&finished_key)
-                && !reply.is_empty()
-            {
-                session.history.push(ChatMessage {
-                    role: Role::Assistant,
-                    content: reply,
-                });
-            }
-        }
+        drain_finished(&done_rx, &mut sessions);
 
         match request {
             ToDaemon::Start { key, launch } => {
@@ -51,6 +47,7 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
                         session_id: launch.conversation.id().clone(),
                         cwd: launch.cwd,
                         history,
+                        in_flight: None,
                         pieces: Assembler::default(),
                     },
                 );
@@ -59,19 +56,33 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
                 let Some(session) = sessions.get_mut(&key) else {
                     continue;
                 };
-                if llm::is_ready() {
-                    let Ok(Some(line)) = session.pieces.push((), &text, last) else {
+                // Always reassemble lines in one place so toggling WebLLM mid-command never desyncs.
+                let line = match session.pieces.push((), &text, last) {
+                    Ok(Some(line)) => line,
+                    Ok(None) => continue,
+                    Err(error) => {
+                        tracing::warn!(%error, "command from window exceeded demo limit");
                         continue;
-                    };
+                    }
+                };
+                if llm::is_ready() {
                     if let Ok(Command::Prompt { text: prompt, .. }) =
                         serde_json::from_str::<Command>(&line)
                     {
+                        if let Some(previous) = session.in_flight.take() {
+                            llm::abort(previous);
+                        }
+                        let turn_id = next_turn_id;
+                        next_turn_id = next_turn_id.wrapping_add(1).max(1);
+                        session.in_flight = Some(turn_id);
                         session.history.push(ChatMessage {
                             role: Role::User,
                             content: prompt,
                         });
+                        trim_history(&mut session.history);
                         let task = llm::run_turn(
                             key,
+                            turn_id,
                             session.session_id.clone(),
                             session.cwd.clone(),
                             session.history.clone(),
@@ -80,6 +91,8 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
                         );
                         if let Err(error) = slint::spawn_local(task) {
                             tracing::warn!(%error, "in-browser model turn couldn't start");
+                            session.in_flight = None;
+                            session.history.pop();
                         }
                         continue;
                     }
@@ -89,24 +102,21 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
                             request: ControlRequest::Interrupt,
                             ..
                         })
-                    ) {
-                        llm::abort();
-                    }
-                    if let Some(task) = session.script.take(&line, true)
-                        && let Err(error) = slint::spawn_local(task.run())
+                    ) && let Some(active) = session.in_flight.take()
                     {
-                        tracing::warn!(%error, "what the script does couldn't start");
+                        llm::abort(active);
                     }
-                } else if let Some(task) = session.script.take(&text, last)
+                }
+                if let Some(task) = session.script.take(&line, true)
                     && let Err(error) = slint::spawn_local(task.run())
                 {
                     tracing::warn!(%error, "what the script does couldn't start");
                 }
             }
             ToDaemon::End { key } => {
-                if sessions.remove(&key).is_some() {
-                    if llm::is_ready() {
-                        llm::abort();
+                if let Some(session) = sessions.remove(&key) {
+                    if let Some(active) = session.in_flight {
+                        llm::abort(active);
                     }
                     Sink::Events(events.clone()).ended(key);
                 }
@@ -273,5 +283,42 @@ fn acted(events: &Sender<Event>, request: ActId, act: Act) {
     };
     if events.try_send(event).is_err() {
         tracing::debug!("the window is gone");
+    }
+}
+
+fn drain_finished(
+    done_rx: &Receiver<(Generation, u32, TurnOutcome)>,
+    sessions: &mut HashMap<Generation, DemoSession>,
+) {
+    while let Ok((finished_key, turn_id, outcome)) = done_rx.try_recv() {
+        let Some(session) = sessions.get_mut(&finished_key) else {
+            continue;
+        };
+        if session.in_flight == Some(turn_id) {
+            session.in_flight = None;
+        }
+        match outcome {
+            TurnOutcome::Completed(reply) if !reply.is_empty() => {
+                session.history.push(ChatMessage {
+                    role: Role::Assistant,
+                    content: reply,
+                });
+                trim_history(&mut session.history);
+            }
+            TurnOutcome::Completed(_) | TurnOutcome::Aborted | TurnOutcome::Failed => {
+                // Avoid leaving an unpaired trailing user message after an aborted or failed turn.
+                if matches!(session.history.last(), Some(msg) if matches!(msg.role, Role::User)) {
+                    session.history.pop();
+                }
+            }
+        }
+    }
+}
+
+fn trim_history(history: &mut Vec<ChatMessage>) {
+    if history.len() > MAX_HISTORY_MESSAGES {
+        let drop_count = history.len() - MAX_HISTORY_MESSAGES;
+        // Keep index 0 (system message) and drop the oldest user/assistant turns.
+        history.drain(1..=drop_count);
     }
 }

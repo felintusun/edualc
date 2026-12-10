@@ -9,10 +9,20 @@ use any_tts::{ModelType, SynthesisRequest, TtsConfig};
 
 use crate::confine;
 
+const MAX_LANG_BYTES: usize = 64;
+const MAX_VOICE_BYTES: usize = 128;
+const MAX_TEXT_BYTES: usize = 1024 * 1024;
+
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
     #[error("couldn't read text from stdin: {0}")]
     ReadStdin(#[source] std::io::Error),
+    #[error("IPC frame exceeded maximum size ({len} > {max} bytes)")]
+    FrameTooLarge { len: usize, max: usize },
+    #[error("invalid voice name {0:?}")]
+    InvalidVoice(String),
+    #[error("Kokoro-82M has no native voice for '{0}'")]
+    UnsupportedLanguage(String),
     #[error("Kokoro model folder not found at {0}; run `edualc-speech download` first")]
     MissingModel(std::path::PathBuf),
     #[error("couldn't confine speech process: {0}")]
@@ -23,15 +33,18 @@ pub(crate) enum Error {
     WriteStdout(#[source] std::io::Error),
 }
 
-/// Reads text from stdin, confines to `model_dir`, synthesizes WAV audio with Kokoro-82M, and
-/// writes the WAV bytes to stdout.
+/// Confines to `model_dir`, reads bounded text from stdin, synthesizes WAV audio with Kokoro-82M,
+/// and writes the WAV bytes to stdout.
 pub(crate) fn run(model_dir: &Path, lang: Option<&str>, voice: Option<&str>) -> Result<(), Error> {
     if !model_dir.is_dir() {
         return Err(Error::MissingModel(model_dir.to_path_buf()));
     }
 
+    confine::confine_to_model_dir(model_dir)?;
+
     let mut text = String::new();
     std::io::stdin()
+        .take(u64::try_from(MAX_TEXT_BYTES).unwrap_or(1024 * 1024))
         .read_to_string(&mut text)
         .map_err(Error::ReadStdin)?;
     let trimmed = text.trim();
@@ -39,14 +52,20 @@ pub(crate) fn run(model_dir: &Path, lang: Option<&str>, voice: Option<&str>) -> 
         return Ok(());
     }
 
-    confine::confine_to_model_dir(model_dir)?;
+    let safe_voice = match voice.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(v) => Some(validate_voice(v)?),
+        None => None,
+    };
+    let effective_lang = lang.unwrap_or_else(|| detect_language(trimmed));
+    if safe_voice.is_none() && default_voice_for_lang(effective_lang).is_none() {
+        return Err(Error::UnsupportedLanguage(effective_lang.to_owned()));
+    }
 
     let config =
         TtsConfig::new(ModelType::Kokoro).with_model_path(model_dir.to_string_lossy().into_owned());
     let model = KokoroModel::load(config)?;
 
-    let effective_lang = lang.unwrap_or_else(|| detect_language(trimmed));
-    let request = build_request(trimmed, effective_lang, voice);
+    let request = build_request(trimmed, effective_lang, safe_voice);
 
     let audio = model.synthesize(&request)?;
     let wav = audio.get_wav();
@@ -78,18 +97,29 @@ pub(crate) fn serve(model_dir: &Path) -> Result<(), Error> {
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
 
-    while let Some(lang_bytes) = read_frame(&mut stdin)? {
-        let Some(voice_bytes) = read_frame(&mut stdin)? else {
+    while let Some(lang_bytes) = read_frame(&mut stdin, MAX_LANG_BYTES)? {
+        let Some(voice_bytes) = read_frame(&mut stdin, MAX_VOICE_BYTES)? else {
             break;
         };
-        let Some(text_bytes) = read_frame(&mut stdin)? else {
+        let Some(text_bytes) = read_frame(&mut stdin, MAX_TEXT_BYTES)? else {
             break;
         };
         let lang_str = String::from_utf8_lossy(&lang_bytes);
         let voice_str = String::from_utf8_lossy(&voice_bytes);
         let text = String::from_utf8_lossy(&text_bytes);
         let lang = (!lang_str.is_empty()).then_some(lang_str.as_ref());
-        let voice = (!voice_str.is_empty()).then_some(voice_str.as_ref());
+        let raw_voice = voice_str.trim();
+        let voice = if raw_voice.is_empty() {
+            None
+        } else {
+            match validate_voice(raw_voice) {
+                Ok(valid) => Some(valid),
+                Err(error) => {
+                    write_error_frame(&mut stdout, &error.to_string())?;
+                    continue;
+                }
+            }
+        };
         let effective_lang = lang.unwrap_or_else(|| detect_language(&text));
         if voice.is_none() && default_voice_for_lang(effective_lang).is_none() {
             let message = format!(
@@ -159,14 +189,35 @@ fn write_error_frame(stdout: &mut impl std::io::Write, message: &str) -> Result<
     Ok(())
 }
 
-fn read_frame(reader: &mut impl std::io::Read) -> Result<Option<Vec<u8>>, Error> {
+/// Ensures `voice` is a plain identifier (`[A-Za-z0-9_]{1,64}`) so `any-tts` cannot traverse
+/// outside `voices/`.
+fn validate_voice(voice: &str) -> Result<&str, Error> {
+    if !voice.is_empty()
+        && voice.len() <= 64
+        && voice
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        Ok(voice)
+    } else {
+        Err(Error::InvalidVoice(voice.to_owned()))
+    }
+}
+
+fn read_frame(reader: &mut impl std::io::Read, max_bytes: usize) -> Result<Option<Vec<u8>>, Error> {
     let mut header = [0u8; 4];
     match reader.read_exact(&mut header) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(error) => return Err(Error::ReadStdin(error)),
     }
-    let len = usize::try_from(u32::from_le_bytes(header)).unwrap_or(0);
+    let len = usize::try_from(u32::from_le_bytes(header)).unwrap_or(usize::MAX);
+    if len > max_bytes {
+        return Err(Error::FrameTooLarge {
+            len,
+            max: max_bytes,
+        });
+    }
     let mut buf = vec![0u8; len];
     reader.read_exact(&mut buf).map_err(Error::ReadStdin)?;
     Ok(Some(buf))
@@ -239,13 +290,17 @@ fn split_sentences(text: &str) -> Vec<String> {
     sentences
 }
 
-/// Picks Japanese if `text` contains Hiragana, Katakana, or CJK ideographs; otherwise English.
+/// Picks Japanese if `text` contains Hiragana/Katakana, Chinese for Han-only CJK, Hindi for
+/// Devanagari, otherwise English.
 fn detect_language(text: &str) -> &'static str {
-    let has_ja = text.chars().any(|ch| {
-        matches!(
-            ch as u32,
-            0x3040..=0x309F | 0x30A0..=0x30FF | 0x4E00..=0x9FFF | 0x3400..=0x4DBF
-        )
-    });
-    if has_ja { "ja" } else { "en" }
+    let mut has_han = false;
+    for ch in text.chars() {
+        match ch as u32 {
+            0x3040..=0x30FF => return "ja",
+            0x0900..=0x097F => return "hi",
+            0x4E00..=0x9FFF | 0x3400..=0x4DBF => has_han = true,
+            _ => {}
+        }
+    }
+    if has_han { "zh" } else { "en" }
 }

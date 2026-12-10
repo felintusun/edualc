@@ -33,10 +33,11 @@ log *args:
     #!/usr/bin/env nu
     def --wrapped main [...args] { nu dev/run.nu log ...$args }
 
-[doc('Install edualc from this checkout into ~/.cargo/bin.')]
+[doc('Install edualc and edualc-speech from this checkout into ~/.cargo/bin.')]
 [group('run')]
 install:
     cargo install --locked --path crates/slint
+    cargo install --locked --path crates/speech
 
 # --- Check ---
 

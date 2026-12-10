@@ -155,17 +155,17 @@ pub enum Event {
     /// Why the frontend couldn't do something on its desktop (see `present::Seat`).
     SeatFailed(String),
     /// Speech playback for utterance `id` started producing audio.
-    SpeechPlaying(u64),
+    SpeechPlaying(crate::ids::SpeechId),
     /// Speech playback for utterance `id` finished or was stopped.
-    SpeechEnded(u64),
+    SpeechEnded(crate::ids::SpeechId),
     /// Live microphone waveform levels (`0.0..=1.0`) while dictation `id` is recording.
     DictationLevels {
-        id: u64,
+        id: crate::ids::DictationId,
         levels: Vec<f32>,
     },
     /// Speech-to-text dictation `id` finished with transcribed text or an error.
     DictationFinished {
-        id: u64,
+        id: crate::ids::DictationId,
         result: Result<String, String>,
     },
     /// The daemon is gone, and with it the sessions it ran for this window.
@@ -1303,11 +1303,11 @@ pub struct App<F: Frontend> {
     /// The message currently being read aloud on the desktop seat, if any.
     speaking: Option<speech::Speaking>,
     /// Monotonic id for each speech request sent to the seat.
-    next_speech_id: u64,
+    next_speech_id: crate::ids::SpeechId,
     /// Active microphone dictation session, if any.
     dictation: Option<speech::Dictation>,
     /// Monotonic id for each dictation session sent to the seat.
-    next_dictation_id: u64,
+    next_dictation_id: crate::ids::DictationId,
     /// `config.toml` as the doctor last told it, where this window can open it.
     config_file: Option<PathBuf>,
     /// What the start-page project filter holds.
@@ -1515,9 +1515,9 @@ impl<F: Frontend> App<F> {
             found_stt,
             found_recorder,
             speaking: None,
-            next_speech_id: 0,
+            next_speech_id: crate::ids::SpeechId::default(),
             dictation: None,
-            next_dictation_id: 0,
+            next_dictation_id: crate::ids::DictationId::default(),
             config_file: None,
             start_filter: String::new(),
             session_filter: String::new(),

@@ -460,6 +460,7 @@ impl Settings {
             Change::ToggleHideProject(folder) => self.toggle_mark(folder, ProjectMark::Hidden),
             Change::RemoveProject(folder) => {
                 self.recent_projects.retain(|recent| recent.path != folder);
+                self.stt_project_topics.remove(&folder);
                 self.project_marks.insert(folder, ProjectMark::Removed);
             }
             Change::ProjectSort(sort) => self.project_sort = sort,

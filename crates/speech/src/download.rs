@@ -197,10 +197,24 @@ fn download_all(model: ModelRepo, target_dir: &Path) -> Result<(), Error> {
     for &asset in model.assets() {
         let rel = asset.path();
         let dest = target_dir.join(rel);
-        if dest.is_file() {
-            verify_sha256(&dest, rel, asset.sha256())?;
-            eprintln!("verified: {}", dest.display());
-            continue;
+        if let Ok(meta) = std::fs::symlink_metadata(&dest) {
+            if meta.file_type().is_symlink() {
+                return Err(Error::Io {
+                    dest,
+                    source: std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "refusing to follow symlink at model weight destination",
+                    ),
+                });
+            }
+            if meta.is_file() {
+                if verify_sha256(&dest, rel, asset.sha256()).is_ok() {
+                    eprintln!("verified: {}", dest.display());
+                    continue;
+                }
+                // Remove corrupt/partial file from an interrupted run and re-download cleanly.
+                let _removed = std::fs::remove_file(&dest);
+            }
         }
         eprintln!("downloading {repo}/{rel} …");
         let cached =
@@ -209,16 +223,94 @@ fn download_all(model: ModelRepo, target_dir: &Path) -> Result<(), Error> {
                 file: rel.to_owned(),
                 source,
             })?;
-        verify_sha256(&cached, rel, asset.sha256())?;
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent).map_err(|source| Error::Io {
                 dest: parent.to_path_buf(),
                 source,
             })?;
         }
-        std::fs::copy(&cached, &dest).map_err(|source| Error::Io { dest, source })?;
+        copy_verified_atomic(&cached, &dest, rel, asset.sha256())?;
     }
     Ok(())
+}
+
+/// Streams `src` into a fresh sibling temp file, hashing on the fly to eliminate copy TOCTOU,
+/// verifies the pinned SHA-256 digest, syncs, and atomically renames onto `dest`.
+fn copy_verified_atomic(src: &Path, dest: &Path, label: &str, expected: &str) -> Result<(), Error> {
+    use std::io::Write as _;
+
+    let tmp = dest.with_extension(format!("part-{}", std::process::id()));
+    let _stale = std::fs::remove_file(&tmp);
+    let mut reader = std::fs::File::open(src).map_err(|source| Error::Io {
+        dest: src.to_path_buf(),
+        source,
+    })?;
+    let mut writer = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|source| Error::Io {
+            dest: tmp.clone(),
+            source,
+        })?;
+
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let copy_result = (|| -> Result<(), Error> {
+        loop {
+            let read = reader.read(&mut buf).map_err(|source| Error::Io {
+                dest: src.to_path_buf(),
+                source,
+            })?;
+            if read == 0 {
+                break;
+            }
+            let chunk = buf.get(..read).unwrap_or(&[]);
+            hasher.update(chunk);
+            writer.write_all(chunk).map_err(|source| Error::Io {
+                dest: tmp.clone(),
+                source,
+            })?;
+        }
+        writer.sync_all().map_err(|source| Error::Io {
+            dest: tmp.clone(),
+            source,
+        })?;
+        Ok(())
+    })();
+
+    if let Err(error) = copy_result {
+        let _cleanup = std::fs::remove_file(&tmp);
+        return Err(error);
+    }
+    drop(writer);
+
+    let actual = format_sha256(hasher.finalize());
+    if actual != expected {
+        let _cleanup = std::fs::remove_file(&tmp);
+        return Err(Error::ChecksumMismatch {
+            file: label.to_owned(),
+            expected: expected.to_owned(),
+            actual,
+        });
+    }
+
+    std::fs::rename(&tmp, dest).map_err(|source| {
+        let _cleanup = std::fs::remove_file(&tmp);
+        Error::Io {
+            dest: dest.to_path_buf(),
+            source,
+        }
+    })
+}
+
+fn format_sha256(digest: impl IntoIterator<Item = u8>) -> String {
+    let mut actual = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _written = write!(actual, "{byte:02x}");
+    }
+    actual
 }
 
 fn verify_sha256(path: &Path, label: &str, expected: &str) -> Result<(), Error> {
@@ -238,12 +330,7 @@ fn verify_sha256(path: &Path, label: &str, expected: &str) -> Result<(), Error> 
         }
         hasher.update(buf.get(..read).unwrap_or(&[]));
     }
-    let digest = hasher.finalize();
-    let mut actual = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _written = write!(actual, "{byte:02x}");
-    }
+    let actual = format_sha256(hasher.finalize());
     if actual != expected {
         return Err(Error::ChecksumMismatch {
             file: label.to_owned(),

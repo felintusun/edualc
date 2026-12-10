@@ -186,6 +186,30 @@ impl PromptId {
     }
 }
 
+/// Identifies one speech-output utterance between `App` and the desktop seat.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, derive_more::Display)]
+pub struct SpeechId(u64);
+
+impl SpeechId {
+    /// Returns the next utterance id.
+    #[must_use]
+    pub fn next(self) -> Self {
+        Self(self.0.wrapping_add(1))
+    }
+}
+
+/// Identifies one microphone dictation recording between `App` and the desktop seat.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, derive_more::Display)]
+pub struct DictationId(u64);
+
+impl DictationId {
+    /// Returns the next dictation id.
+    #[must_use]
+    pub fn next(self) -> Self {
+        Self(self.0.wrapping_add(1))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

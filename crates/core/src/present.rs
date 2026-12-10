@@ -84,7 +84,7 @@ pub enum Seat {
     },
     /// Reads `text` aloud through `engine`; answered by `Event::SpeechEnded(id)`.
     Speak {
-        id: u64,
+        id: crate::ids::SpeechId,
         text: String,
         engine: crate::tts::TtsEngine,
         language: crate::tts::SpeechLanguage,
@@ -95,14 +95,14 @@ pub enum Seat {
     StopSpeaking,
     /// Starts recording microphone audio for speech-to-text dictation.
     StartDictation {
-        id: u64,
+        id: crate::ids::DictationId,
         engine: crate::stt::SttEngine,
         language: crate::tts::SpeechLanguage,
         prompt: Option<String>,
         custom_command: Option<String>,
     },
     /// Stops recording and transcribes the recorded audio; answered by `Event::DictationFinished`.
-    StopDictation { id: u64 },
+    StopDictation { id: crate::ids::DictationId },
     /// Cancels an active recording without transcribing.
     CancelDictation,
 }

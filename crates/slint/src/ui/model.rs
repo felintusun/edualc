@@ -1765,6 +1765,12 @@ pub(super) fn apply_preferences(
     if old.is_none_or(|old| old.tts_engine_index != new.tts_engine_index) {
         global.set_tts_engine_index(new.tts_engine_index.to_slint(images));
     }
+    if old.is_none_or(|old| old.tts_engine_is_kokoro != new.tts_engine_is_kokoro) {
+        global.set_tts_engine_is_kokoro(new.tts_engine_is_kokoro.to_slint(images));
+    }
+    if old.is_none_or(|old| old.tts_engine_is_custom != new.tts_engine_is_custom) {
+        global.set_tts_engine_is_custom(new.tts_engine_is_custom.to_slint(images));
+    }
     if old.is_none_or(|old| old.tts_command != new.tts_command) {
         global.set_tts_command(new.tts_command.to_slint(images));
     }
@@ -1813,6 +1819,9 @@ pub(super) fn apply_preferences(
     }
     if old.is_none_or(|old| old.stt_engine_index != new.stt_engine_index) {
         global.set_stt_engine_index(new.stt_engine_index.to_slint(images));
+    }
+    if old.is_none_or(|old| old.stt_engine_is_custom != new.stt_engine_is_custom) {
+        global.set_stt_engine_is_custom(new.stt_engine_is_custom.to_slint(images));
     }
     if old.is_none_or(|old| old.stt_command != new.stt_command) {
         global.set_stt_command(new.stt_command.to_slint(images));
