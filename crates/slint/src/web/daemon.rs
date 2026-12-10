@@ -1,27 +1,103 @@
-//! The browser demo's daemon: Claude Code played by a script; nothing leaves the page.
+//! The browser demo's daemon: Claude Code played by a script, or by an optional in-browser
+//! WebGPU language model when loaded by the user; nothing leaves the page.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use async_channel::{Receiver, Sender};
 
+use super::llm::{self, ChatMessage, Role};
+use crate::agent::Command;
 use crate::app::Event;
 use crate::demo::script::{Session, Sink};
 use crate::demo::world as demo;
-use crate::ipc::{Act, ActFailure, ActId, Answer, Generation, Place, Read, ToDaemon};
+use crate::external::wire::ControlRequest;
+use crate::ids::SessionId;
+use crate::ipc::{Act, ActFailure, ActId, Answer, Assembler, Generation, Place, Read, ToDaemon};
+
+struct DemoSession {
+    script: Session,
+    session_id: SessionId,
+    cwd: PathBuf,
+    history: Vec<ChatMessage>,
+    pieces: Assembler<()>,
+}
 
 /// Answers the window until it closes.
 pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
-    let mut sessions: HashMap<Generation, Session> = HashMap::new();
+    let mut sessions: HashMap<Generation, DemoSession> = HashMap::new();
+    let (done_tx, done_rx) = async_channel::unbounded::<(Generation, String)>();
+
     while let Ok(request) = requests.recv().await {
+        while let Ok((finished_key, reply)) = done_rx.try_recv() {
+            if let Some(session) = sessions.get_mut(&finished_key)
+                && !reply.is_empty()
+            {
+                session.history.push(ChatMessage {
+                    role: Role::Assistant,
+                    content: reply,
+                });
+            }
+        }
+
         match request {
             ToDaemon::Start { key, launch } => {
-                let session = Session::start(key, Sink::Events(events.clone()), &launch);
-                sessions.insert(key, session);
+                let script = Session::start(key, Sink::Events(events.clone()), &launch);
+                let history = vec![llm::system_message(&launch.cwd)];
+                sessions.insert(
+                    key,
+                    DemoSession {
+                        script,
+                        session_id: launch.conversation.id().clone(),
+                        cwd: launch.cwd,
+                        history,
+                        pieces: Assembler::default(),
+                    },
+                );
             }
             ToDaemon::Command { key, text, last } => {
-                if let Some(session) = sessions.get_mut(&key)
-                    && let Some(task) = session.take(&text, last)
+                let Some(session) = sessions.get_mut(&key) else {
+                    continue;
+                };
+                if llm::is_ready() {
+                    let Ok(Some(line)) = session.pieces.push((), &text, last) else {
+                        continue;
+                    };
+                    if let Ok(Command::Prompt { text: prompt, .. }) =
+                        serde_json::from_str::<Command>(&line)
+                    {
+                        session.history.push(ChatMessage {
+                            role: Role::User,
+                            content: prompt,
+                        });
+                        let task = llm::run_turn(
+                            key,
+                            session.session_id.clone(),
+                            session.cwd.clone(),
+                            session.history.clone(),
+                            events.clone(),
+                            done_tx.clone(),
+                        );
+                        if let Err(error) = slint::spawn_local(task) {
+                            tracing::warn!(%error, "in-browser model turn couldn't start");
+                        }
+                        continue;
+                    }
+                    if matches!(
+                        serde_json::from_str::<Command>(&line),
+                        Ok(Command::ControlRequest {
+                            request: ControlRequest::Interrupt,
+                            ..
+                        })
+                    ) {
+                        llm::abort();
+                    }
+                    if let Some(task) = session.script.take(&line, true)
+                        && let Err(error) = slint::spawn_local(task.run())
+                    {
+                        tracing::warn!(%error, "what the script does couldn't start");
+                    }
+                } else if let Some(task) = session.script.take(&text, last)
                     && let Err(error) = slint::spawn_local(task.run())
                 {
                     tracing::warn!(%error, "what the script does couldn't start");
@@ -29,6 +105,9 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
             }
             ToDaemon::End { key } => {
                 if sessions.remove(&key).is_some() {
+                    if llm::is_ready() {
+                        llm::abort();
+                    }
                     Sink::Events(events.clone()).ended(key);
                 }
             }
@@ -91,9 +170,8 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
         Read::WorktreeOf { .. } | Read::LinkedWorktree { .. } => Answer::Worktree(None),
         Read::TypedFolder(typed) => Answer::Folder(demo_folder(Path::new(typed.trim()))),
         Read::Folder(path) => Answer::Folder(demo_folder(&path)),
-        // The demo's sessions change no folder.
-        Read::Changes { .. } => Answer::Changes(Ok(crate::changes::ChangeSet::default())),
-        Read::Diff { .. } => Answer::Diff(Ok(crate::changes::Diff::default())),
+        Read::Changes { session, .. } => Answer::Changes(Ok(demo::changes(&session))),
+        Read::Diff { session, path, .. } => Answer::Diff(Ok(demo::diff(&session, &path))),
         Read::ProviderUsage { backend, .. } => Answer::ProviderUsage(match backend {
             crate::provider::Backend::Claude => {
                 crate::ipc::ProviderUsage::noted("The browser demo shows no live usage.")

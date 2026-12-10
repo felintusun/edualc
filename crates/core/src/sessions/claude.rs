@@ -574,7 +574,7 @@ mod tests {
                     .is_some_and(|extension| extension == "jsonl")
             })
             .collect();
-        assert_eq!(transcripts.len(), 11, "{transcripts:?}");
+        assert_eq!(transcripts.len(), 12, "{transcripts:?}");
         for path in transcripts {
             let text = std::fs::read_to_string(&path).expect("a transcript");
             let lines: Vec<TranscriptLine> = text.lines().filter_map(parse_line).collect();

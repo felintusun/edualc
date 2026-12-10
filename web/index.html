@@ -5,32 +5,171 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>edualc demo</title>
   <link rel="icon" href="edualc.svg" type="image/svg+xml">
-  <meta name="description" content="edualc, a native Linux window for Claude Code, running in your browser on a demo project. Claude is scripted here; nothing leaves the page.">
+  <meta name="description" content="edualc, a native Linux window for Claude Code, running in your browser on a demo project. Optionally load a sandboxed WebGPU model locally in your browser.">
   <style>
     html, body { margin: 0; height: 100%; background: #282828; color: #ebdbb2;
                  font: 14px "Fira Sans", system-ui, sans-serif; overflow: hidden; }
     body { display: flex; flex-direction: column; }
-    header { display: flex; gap: 1em; align-items: center; padding: 6px 14px;
+    header { display: flex; flex-wrap: wrap; gap: 0.75em; align-items: center; padding: 6px 14px;
              background: #1d2021; border-bottom: 1px solid #3c3836; }
     header strong { color: #fe8019; }
-    header span { color: #a89984; flex: 1; }
-    header a { color: #83a598; }
+    header #status { color: #a89984; flex: 1; min-width: 180px; }
+    header a { color: #83a598; white-space: nowrap; }
+    .llm-controls { display: flex; align-items: center; gap: 6px; }
+    .llm-controls select, .llm-controls button {
+      background: #282828; color: #ebdbb2; border: 1px solid #504945;
+      border-radius: 5px; padding: 3px 8px; font: inherit; font-size: 12px;
+    }
+    .llm-controls button { cursor: pointer; border-color: #fe8019; color: #fabd2f; }
+    .llm-controls button:hover:not(:disabled) { background: #3c3836; }
+    .llm-controls button:disabled { opacity: 0.5; cursor: default; }
+    .llm-controls button.live { border-color: #b8bb26; color: #b8bb26; }
     /* The page decides the window's size, not the window's preferred one, which winit would
        otherwise write into the canvas's own style. */
     canvas { display: block; flex: 1; width: 100% !important; height: auto !important;
              min-height: 0; outline: none; }
-    #loading { position: fixed; inset: 0; top: 34px; display: grid; place-items: center; color: #a89984; }
+    #loading { position: fixed; inset: 0; top: 38px; display: grid; place-items: center; color: #a89984; }
   </style>
 </head>
 <body>
   <header>
     <strong>edualc</strong>
-    <span>The real window, compiled to WebAssembly. Claude is played by a script: nothing you type leaves the page.</span>
+    <span id="status">The real window, compiled to WebAssembly. Scripted by default; nothing leaves your browser.</span>
+    <div class="llm-controls">
+      <select id="model-select" title="In-browser WebGPU model (cached locally after download)">
+        <option value="Qwen2.5-0.5B-Instruct-q4f16_1-MLC">Qwen2.5-0.5B (~380 MB)</option>
+        <option value="Qwen2.5-1.5B-Instruct-q4f16_1-MLC" selected>Qwen2.5-1.5B (~950 MB)</option>
+        <option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Llama-3.2-1B (~700 MB)</option>
+        <option value="SmolLM2-1.7B-Instruct-q4f16_1-MLC">SmolLM2-1.7B (~1.0 GB)</option>
+      </select>
+      <button id="llm-toggle" type="button">Load local model (WebGPU)</button>
+    </div>
     <a href="https://github.com/felintusun/edualc">Install it on Linux</a>
   </header>
   <canvas id="canvas"></canvas>
   <div id="loading">Loading edualc, about 4 MB.</div>
   <script type="module">
+    const WEBLLM_CDN = "https://esm.run/@mlc-ai/web-llm@0.2.79";
+    const statusEl = document.getElementById("status");
+    const modelSelect = document.getElementById("model-select");
+    const toggleBtn = document.getElementById("llm-toggle");
+
+    let engine = null;
+    let activeModel = "";
+    let liveEnabled = false;
+    let currentStream = null;
+    let aborted = false;
+
+    globalThis.__edualcLlm = {
+      isReady() {
+        return Boolean(engine && liveEnabled);
+      },
+      modelName() {
+        return activeModel || "webgpu-local";
+      },
+      async startTurn(messagesJson) {
+        if (!engine || !liveEnabled) {
+          throw new Error("In-browser model is not loaded.");
+        }
+        aborted = false;
+        const messages = JSON.parse(messagesJson);
+        currentStream = await engine.chat.completions.create({
+          messages,
+          stream: true,
+          temperature: 0.6,
+          max_tokens: 1024,
+        });
+      },
+      async nextChunk() {
+        if (!currentStream || aborted) {
+          currentStream = null;
+          return null;
+        }
+        const next = await currentStream.next();
+        if (next.done || aborted) {
+          currentStream = null;
+          return null;
+        }
+        return next.value?.choices?.[0]?.delta?.content ?? "";
+      },
+      abortTurn() {
+        aborted = true;
+        currentStream = null;
+        if (engine && typeof engine.interruptGenerate === "function") {
+          engine.interruptGenerate();
+        }
+      },
+    };
+
+    async function loadWebGpuModel() {
+      if (!navigator.gpu) {
+        statusEl.textContent = "WebGPU is not available in this browser — staying in scripted demo mode.";
+        return;
+      }
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) {
+        statusEl.textContent = "WebGPU found no GPU adapter (in Firefox on Linux, try gfx.webgpu.ignore-blocklist = true and restart).";
+        return;
+      }
+      const hasF16 = adapter.features && adapter.features.has("shader-f16");
+      const selected = hasF16
+        ? modelSelect.value
+        : modelSelect.value.replace("-q4f16_1-MLC", "-q4f32_1-MLC");
+      toggleBtn.disabled = true;
+      modelSelect.disabled = true;
+      statusEl.textContent = `Loading WebLLM runtime for ${selected}…`;
+      try {
+        const webllm = await import(WEBLLM_CDN);
+        const workerSource = `
+          import { WebWorkerMLCEngineHandler } from "${WEBLLM_CDN}";
+          const handler = new WebWorkerMLCEngineHandler();
+          self.onmessage = (msg) => handler.onmessage(msg);
+        `;
+        const workerUrl = URL.createObjectURL(
+          new Blob([workerSource], { type: "text/javascript" })
+        );
+        const worker = new Worker(workerUrl, { type: "module" });
+        engine = await webllm.CreateWebWorkerMLCEngine(worker, selected, {
+          initProgressCallback: (report) => {
+            const pct = typeof report.progress === "number"
+              ? ` (${Math.round(report.progress * 100)}%)`
+              : "";
+            statusEl.textContent = `${report.text || "Loading model…"}${pct}`;
+          },
+        });
+        activeModel = selected;
+        liveEnabled = true;
+        toggleBtn.textContent = "Live model ON (switch to script)";
+        toggleBtn.classList.add("live");
+        toggleBtn.disabled = false;
+        statusEl.textContent = `Live sandboxed model ready: ${selected} (WebGPU, 100% local in your browser).`;
+      } catch (error) {
+        engine = null;
+        liveEnabled = false;
+        toggleBtn.disabled = false;
+        modelSelect.disabled = false;
+        statusEl.textContent = `Could not load WebGPU model: ${error?.message || error}`;
+      }
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      if (engine) {
+        liveEnabled = !liveEnabled;
+        if (liveEnabled) {
+          toggleBtn.textContent = "Live model ON (switch to script)";
+          toggleBtn.classList.add("live");
+          statusEl.textContent = `Live sandboxed model active: ${activeModel} (WebGPU, 100% local in your browser).`;
+        } else {
+          globalThis.__edualcLlm.abortTurn();
+          toggleBtn.textContent = "Use live model";
+          toggleBtn.classList.remove("live");
+          statusEl.textContent = "Scripted demo active (local WebGPU model still cached in memory).";
+        }
+        return;
+      }
+      loadWebGpuModel();
+    });
+
     import init from "./edualc.js";
     const loading = document.getElementById("loading");
     init().then(() => loading.remove(), (error) => {

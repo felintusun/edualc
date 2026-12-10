@@ -76,7 +76,14 @@ pub async fn run(line: Line) {
 /// Sends the hello and the sessions the demo runs: none, but four "run in other terminals".
 fn greet(outbox: &Sender<FromDaemon>) {
     let mut settings = Settings::default();
-    settings.trusted_folders = vec![demo::Folder::Trailhead.path().to_path_buf()];
+    settings.trusted_folders = vec![
+        demo::Folder::FeatureShowcase.path().to_path_buf(),
+        demo::Folder::Trailhead.path().to_path_buf(),
+    ];
+    settings.project_marks.insert(
+        demo::Folder::FeatureShowcase.path().to_path_buf(),
+        crate::settings::ProjectMark::Pinned,
+    );
     tell(
         outbox,
         FromDaemon::Hello {
@@ -135,9 +142,8 @@ fn read_for(outbox: &Sender<FromDaemon>, request: ActId, read: Read) {
         Read::WorktreeOf { .. } | Read::LinkedWorktree { .. } => Answer::Worktree(None),
         Read::TypedFolder(typed) => Answer::Folder(demo_folder(Path::new(typed.trim()))),
         Read::Folder(path) => Answer::Folder(demo_folder(&path)),
-        // The demo's sessions change no folder.
-        Read::Changes { .. } => Answer::Changes(Ok(crate::changes::ChangeSet::default())),
-        Read::Diff { .. } => Answer::Diff(Ok(crate::changes::Diff::default())),
+        Read::Changes { session, .. } => Answer::Changes(Ok(demo::changes(&session))),
+        Read::Diff { session, path, .. } => Answer::Diff(Ok(demo::diff(&session, &path))),
         // The demo keeps nothing between its runs: a session shown before isn't there.
         Read::Saved(_) => Answer::Saved(crate::sessions::Saved::Nowhere),
         Read::ProviderUsage { backend, .. } => Answer::ProviderUsage(match backend {

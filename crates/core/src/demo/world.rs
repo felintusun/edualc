@@ -17,6 +17,9 @@ pub enum Folder {
     /// The folder the demo works in.
     #[strum(serialize = "/home/you/code/trailhead")]
     Trailhead,
+    /// Pinned showcase project demonstrating Changes review, line annotations, and plan comments.
+    #[strum(serialize = "/home/you/code/feature-showcase")]
+    FeatureShowcase,
     #[strum(serialize = "/home/you/code/trailhead/.claude/worktrees/geojson")]
     TrailheadGeojson,
     #[strum(serialize = "/home/you/code/dotfiles")]
@@ -39,6 +42,8 @@ impl Folder {
 
 /// The session the demo opens on: the one that fixed trailhead's elevation gain.
 pub const FIRST: Uuid = uuid!("a3fc9c22-db47-591e-91dc-13613121a701");
+/// The pinned showcase session demonstrating Changes review, line annotations, and plan comments.
+pub const SHOWCASE: Uuid = uuid!("f1e2a3b4-c5d6-47e8-9a0b-1c2d3e4f5a6b");
 /// The chart the demo's Claude draws and reads.
 pub const GAIN_CHART: &[u8] = include_bytes!("../../../../web/demo/gain.png");
 
@@ -56,6 +61,14 @@ const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 
 const SAVED: &[Saved] = &[
+    Saved {
+        id: SHOWCASE,
+        cwd: Folder::FeatureShowcase,
+        age: Duration::from_secs(2 * MINUTE),
+        transcript: Words(include_str!(
+            "../../../../web/demo/f1e2a3b4-c5d6-47e8-9a0b-1c2d3e4f5a6b.jsonl"
+        )),
+    },
     Saved {
         id: FIRST,
         cwd: Folder::Trailhead,
@@ -185,6 +198,7 @@ const RUNNING: &[Running] = &[
 
 /// The folders Claude Code "was used in", with how long ago.
 const FOLDERS: &[(Folder, Duration)] = &[
+    (Folder::FeatureShowcase, Duration::from_secs(2 * MINUTE)),
     (Folder::Trailhead, Duration::from_secs(6 * MINUTE)),
     (Folder::Dotfiles, Duration::from_secs(3 * MINUTE)),
     (Folder::Blog, Duration::from_secs(8 * MINUTE)),
@@ -318,6 +332,182 @@ pub fn transcript(path: &Path) -> Option<&'static str> {
         .chain(RUNNING.iter().map(|running| &running.saved))
         .find(|saved| saved.id == id)
         .map(|saved| saved.transcript.as_str())
+}
+
+/// Returns demo file changes for `session`, so the Changes review panel and inline line
+/// annotations work in both the desktop and browser demos.
+pub fn changes(session: &SessionId) -> crate::changes::ChangeSet {
+    use crate::changes::{ChangeSet, ContentId, FileChange, Kind, LeftOut, Review, Who};
+
+    let Ok(id) = Uuid::try_parse(session.as_str()) else {
+        return ChangeSet::default();
+    };
+    if id == SHOWCASE {
+        let root = Folder::FeatureShowcase.path().to_path_buf();
+        return ChangeSet {
+            files: vec![
+                FileChange {
+                    root: root.clone(),
+                    path: Path::new("src/rate_limit.rs").to_path_buf(),
+                    kind: Kind::Changed,
+                    who: Who::Agent,
+                    added: 10,
+                    removed: 5,
+                    review: Review::NotReviewed,
+                    now: Some(ContentId([0x11; 32])),
+                    touched: Some(2),
+                },
+                FileChange {
+                    root,
+                    path: Path::new("src/config.rs").to_path_buf(),
+                    kind: Kind::Added,
+                    who: Who::Agent,
+                    added: 19,
+                    removed: 0,
+                    review: Review::NotReviewed,
+                    now: Some(ContentId([0x22; 32])),
+                    touched: Some(1),
+                },
+            ],
+            left_out: LeftOut::default(),
+        };
+    }
+    if id == FIRST {
+        let root = Folder::Trailhead.path().to_path_buf();
+        return ChangeSet {
+            files: vec![FileChange {
+                root,
+                path: Path::new("src/stats.rs").to_path_buf(),
+                kind: Kind::Changed,
+                who: Who::Agent,
+                added: 7,
+                removed: 3,
+                review: Review::NotReviewed,
+                now: Some(ContentId([0x33; 32])),
+                touched: Some(1),
+            }],
+            left_out: LeftOut::default(),
+        };
+    }
+    ChangeSet::default()
+}
+
+/// Returns the demo unified diff for `path` in `session`.
+pub fn diff(session: &SessionId, path: &Path) -> crate::changes::Diff {
+    use crate::changes::{Diff, DiffLine, Hunk, LineKind};
+
+    let same = |old: u32, new: u32, text: &str| DiffLine {
+        kind: LineKind::Same,
+        old: Some(old),
+        new: Some(new),
+        text: text.to_owned(),
+    };
+    let rem = |old: u32, text: &str| DiffLine {
+        kind: LineKind::Removed,
+        old: Some(old),
+        new: None,
+        text: text.to_owned(),
+    };
+    let add = |new: u32, text: &str| DiffLine {
+        kind: LineKind::Added,
+        old: None,
+        new: Some(new),
+        text: text.to_owned(),
+    };
+
+    let Ok(id) = Uuid::try_parse(session.as_str()) else {
+        return Diff::default();
+    };
+    if id == SHOWCASE && path == Path::new("src/rate_limit.rs") {
+        return Diff::fitted(vec![Hunk {
+            lines: vec![
+                same(12, 12, "impl RateLimiter {"),
+                rem(13, "    pub fn allow(&mut self) -> bool {"),
+                rem(14, "        if self.remaining == 0 {"),
+                rem(15, "            return false;"),
+                rem(16, "        }"),
+                rem(17, "        self.remaining -= 1;"),
+                add(13, "    pub fn allow(&mut self, now: Instant) -> bool {"),
+                add(
+                    14,
+                    "        let elapsed = now.saturating_duration_since(self.last_refill).as_secs_f64();",
+                ),
+                add(
+                    15,
+                    "        let added = elapsed * f64::from(self.config.requests_per_sec);",
+                ),
+                add(
+                    16,
+                    "        self.tokens = (self.tokens + added).min(f64::from(self.config.burst));",
+                ),
+                add(17, "        self.last_refill = now;"),
+                add(18, "        if self.tokens < 1.0 {"),
+                add(19, "            return false;"),
+                add(20, "        }"),
+                add(21, "        self.tokens -= 1.0;"),
+                same(18, 22, "        true"),
+                same(19, 23, "    }"),
+                same(20, 24, "}"),
+            ],
+        }]);
+    }
+    if id == SHOWCASE && path == Path::new("src/config.rs") {
+        let lines = [
+            "//! Typed configuration for the rate limiter.",
+            "",
+            "use serde::Deserialize;",
+            "",
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]",
+            "#[serde(deny_unknown_fields)]",
+            "pub struct RateLimitConfig {",
+            "    pub requests_per_sec: u32,",
+            "    pub burst: u32,",
+            "}",
+            "",
+            "impl Default for RateLimitConfig {",
+            "    fn default() -> Self {",
+            "        Self {",
+            "            requests_per_sec: 20,",
+            "            burst: 40,",
+            "        }",
+            "    }",
+            "}",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(idx, line)| add(u32::try_from(idx + 1).unwrap_or(1), line))
+        .collect();
+        return Diff::fitted(vec![Hunk { lines }]);
+    }
+    if id == FIRST && path == Path::new("src/stats.rs") {
+        return Diff::fitted(vec![Hunk {
+            lines: vec![
+                same(14, 14, "    for pair in points.windows(2) {"),
+                same(15, 15, "        let [from, to] = pair else { continue };"),
+                same(
+                    16,
+                    16,
+                    "        summary.distance_km += from.distance_km(to);",
+                ),
+                rem(
+                    17,
+                    "        let climb_m = to.elevation_m - from.elevation_m;",
+                ),
+                rem(18, "        if climb_m > 0.0 {"),
+                rem(19, "            summary.gain_m += climb_m;"),
+                add(17, "        let delta_m = to.elevation_m - anchor_m;"),
+                add(18, "        if delta_m >= ELEVATION_THRESHOLD_M {"),
+                add(19, "            summary.gain_m += delta_m;"),
+                add(20, "            anchor_m = to.elevation_m;"),
+                add(21, "        } else if delta_m <= -ELEVATION_THRESHOLD_M {"),
+                add(22, "            summary.loss_m -= delta_m;"),
+                add(23, "            anchor_m = to.elevation_m;"),
+                same(20, 24, "        }"),
+                same(21, 25, "    }"),
+            ],
+        }]);
+    }
+    Diff::default()
 }
 
 /// Returns what a folder would run as Claude Code starts there, unless it is trusted; only the

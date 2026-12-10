@@ -8,6 +8,7 @@ use crate::settings::Settings;
 use crate::{generated, ui};
 
 mod daemon;
+mod llm;
 /// How many messages to the daemon may wait; the demo's answers them at once.
 const QUEUE: usize = 1024;
 
@@ -30,12 +31,27 @@ pub(crate) fn main() {
         },
         events.clone(),
     );
+    let mut settings = Settings::default();
+    settings.trusted_folders = vec![
+        edualc_core::demo::world::Folder::FeatureShowcase
+            .path()
+            .to_path_buf(),
+        edualc_core::demo::world::Folder::Trailhead
+            .path()
+            .to_path_buf(),
+    ];
+    settings.project_marks.insert(
+        edualc_core::demo::world::Folder::FeatureShowcase
+            .path()
+            .to_path_buf(),
+        crate::settings::ProjectMark::Pinned,
+    );
     let mut app = App::new(
         frontend,
         events.clone(),
         link,
         Desktop::in_the_browser(crate::appearance::DEFAULT_TEXT_SIZE),
-        Ok(Settings::default()),
+        Ok(settings),
         app::Start {
             cwd: Some(
                 edualc_core::demo::world::Folder::Trailhead

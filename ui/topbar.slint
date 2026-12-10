@@ -509,6 +509,10 @@ export component TopBar inherits Rectangle {
                 window-height: root.window-height;
                 y: (parent.height - self.height) / 2;
             }
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 8px;
+            }
             if Nav.needs-you > 0: Pressable {
                 selected: Nav.needs-you-open;
                 height: Theme.chip;
@@ -540,10 +544,6 @@ export component TopBar inherits Rectangle {
                         accessible-role: none;
                     }
                 }
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-                min-width: 8px;
             }
             Pressable {
                 property <bool> show-session-limit: Nav.view == PlaceView.session

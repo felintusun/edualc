@@ -71,6 +71,10 @@ windows = { version = "0.62", features = ["UI_Notifications", "Data_Xml_Dom", "F
 slint = { git = "https://github.com/barafael/slint", rev = "d206fd1d88f7b8b818d0b73ec1356db2a9439173", version = "1.20.0", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "unstable-fontique-012"] }
 web-time = { version = "1.1", features = ["serde"] }
 edualc-core = { workspace = true, features = ["demo"] }
+js-sys = "0.3"
+serde.workspace = true
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
 
 [build-dependencies]
 slint-build = { git = "https://github.com/barafael/slint", rev = "d206fd1d88f7b8b818d0b73ec1356db2a9439173", version = "1.20.0" }
