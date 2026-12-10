@@ -6,7 +6,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { BlockKind, Cjk, CjkChars, DeliveryState, DiffKind, DiffLine, Entry, EntryKind, GroupRole, HanLanguage, ImageState, MdBlock, ShownImage, SpeechState, ToolState } from "types.slint";
-import { Changes, Clipboard, Preferences, Transcript } from "state.slint";
+import { Changes, Clipboard, Lightbox, Preferences, Transcript } from "state.slint";
 import { Caption, CodeBox, Icon, IconButton, Pressable, Selectable, Small, TableCell, TextButton } from "widgets.slint";
 
 // A table as wide as its cells need, up to the column. Narrower, its cells wrap, each column
@@ -76,6 +76,104 @@ component TableView inherits HorizontalLayout {
     }
 }
 
+// A rendered Mermaid diagram with a toggle to inspect or copy the underlying source, and
+// click-to-enlarge into the full-window lightbox.
+component DiagramBox inherits Rectangle {
+    in property <MdBlock> block;
+    in property <string> key;
+    property <bool> show-source: false;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    border-radius: Theme.radius-m;
+    background: Theme.code;
+    border-width: 1px;
+    border-color: Theme.divider;
+    clip: true;
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: Theme.space-s;
+            padding-right: Theme.space-xs;
+            padding-top: Theme.space-xs;
+            padding-bottom: Theme.space-xs;
+            spacing: Theme.space-xs;
+            Caption {
+                text: root.block.lang != "" ? root.block.lang : "diagram";
+                color: Theme.text-faint;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Pressable {
+                height: 22px;
+                border-radius: Theme.radius-s;
+                accessible-label: root.show-source ? "Show rendered diagram" : "Show diagram source";
+                clicked => { root.show-source = !root.show-source; }
+                HorizontalLayout {
+                    padding-left: Theme.space-xs;
+                    padding-right: Theme.space-xs;
+                    Caption {
+                        text: root.show-source ? "Diagram" : "Source";
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            IconButton {
+                icon: @image-url("@lucide/maximize-2.svg");
+                label: "Enlarge diagram";
+                width: 24px;
+                height: 24px;
+                icon-size: Theme.icon-small;
+                tint: Theme.text-faint;
+                clicked => {
+                    Lightbox.show(
+                        root.block.diagram,
+                        root.block.lang != "" ? root.block.lang + " diagram" : "Diagram",
+                    );
+                }
+            }
+            IconButton {
+                icon: @image-url("@lucide/copy.svg");
+                label: "Copy diagram source";
+                width: 24px;
+                height: 24px;
+                icon-size: Theme.icon-small;
+                tint: Theme.text-faint;
+                clicked => { Clipboard.copy(root.block.raw); }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.divider; }
+        if !root.show-source: Rectangle {
+            background: Theme.surface;
+            height: min(560px, max(220px, root.block.diagram.height * 1px)) + 2 * Theme.space-m;
+            Image {
+                x: Theme.space-m;
+                y: Theme.space-m;
+                width: parent.width - 2 * Theme.space-m;
+                height: parent.height - 2 * Theme.space-m;
+                source: root.block.diagram;
+                image-fit: contain;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Lightbox.show(
+                        root.block.diagram,
+                        root.block.lang != "" ? root.block.lang + " diagram" : "Diagram",
+                    );
+                }
+            }
+        }
+        if root.show-source: CodeBox {
+            body: root.block.body;
+            key: root.key;
+            label: "";
+            keeps-lines: true;
+            copyable: false;
+        }
+    }
+}
+
 // One block of Markdown; `key` tells its selection apart (see `TextSelection`).
 export component BlockView inherits VerticalLayout {
     in property <MdBlock> block;
@@ -99,8 +197,13 @@ export component BlockView inherits VerticalLayout {
             default-font-size: 1rem * Theme.message * (root.block.level == 1 ? Theme.heading : root.block.level == 2 ? Theme.title : 1.0);
         }
     }
+    if root.block.kind == BlockKind.code && root.block.diagram.width > 0: DiagramBox {
+        width: 100%;
+        block: root.block;
+        key: root.key;
+    }
     // Code takes the column's width; a longer line scrolls sideways.
-    if root.block.kind == BlockKind.code: CodeBox {
+    if root.block.kind == BlockKind.code && root.block.diagram.width == 0: CodeBox {
         body: root.block.body;
         key: root.key;
         label: root.block.lang;
@@ -212,6 +315,15 @@ component ImageView inherits HorizontalLayout {
             accessible-role: image;
             accessible-label: (root.origin == "" ? "Image" : "Image from " + root.origin)
                 + ", \{root.shown.width-px} × \{root.shown.height-px} pixels";
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Lightbox.show(
+                    root.shown.image,
+                    root.origin == "" ? "Image" : root.origin,
+                );
+            }
         }
     }
     if root.shown.state == ImageState.pending: Rectangle {

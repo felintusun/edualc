@@ -4,7 +4,7 @@
 
 use slint::ComponentHandle;
 
-use super::{Drawing, ToSlint, keeps_colours, md_body, resync};
+use super::{Drawing, ToSlint, keeps_colours, md_body, md_diagram, resync};
 use crate::generated::{self as slint_ui, AppWindow};
 use crate::present::model as present;
 
@@ -505,6 +505,7 @@ impl ToSlint for present::MdBlock {
             raw: self.raw.to_slint(images),
             rows: self.rows.to_slint(images),
             column_stretch: self.column_stretch.to_slint(images),
+            diagram: md_diagram(self, images),
         }
     }
     fn sync(&self, old: &Self, shown: Self::Slint, images: &Drawing) -> Self::Slint {
@@ -1046,16 +1047,6 @@ impl ToSlint for present::PreviewOutlineItem {
     }
 }
 
-impl ToSlint for present::PreviewSourceLine {
-    type Slint = slint_ui::PreviewSourceLine;
-    fn to_slint(&self, images: &Drawing) -> Self::Slint {
-        slint_ui::PreviewSourceLine {
-            number: self.number.to_slint(images),
-            text: self.text.to_slint(images),
-        }
-    }
-}
-
 impl ToSlint for present::PreviewLockViolation {
     type Slint = slint_ui::PreviewLockViolation;
     fn to_slint(&self, images: &Drawing) -> Self::Slint {
@@ -1497,20 +1488,6 @@ pub(super) fn apply_markdownpreview(
         }
         Some(_) => {}
         None => global.set_outline(new.outline.to_slint(images)),
-    }
-    match old {
-        Some(old) if old.source_lines != new.source_lines => {
-            if let Some(model) = resync(
-                &global.get_source_lines(),
-                &old.source_lines,
-                &new.source_lines,
-                images,
-            ) {
-                global.set_source_lines(model);
-            }
-        }
-        Some(_) => {}
-        None => global.set_source_lines(new.source_lines.to_slint(images)),
     }
     match old {
         Some(old) if old.diff_lines != new.diff_lines => {

@@ -12,6 +12,7 @@ mod colourist;
 #[cfg(not(target_arch = "wasm32"))]
 mod connect;
 mod highlight;
+mod mermaid;
 #[cfg(not(target_arch = "wasm32"))]
 mod seat;
 #[cfg(not(target_arch = "wasm32"))]

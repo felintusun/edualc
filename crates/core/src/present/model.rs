@@ -369,6 +369,7 @@ pub struct MdBlock {
     pub raw: String,
     pub rows: Vec<TableRow>,
     pub column_stretch: Vec<f32>,
+    pub diagram: Image,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -716,12 +717,6 @@ pub struct PreviewOutlineItem {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PreviewSourceLine {
-    pub number: i32,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PreviewLockViolation {
     pub excerpt: String,
     pub source: String,
@@ -834,7 +829,6 @@ pub struct MarkdownPreview {
     pub sections: Vec<PreviewSection>,
     pub annotations: Vec<PreviewAnnotation>,
     pub outline: Vec<PreviewOutlineItem>,
-    pub source_lines: Vec<PreviewSourceLine>,
     pub diff_lines: Vec<DiffLine>,
     pub has_previous: bool,
     pub comment_count: i32,

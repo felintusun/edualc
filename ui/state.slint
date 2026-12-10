@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and takes
 // the callbacks; the components read them where they're shown.
 
-import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DictationState, DiffLine, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, PreviewAnnotation, PreviewAnnotationKind, PreviewLockViolation, PreviewMode, PreviewOutlineItem, PreviewSection, PreviewSourceLine, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, SpeechState, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DictationState, DiffLine, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, PreviewAnnotation, PreviewAnnotationKind, PreviewLockViolation, PreviewMode, PreviewOutlineItem, PreviewSection, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, SpeechState, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
 
 // The CLI process and the conversation it holds.
 export global Session {
@@ -291,7 +291,6 @@ export global MarkdownPreview {
     in property <[PreviewSection]> sections;
     in property <[PreviewAnnotation]> annotations;
     in property <[PreviewOutlineItem]> outline;
-    in property <[PreviewSourceLine]> source-lines;
     in property <[DiffLine]> diff-lines;
     in property <bool> has-previous;
     in property <int> comment-count;
@@ -666,5 +665,22 @@ export global TextSelection {
     }
     public function copy() {
         self.copy-request += 1;
+    }
+}
+
+// Click-to-enlarge lightbox for Mermaid diagrams and inline images (pure window state).
+export global Lightbox {
+    in-out property <bool> open;
+    in-out property <image> image;
+    in-out property <string> title;
+    in-out property <float> zoom: 1.0;
+    public function show(img: image, label: string) {
+        self.image = img;
+        self.title = label;
+        self.zoom = 1.0;
+        self.open = true;
+    }
+    public function close() {
+        self.open = false;
     }
 }

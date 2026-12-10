@@ -12,6 +12,7 @@ const GENERATED: &str =
 /// paragraphs, which Slint draws with no space between them, and a code block's colours, which
 /// code that only grew keeps until it is coloured again.
 const DRAWN_BY_THE_WINDOW: [(&str, &str); 1] = [("MdBlock", "body")];
+const DIAGRAM_BY_THE_WINDOW: [(&str, &str); 1] = [("MdBlock", "diagram")];
 
 /// Turns `kebab-case` into `CamelCase`.
 fn camel(name: &str) -> String {
@@ -93,7 +94,7 @@ pub fn slint(model: &Model) -> String {
 {GENERATED}
 use slint::ComponentHandle;
 
-use super::{{Drawing, ToSlint, keeps_colours, md_body, resync}};
+use super::{{Drawing, ToSlint, keeps_colours, md_body, md_diagram, resync}};
 use crate::generated::{{self as slint_ui, AppWindow}};
 use crate::present::model as present;
 "
@@ -120,6 +121,10 @@ use crate::present::model as present;
             let field_name = snake(&field.name);
             if DRAWN_BY_THE_WINDOW.contains(&(name.as_str(), field.name.as_str())) {
                 out.push(format!("            {field_name}: md_body(self, images),"));
+            } else if DIAGRAM_BY_THE_WINDOW.contains(&(name.as_str(), field.name.as_str())) {
+                out.push(format!(
+                    "            {field_name}: md_diagram(self, images),"
+                ));
             } else {
                 out.push(format!(
                     "            {field_name}: self.{field_name}.to_slint(images),"

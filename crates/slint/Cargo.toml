@@ -23,6 +23,7 @@ dirs.workspace = true
 strum = { version = "0.28", features = ["derive"] }
 syntect.workspace = true
 two-face.workspace = true
+mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 
 # Slint from the user's fork, its branch `slint/integration-branch`: upstream master (3d391d9,
 # after the 1.19 release) with the pull requests not yet merged, which the branch's

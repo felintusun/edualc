@@ -4,7 +4,7 @@
 import { ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
 import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, DictationState, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, QueuedItem, QueuedState, SendKey, SideView, SignInWith, SpeechState, SwitcherItem, WaitingItem } from "types.slint";
-import { Changes, Clipboard, Composer, Focus, MarkdownPreview, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
+import { Changes, Clipboard, Composer, Focus, Lightbox, MarkdownPreview, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 import { AreaFence, Bevel, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { ChangesPanel } from "changes.slint";
 import { DiffView, EntryView } from "transcript.slint";
@@ -3044,7 +3044,7 @@ export component AppWindow inherits Window {
     changed appearance-mode => { self.sync-palette(); }
     changed width => { self.update-breakpoints(); }
     changed rem-unit => { self.update-breakpoints(); }
-    property <bool> modal-open: Preferences.open || (MarkdownPreview.open && !MarkdownPreview.docked) || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog || Sessions.cleanup-dialog || Sessions.delete-title != "";
+    property <bool> modal-open: Lightbox.open || Preferences.open || (MarkdownPreview.open && !MarkdownPreview.docked) || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog || Sessions.cleanup-dialog || Sessions.delete-title != "";
     property <int> switcher-serial: Nav.switcher-serial;
     property <int> new-project-serial: Nav.new-project-serial;
     property <PlaceView> current-view: Nav.view;
@@ -3197,6 +3197,10 @@ export component AppWindow inherits Window {
                     Sessions.cancel-delete();
                     return accept;
                 }
+                if Lightbox.open {
+                    Lightbox.close();
+                    return accept;
+                }
                 if Preferences.open {
                     root.close-settings();
                     return accept;
@@ -3243,6 +3247,20 @@ export component AppWindow inherits Window {
             }
             // Modals isolate background navigation, switching, and turn interruption.
             if root.modal-open {
+                if Lightbox.open {
+                    if event.text == "+" || event.text == "=" {
+                        Lightbox.zoom = min(3.0, Lightbox.zoom + 0.25);
+                        return accept;
+                    }
+                    if event.text == "-" {
+                        Lightbox.zoom = max(0.5, Lightbox.zoom - 0.25);
+                        return accept;
+                    }
+                    if event.text == "0" {
+                        Lightbox.zoom = 1.0;
+                        return accept;
+                    }
+                }
                 if event.modifiers.control && event.text == "," {
                     if Usage.open || Theme.picker-open {
                         Usage.close();
@@ -4351,6 +4369,99 @@ export component AppWindow inherits Window {
                 MarkdownPreviewPanel {
                     width: parent.width;
                     height: parent.height;
+                }
+            }
+        }
+        // Full-window zoomable lightbox for Mermaid diagrams and inline images.
+        if Lightbox.open: Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            background: Theme.dim;
+            TouchArea {
+                clicked => { Lightbox.close(); }
+                scroll-event(event) => { return accept; }
+            }
+            Rectangle {
+                width: parent.width - 2 * Theme.space-xl;
+                height: parent.height - 2 * Theme.space-xl;
+                x: Theme.space-xl;
+                y: Theme.space-xl;
+                background: Theme.surface;
+                border-radius: Theme.radius-l;
+                border-width: 1px;
+                border-color: Theme.divider;
+                drop-shadow-blur: 24px;
+                drop-shadow-color: Theme.shadow;
+                clip: true;
+                TouchArea { }
+                VerticalLayout {
+                    HorizontalLayout {
+                        height: 48px;
+                        padding-left: Theme.space-m;
+                        padding-right: Theme.space-m;
+                        spacing: Theme.space-s;
+                        Title {
+                            text: Lightbox.title != "" ? Lightbox.title : "Diagram";
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        TextButton {
+                            text: "−";
+                            enabled: Lightbox.zoom > 0.55;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { Lightbox.zoom = max(0.5, Lightbox.zoom - 0.25); }
+                        }
+                        Small {
+                            text: "\{round(Lightbox.zoom * 100)}%";
+                            color: Theme.text-secondary;
+                            width: 44px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TextButton {
+                            text: "+";
+                            enabled: Lightbox.zoom < 2.95;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { Lightbox.zoom = min(3.0, Lightbox.zoom + 0.25); }
+                        }
+                        TextButton {
+                            text: "Reset";
+                            enabled: Lightbox.zoom != 1.0;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { Lightbox.zoom = 1.0; }
+                        }
+                        IconButton {
+                            icon: @image-url("@lucide/x.svg");
+                            label: "Close enlarged view (Esc)";
+                            y: (parent.height - self.height) / 2;
+                            clicked => { Lightbox.close(); }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.divider; }
+                    lightbox-flick := Flickable {
+                        vertical-stretch: 1;
+                        property <length> img-w: max(
+                            120px,
+                            (self.width - 2 * Theme.space-l) * Lightbox.zoom,
+                        );
+                        property <length> img-h: max(
+                            120px,
+                            (self.height - 2 * Theme.space-l) * Lightbox.zoom,
+                        );
+                        content-width: max(self.width, self.img-w + 2 * Theme.space-l);
+                        content-height: max(self.height, self.img-h + 2 * Theme.space-l);
+                        Image {
+                            x: (parent.content-width - self.width) / 2;
+                            y: (parent.content-height - self.height) / 2;
+                            width: lightbox-flick.img-w;
+                            height: lightbox-flick.img-h;
+                            source: Lightbox.image;
+                            image-fit: contain;
+                        }
+                    }
                 }
             }
         }

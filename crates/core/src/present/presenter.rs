@@ -535,15 +535,6 @@ impl<F: Frontend> Presenter<F> {
             })
             .collect();
 
-        let source_lines = markdown
-            .lines()
-            .enumerate()
-            .map(|(index, line)| model::PreviewSourceLine {
-                number: index_for_slint(index + 1),
-                text: line.to_owned(),
-            })
-            .collect();
-
         let diff_lines = preview
             .previous_markdown
             .as_deref()
@@ -578,7 +569,6 @@ impl<F: Frontend> Presenter<F> {
             sections,
             annotations,
             outline,
-            source_lines,
             diff_lines,
             has_previous: preview.previous_markdown.is_some(),
             comment_count: index_for_slint(preview.annotations.len()),

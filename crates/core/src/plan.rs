@@ -80,23 +80,6 @@ pub fn feedback(plan: &str, parts: &[PlanPart], overall: &str) -> String {
     said.join("\n\n")
 }
 
-/// Writes section annotations for an arbitrary Markdown document, quoting each annotated section
-/// above its comment so the model can iterate directly on those parts.
-pub fn document_feedback(markdown: &str, parts: &[PlanPart]) -> String {
-    parts
-        .iter()
-        .filter(|part| !part.comment.is_empty())
-        .map(|part| {
-            format!(
-                "On this section:\n{}\nComment: {}",
-                quote(markdown.get(part.range.clone()).unwrap_or("")),
-                part.comment
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
 /// Intent of a Markdown review annotation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AnnotationKind {
@@ -388,20 +371,6 @@ mod tests {
             "On this part of the plan:\n> 2. Migrate the data\nComment: Do it in a transaction"
         );
         assert_eq!(feedback(PLAN, &commented(PLAN, &[]), "  "), "");
-    }
-
-    #[test]
-    fn document_feedback_quotes_each_annotated_section() {
-        let text = document_feedback(
-            PLAN,
-            &commented(PLAN, &[(1, "Use UUIDv7"), (3, "Add a rollback note")]),
-        );
-        assert_eq!(
-            text,
-            "On this section:\n> 1. Add the table\nComment: Use UUIDv7\n\n\
-             On this section:\n> Then ship.\nComment: Add a rollback note"
-        );
-        assert_eq!(document_feedback(PLAN, &commented(PLAN, &[])), "");
     }
 
     #[test]

@@ -39,16 +39,59 @@ pub(crate) struct Drawing {
     /// The code last coloured at each place. A block streaming in grows a line at a time, so
     /// the next code coloured at a place replaces the last.
     placed: HashMap<Place, String>,
+    /// Rendered Mermaid SVG diagrams by their raw source, in the active theme palette.
+    diagrams: HashMap<String, Option<slint::Image>>,
+    /// Active theme colours for Mermaid diagram rendering.
+    diagram_palette: crate::mermaid::DiagramPalette,
 }
 
 impl Drawing {
-    fn new(orders: Orders) -> Self {
+    fn new(orders: Orders, diagram_palette: crate::mermaid::DiagramPalette) -> Self {
         Self {
             images: HashMap::new(),
             orders,
             generation: 0,
             coloured: HashMap::new(),
             placed: HashMap::new(),
+            diagrams: HashMap::new(),
+            diagram_palette,
+        }
+    }
+
+    fn diagram(&self, lang: &str, raw: &str) -> slint::Image {
+        if !lang.eq_ignore_ascii_case("mermaid") {
+            return slint::Image::default();
+        }
+        self.diagrams
+            .get(raw)
+            .and_then(Clone::clone)
+            .unwrap_or_default()
+    }
+
+    fn render_mermaid_block(&mut self, block: &present::MdBlock) {
+        if block.kind != present::BlockKind::Code
+            || !block.lang.eq_ignore_ascii_case("mermaid")
+            || self.diagrams.contains_key(&block.raw)
+        {
+            return;
+        }
+        let rendered = crate::mermaid::render_image(&block.raw, self.diagram_palette);
+        self.diagrams.insert(block.raw.clone(), rendered);
+    }
+
+    fn render_mermaid_blocks<'a>(
+        &mut self,
+        blocks: impl IntoIterator<Item = &'a present::MdBlock>,
+    ) {
+        for block in blocks {
+            self.render_mermaid_block(block);
+        }
+    }
+
+    fn set_diagram_palette(&mut self, palette: crate::mermaid::DiagramPalette) {
+        if self.diagram_palette != palette {
+            self.diagram_palette = palette;
+            self.diagrams.clear();
         }
     }
 
@@ -190,6 +233,28 @@ fn md_body(block: &present::MdBlock, drawing: &Drawing) -> slint::StyledText {
         (present::BlockKind::Code, _) => drawing.code(&block.lang, &block.raw),
         _ => block.body.to_slint(drawing),
     }
+}
+
+/// Returns a rendered vector diagram for a Mermaid code block, or an empty image otherwise.
+fn md_diagram(block: &present::MdBlock, drawing: &Drawing) -> slint::Image {
+    if block.kind == present::BlockKind::Code {
+        drawing.diagram(&block.lang, &block.raw)
+    } else {
+        slint::Image::default()
+    }
+}
+
+fn diagram_palette_of(window: &AppWindow) -> crate::mermaid::DiagramPalette {
+    let theme = window.global::<slint_ui::Theme>();
+    crate::mermaid::DiagramPalette::from_slint(
+        theme.get_dark(),
+        theme.get_surface(),
+        theme.get_card(),
+        theme.get_text(),
+        theme.get_text_secondary(),
+        theme.get_accent(),
+        theme.get_divider(),
+    )
 }
 
 /// A value of the presentation model as Slint's.
@@ -360,9 +425,10 @@ impl SlintFrontend {
         let desk = crate::seat::Desk::start(events.clone());
         let (orders, colourist) =
             colourist::spawn(&window.global::<slint_ui::Theme>().get_syntax(), events);
+        let palette = diagram_palette_of(&window);
         Self {
             window,
-            drawing: Drawing::new(orders),
+            drawing: Drawing::new(orders, palette),
             colourist,
             entries,
             shown: Vec::new(),
@@ -394,6 +460,29 @@ impl SlintFrontend {
     /// keeps its colours and selection until the new colours come.
     fn recolour_code(&mut self) {
         self.drawing.renew();
+        self.drawing
+            .set_diagram_palette(diagram_palette_of(&self.window));
+        for entry in &self.shown {
+            self.drawing.render_mermaid_blocks(&entry.blocks);
+        }
+        if let Some(prompt) = &self.prompt {
+            self.drawing
+                .render_mermaid_blocks(prompt.plan.iter().map(|section| &section.block));
+            model::apply_prompt(&self.window, None, prompt, &self.drawing);
+        }
+        if let Some(side) = &self.side {
+            self.drawing.render_mermaid_blocks(
+                side.exchanges
+                    .iter()
+                    .flat_map(|exchange| exchange.answer.iter()),
+            );
+            model::apply_side(&self.window, None, side, &self.drawing);
+        }
+        if let Some(preview) = &self.markdown_preview {
+            self.drawing
+                .render_mermaid_blocks(preview.sections.iter().map(|section| &section.block));
+            model::apply_markdownpreview(&self.window, None, preview, &self.drawing);
+        }
         self.diff_coloured = None;
         self.drawing.orders.send(Order::Colours {
             generation: self.drawing.generation,
@@ -547,6 +636,7 @@ impl SlintFrontend {
     /// coloured. Code that only grew keeps its colours until its new ones come (see
     /// [`keeps_colours`]).
     fn set_entry(&mut self, index: usize, entry: present::Entry) {
+        self.drawing.render_mermaid_blocks(&entry.blocks);
         order_changed(&self.drawing, index, self.shown.get(index), &entry);
         let synced = match (self.shown.get(index), self.rows().row_data(index)) {
             (Some(old), Some(shown)) => Some(entry.sync(old, shown, &self.drawing)),
@@ -586,6 +676,8 @@ impl Frontend for SlintFrontend {
     }
 
     fn prompt(&mut self, old: Option<&present::Prompt>, prompt: &present::Prompt) {
+        self.drawing
+            .render_mermaid_blocks(prompt.plan.iter().map(|section| &section.block));
         model::apply_prompt(&self.window, old, prompt, &self.drawing);
         self.drawing.order_side(None, Some(prompt), None);
         self.prompt = Some(prompt.clone());
@@ -630,6 +722,11 @@ impl Frontend for SlintFrontend {
     }
 
     fn side(&mut self, old: Option<&present::Side>, side: &present::Side) {
+        self.drawing.render_mermaid_blocks(
+            side.exchanges
+                .iter()
+                .flat_map(|exchange| exchange.answer.iter()),
+        );
         model::apply_side(&self.window, old, side, &self.drawing);
         self.drawing.order_side(Some(side), None, None);
         self.side = Some(side.clone());
@@ -656,6 +753,8 @@ impl Frontend for SlintFrontend {
         old: Option<&present::MarkdownPreview>,
         preview: &present::MarkdownPreview,
     ) {
+        self.drawing
+            .render_mermaid_blocks(preview.sections.iter().map(|section| &section.block));
         model::apply_markdownpreview(&self.window, old, preview, &self.drawing);
         self.drawing.order_side(None, None, Some(preview));
         self.markdown_preview = Some(preview.clone());
@@ -666,6 +765,9 @@ impl Frontend for SlintFrontend {
             EntriesChange::Reset(entries) => {
                 // Shown plain at once, coloured as the thread gets to it.
                 self.drawing.renew();
+                for entry in &entries {
+                    self.drawing.render_mermaid_blocks(&entry.blocks);
+                }
                 let rows: Vec<slint_ui::Entry> = entries
                     .iter()
                     .map(|entry| entry.to_slint(&self.drawing))
@@ -675,6 +777,7 @@ impl Frontend for SlintFrontend {
                 self.order_all();
             }
             EntriesChange::Push(entry) => {
+                self.drawing.render_mermaid_blocks(&entry.blocks);
                 order_changed(&self.drawing, self.shown.len(), None, &entry);
                 self.rows().push(entry.to_slint(&self.drawing));
                 self.shown.push(entry);
@@ -928,7 +1031,10 @@ mod tests {
         let (events, _received) = async_channel::unbounded();
         let colours = crate::generated::SyntaxColours::default();
         let (orders, colourist) = colourist::spawn(&colours, events);
-        (Drawing::new(orders), colourist)
+        (
+            Drawing::new(orders, crate::mermaid::DiagramPalette::default()),
+            colourist,
+        )
     }
 
     fn coloured(generation: u64, raw: &str) -> colourist::ColouredBlock {

@@ -540,23 +540,13 @@ All time calculations take an explicit `Instant` so unit tests stay deterministi
 
 ## Architecture Diagram
 
-```text
-  Incoming Request
-         │
-         ▼
-  ┌───────────────────────────────┐     +requests_per_sec * elapsed
-  │  Refill tokens (clamped to    │ ◄─────────────────────────────────┐
-  │  config.burst = 40)           │                                   │
-  └──────────────┬────────────────┘                                   │
-                 │                                            Clock (Instant)
-                 ▼
-         tokens >= 1.0 ?
-          ╱           ╲
-        yes            no
-        ╱               ╲
-       ▼                 ▼
-  tokens -= 1.0     429 Too Many
-  Allow request     Requests
+```mermaid
+flowchart TD
+    Req[Incoming Request] --> Refill[Refill tokens<br/>clamped to burst = 40]
+    Clock[Monotonic Instant] -.->|+requests_per_sec * elapsed| Refill
+    Refill --> Check{tokens >= 1.0 ?}
+    Check -->|Yes| Allow[tokens -= 1.0<br/>Allow request]
+    Check -->|No| Deny[429 Too Many Requests]
 ```
 
 ## Configuration

@@ -4,9 +4,9 @@
 
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { DiffKind, DiffLine, PreviewAnnotation, PreviewAnnotationKind, PreviewMode, PreviewOutlineItem, PreviewSection, PreviewSourceLine } from "types.slint";
-import { Clipboard, MarkdownPreview } from "state.slint";
-import { Caption, Icon, IconButton, Pressable, Small, TextButton, Title } from "widgets.slint";
+import { DiffKind, DiffLine, PreviewAnnotation, PreviewAnnotationKind, PreviewMode, PreviewOutlineItem, PreviewSection } from "types.slint";
+import { Clipboard, Focus, MarkdownPreview } from "state.slint";
+import { AreaFence, Caption, Icon, IconButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { CommentEditor } from "plan.slint";
 import { BlockView } from "transcript.slint";
 
@@ -16,6 +16,9 @@ component ModeTab inherits Pressable {
     selected: root.active;
     height: 28px;
     border-radius: Theme.radius-s;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.active;
     HorizontalLayout {
         padding-left: Theme.space-s;
         padding-right: Theme.space-s;
@@ -26,6 +29,7 @@ component ModeTab inherits Pressable {
                 : Theme.text-secondary;
             font-weight: root.active ? 600 : 400;
             vertical-alignment: center;
+            accessible-role: none;
         }
     }
 }
@@ -38,6 +42,7 @@ component IntentChip inherits Pressable {
     selected: root.active;
     height: 26px;
     border-radius: Theme.radius-s;
+    accessible-label: root.label;
     HorizontalLayout {
         padding-left: Theme.space-s;
         padding-right: Theme.space-s;
@@ -53,6 +58,41 @@ component IntentChip inherits Pressable {
             color: root.active ? root.tint : Theme.text-secondary;
             font-weight: root.active ? 600 : 400;
             vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+// Inline composer for creating a new Comment or Replace annotation (reused in both the right rail
+// and the docked bottom drawer).
+component NewAnnotationCard inherits Rectangle {
+    border-radius: Theme.radius-m;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.accent;
+    VerticalLayout {
+        padding: Theme.space-s;
+        spacing: Theme.space-xs;
+        HorizontalLayout {
+            spacing: 4px;
+            IntentChip {
+                label: "Comment";
+                icon: @image-url("@lucide/message-square-plus.svg");
+                active: MarkdownPreview.draft-kind == PreviewAnnotationKind.comment;
+                clicked => { MarkdownPreview.set-draft-kind(PreviewAnnotationKind.comment); }
+            }
+            IntentChip {
+                label: "Replace";
+                icon: @image-url("@lucide/pencil.svg");
+                active: MarkdownPreview.draft-kind == PreviewAnnotationKind.replace;
+                clicked => { MarkdownPreview.set-draft-kind(PreviewAnnotationKind.replace); }
+            }
+        }
+        CommentEditor {
+            text: MarkdownPreview.draft-text;
+            about: MarkdownPreview.draft-excerpt;
+            save(text) => { MarkdownPreview.save-new-annotation(text); }
+            cancel => { MarkdownPreview.cancel-annotation(); }
         }
     }
 }
@@ -77,41 +117,62 @@ component PreviewSectionRow inherits Rectangle {
         padding-right: Theme.space-xs;
         spacing: Theme.space-s;
 
-        // Left gutter: click to select section, Shift+click to extend a multi-section range.
-        gutter := TouchArea {
+        // Left gutter: click (or Enter/Space) to select section, Shift+click (or Shift+Enter) to
+        // extend a multi-section range.
+        gutter-scope := FocusScope {
             width: 28px;
-            mouse-cursor: pointer;
-            pointer-event(event) => {
-                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
-                    MarkdownPreview.select-section(root.index, event.modifiers.shift);
-                }
+            accessible-role: button;
+            accessible-label: "Select section \{root.index + 1}: " + root.section.excerpt;
+            accessible-action-default => {
+                MarkdownPreview.select-section(root.index, false);
             }
-            Rectangle {
-                width: 22px;
-                height: 22px;
-                x: (parent.width - self.width) / 2;
-                y: 2px;
-                border-radius: Theme.radius-s;
-                background: root.section.badge > 0
-                    ? (root.section.kind == PreviewAnnotationKind.remove ? Theme.danger
-                        : root.section.kind == PreviewAnnotationKind.keep ? Theme.success
-                        : Theme.accent)
-                    : root.section.selected ? Theme.accent
-                    : gutter.has-hover ? Theme.hover
-                    : transparent;
-                if root.section.badge > 0: Small {
-                    text: "\{root.section.badge}";
-                    color: Theme.on-accent;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+            key-pressed(event) => {
+                if event.text == Key.Return || event.text == " " {
+                    MarkdownPreview.select-section(root.index, event.modifiers.shift);
+                    return accept;
                 }
-                if root.section.badge == 0 && (root.section.selected || gutter.has-hover): Small {
-                    text: root.section.selected ? "✓" : "+";
-                    color: root.section.selected ? Theme.on-accent : Theme.text-tertiary;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                reject
+            }
+            gutter := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                mouse-cursor: pointer;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                        MarkdownPreview.select-section(root.index, event.modifiers.shift);
+                    }
+                }
+                Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    x: (parent.width - self.width) / 2;
+                    y: 2px;
+                    border-radius: Theme.radius-s;
+                    border-width: gutter-scope.has-focus ? 1px : 0px;
+                    border-color: Theme.accent;
+                    background: root.section.badge > 0
+                        ? (root.section.kind == PreviewAnnotationKind.remove ? Theme.danger
+                            : root.section.kind == PreviewAnnotationKind.keep ? Theme.success
+                            : Theme.accent)
+                        : root.section.selected ? Theme.accent
+                        : gutter.has-hover || gutter-scope.has-focus ? Theme.hover
+                        : transparent;
+                    if root.section.badge > 0: Small {
+                        text: "\{root.section.badge}";
+                        color: Theme.on-accent;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        accessible-role: none;
+                    }
+                    if root.section.badge == 0 && (root.section.selected || gutter.has-hover || gutter-scope.has-focus): Small {
+                        text: root.section.selected ? "✓" : "+";
+                        color: root.section.selected ? Theme.on-accent : Theme.text-tertiary;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        accessible-role: none;
+                    }
                 }
             }
         }
@@ -297,6 +358,16 @@ export component MarkdownPreviewPanel inherits Rectangle {
         scroll-event(event) => { return accept; }
     }
 
+    first-fence := AreaFence {
+        crossed => {
+            if !MarkdownPreview.docked && !Focus.going-round {
+                Focus.going-round = true;
+                last-fence.focus();
+                Focus.step(false);
+            }
+        }
+    }
+
     VerticalLayout {
         // Header bar
         HorizontalLayout {
@@ -328,6 +399,7 @@ export component MarkdownPreviewPanel inherits Rectangle {
                 background: Theme.subtle;
                 border-width: 1px;
                 border-color: Theme.divider;
+                accessible-role: tab-list;
                 HorizontalLayout {
                     padding: 2px;
                     spacing: 2px;
@@ -486,6 +558,7 @@ export component MarkdownPreviewPanel inherits Rectangle {
                         for item in MarkdownPreview.outline: Pressable {
                             height: 28px;
                             border-radius: Theme.radius-s;
+                            accessible-label: item.title;
                             clicked => { MarkdownPreview.select-section(item.section-index, false); }
                             HorizontalLayout {
                                 padding-left: Theme.space-xs + max(0, item.level - 1) * 10px;
@@ -615,37 +688,7 @@ export component MarkdownPreviewPanel inherits Rectangle {
                         }
                     }
 
-                    if MarkdownPreview.editing-new: Rectangle {
-                        border-radius: Theme.radius-m;
-                        background: Theme.card;
-                        border-width: 1px;
-                        border-color: Theme.accent;
-                        VerticalLayout {
-                            padding: Theme.space-s;
-                            spacing: Theme.space-xs;
-                            HorizontalLayout {
-                                spacing: 4px;
-                                IntentChip {
-                                    label: "Comment";
-                                    icon: @image-url("@lucide/message-square-plus.svg");
-                                    active: MarkdownPreview.draft-kind == PreviewAnnotationKind.comment;
-                                    clicked => { MarkdownPreview.set-draft-kind(PreviewAnnotationKind.comment); }
-                                }
-                                IntentChip {
-                                    label: "Replace";
-                                    icon: @image-url("@lucide/pencil.svg");
-                                    active: MarkdownPreview.draft-kind == PreviewAnnotationKind.replace;
-                                    clicked => { MarkdownPreview.set-draft-kind(PreviewAnnotationKind.replace); }
-                                }
-                            }
-                            CommentEditor {
-                                text: MarkdownPreview.draft-text;
-                                about: MarkdownPreview.draft-excerpt;
-                                save(text) => { MarkdownPreview.save-new-annotation(text); }
-                                cancel => { MarkdownPreview.cancel-annotation(); }
-                            }
-                        }
-                    }
+                    if MarkdownPreview.editing-new: NewAnnotationCard { }
 
                     ListView {
                         vertical-stretch: 1;
@@ -674,37 +717,7 @@ export component MarkdownPreviewPanel inherits Rectangle {
                     color: Theme.text-faint;
                     font-weight: 600;
                 }
-                if MarkdownPreview.editing-new: Rectangle {
-                    border-radius: Theme.radius-m;
-                    background: Theme.card;
-                    border-width: 1px;
-                    border-color: Theme.accent;
-                    VerticalLayout {
-                        padding: Theme.space-s;
-                        spacing: Theme.space-xs;
-                        HorizontalLayout {
-                            spacing: 4px;
-                            IntentChip {
-                                label: "Comment";
-                                icon: @image-url("@lucide/message-square-plus.svg");
-                                active: MarkdownPreview.draft-kind == PreviewAnnotationKind.comment;
-                                clicked => { MarkdownPreview.set-draft-kind(PreviewAnnotationKind.comment); }
-                            }
-                            IntentChip {
-                                label: "Replace";
-                                icon: @image-url("@lucide/pencil.svg");
-                                active: MarkdownPreview.draft-kind == PreviewAnnotationKind.replace;
-                                clicked => { MarkdownPreview.set-draft-kind(PreviewAnnotationKind.replace); }
-                            }
-                        }
-                        CommentEditor {
-                            text: MarkdownPreview.draft-text;
-                            about: MarkdownPreview.draft-excerpt;
-                            save(text) => { MarkdownPreview.save-new-annotation(text); }
-                            cancel => { MarkdownPreview.cancel-annotation(); }
-                        }
-                    }
-                }
+                if MarkdownPreview.editing-new: NewAnnotationCard { }
                 if !MarkdownPreview.editing-new: ListView {
                     vertical-stretch: 1;
                     for ann[index] in MarkdownPreview.annotations: VerticalLayout {
@@ -746,6 +759,16 @@ export component MarkdownPreviewPanel inherits Rectangle {
                 primary: true;
                 enabled: MarkdownPreview.comment-count > 0;
                 clicked => { MarkdownPreview.send-comments(); }
+            }
+        }
+    }
+
+    last-fence := AreaFence {
+        crossed => {
+            if !MarkdownPreview.docked && !Focus.going-round {
+                Focus.going-round = true;
+                first-fence.focus();
+                Focus.step(true);
             }
         }
     }

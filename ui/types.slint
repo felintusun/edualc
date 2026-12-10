@@ -36,6 +36,8 @@ export struct MdBlock {
     // A table's columns' stretch: a table too wide for the window narrows each column by its
     // share, so a short column keeps its width.
     column-stretch: [float],
+    // Rendered vector diagram (e.g. Mermaid) for a code block; empty when none.
+    diagram: image,
 }
 
 export enum EntryKind { user, assistant, thinking, tool, image, peer, info, compacted, error, turn-end }
@@ -554,12 +556,6 @@ export struct PreviewOutlineItem {
     level: int,
     title: string,
     has-annotations: bool,
-}
-
-// One raw line in the Markdown source view.
-export struct PreviewSourceLine {
-    number: int,
-    text: string,
 }
 
 // One Keep/Lock section from the previous review that no longer appears verbatim.
