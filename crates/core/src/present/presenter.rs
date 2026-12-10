@@ -129,12 +129,29 @@ impl<F: Frontend> Presenter<F> {
                 ..model::Changes::default()
             },
             side: model::Side::default(),
-            preferences: model::Preferences::default(),
+            preferences: model::Preferences {
+                speech_languages: crate::tts::SpeechLanguage::ALL
+                    .iter()
+                    .map(|language| model::MenuItem {
+                        title: language.label().to_owned(),
+                        description: language.iso_code().unwrap_or("auto").to_owned(),
+                    })
+                    .collect(),
+                stt_domains: crate::stt::SttDomain::ALL
+                    .iter()
+                    .map(|domain| model::MenuItem {
+                        title: domain.label().to_owned(),
+                        description: domain.description().to_owned(),
+                    })
+                    .collect(),
+                ..model::Preferences::default()
+            },
             usage: model::Usage::default(),
             // Nothing is pinned before the first prompt.
             transcript: model::Transcript {
                 pinned_index: -1,
                 asked_index: -1,
+                speaking_index: -1,
                 ..model::Transcript::default()
             },
             shown: None,
@@ -314,15 +331,113 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.notifications = enabled;
     }
 
+    pub fn set_tts_enabled(&mut self, enabled: bool) {
+        self.preferences.tts_enabled = enabled;
+    }
+
+    pub fn set_tts_auto_read(&mut self, enabled: bool) {
+        self.preferences.tts_auto_read = enabled;
+    }
+
+    pub fn set_tts_language(&mut self, language: crate::tts::SpeechLanguage) {
+        self.preferences.tts_language_index = i32::try_from(language.picker_index()).unwrap_or(0);
+    }
+
+    pub fn set_tts_voice(&mut self, voice: &str) {
+        self.preferences.tts_voice = voice.to_owned();
+    }
+
+    pub fn set_tts_command(&mut self, command: &str) {
+        self.preferences.tts_command = command.to_owned();
+    }
+
+    pub(crate) fn set_tts_engines(
+        &mut self,
+        offered: &[crate::tts::TtsEngine],
+        chosen: Option<usize>,
+    ) {
+        self.preferences.tts_engines = offered
+            .iter()
+            .map(|engine| engine.name().to_owned())
+            .collect();
+        self.preferences.tts_engine_index = chosen
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1);
+    }
+
+    pub fn set_stt_enabled(&mut self, enabled: bool) {
+        self.preferences.stt_enabled = enabled;
+    }
+
+    pub fn set_stt_language(&mut self, language: crate::tts::SpeechLanguage) {
+        self.preferences.stt_language_index = i32::try_from(language.picker_index()).unwrap_or(0);
+    }
+
+    pub fn set_stt_domain(&mut self, domain: crate::stt::SttDomain) {
+        self.preferences.stt_domain_index = i32::try_from(domain.picker_index()).unwrap_or(0);
+    }
+
+    pub fn set_stt_project_topic(&mut self, project_name: &str, topic: &str) {
+        self.preferences.stt_project_name = project_name.to_owned();
+        self.preferences.stt_project_topic = topic.to_owned();
+    }
+
+    pub fn set_stt_command(&mut self, command: &str) {
+        self.preferences.stt_command = command.to_owned();
+    }
+
+    pub(crate) fn set_stt_engines(
+        &mut self,
+        offered: &[crate::stt::SttEngine],
+        chosen: Option<usize>,
+    ) {
+        self.preferences.stt_engines = offered
+            .iter()
+            .map(|engine| engine.name().to_owned())
+            .collect();
+        self.preferences.stt_engine_index = chosen
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1);
+    }
+
+    pub(crate) fn set_dictation_state(&mut self, state: crate::stt::DictationState) {
+        self.composer.dictation = match state {
+            crate::stt::DictationState::Idle => model::DictationState::Idle,
+            crate::stt::DictationState::Recording => model::DictationState::Recording,
+            crate::stt::DictationState::Transcribing => model::DictationState::Transcribing,
+        };
+        if state != crate::stt::DictationState::Recording {
+            self.composer.dictation_levels.clear();
+        }
+    }
+
+    pub(crate) fn set_dictation_levels(&mut self, levels: Vec<f32>) {
+        self.composer.dictation_levels = levels;
+    }
+
+    pub(crate) fn set_speaking(&mut self, index: Option<usize>, state: crate::tts::SpeechState) {
+        self.transcript.speaking_index =
+            index.and_then(|idx| i32::try_from(idx).ok()).unwrap_or(-1);
+        self.transcript.speaking_state = match state {
+            crate::tts::SpeechState::Idle => model::SpeechState::Idle,
+            crate::tts::SpeechState::Preparing => model::SpeechState::Preparing,
+            crate::tts::SpeechState::Speaking => model::SpeechState::Speaking,
+        };
+    }
+
     pub(crate) fn set_doctor_loading(&mut self) {
         self.preferences.doctor_loading = true;
     }
 
-    /// Shows what edualcd finds, and the known editors as `found` on this window's PATH.
+    /// Shows what edualcd finds, and the known editors and speech tools as found on this
+    /// window's PATH.
     pub(crate) fn set_doctor(
         &mut self,
         doctor: &crate::ipc::Doctor,
         found: &[crate::editor::Found],
+        found_tts: &[crate::tts::Found],
+        found_stt: &[crate::stt::Found],
+        found_recorder: Option<&crate::stt::FoundRecorder>,
         can_open_config: bool,
     ) {
         let shown = |path: &Result<std::path::PathBuf, String>| match path {
@@ -378,6 +493,39 @@ impl<F: Frontend> Presenter<F> {
                 on_path(editor.name(), program)
             })
             .collect();
+        self.preferences.doctor_tts = crate::tts::TtsEngine::KNOWN
+            .iter()
+            .map(|&engine| {
+                let program = found_tts
+                    .iter()
+                    .find(|found| found.engine == engine)
+                    .map(|found| &found.program);
+                on_path(engine.name().to_owned(), program)
+            })
+            .collect();
+        let mut doctor_stt: Vec<model::DoctorRow> = crate::stt::SttEngine::KNOWN
+            .iter()
+            .map(|&engine| {
+                let program = found_stt
+                    .iter()
+                    .find(|found| found.engine == engine)
+                    .map(|found| &found.program);
+                on_path(engine.name().to_owned(), program)
+            })
+            .collect();
+        doctor_stt.push(match found_recorder {
+            Some(found) => model::DoctorRow {
+                label: format!("Microphone ({})", found.recorder.name()),
+                value: found.program.display().to_string(),
+                found: true,
+            },
+            None => model::DoctorRow {
+                label: "Microphone recorder".to_owned(),
+                value: "Not found on PATH".to_owned(),
+                found: false,
+            },
+        });
+        self.preferences.doctor_stt = doctor_stt;
         self.preferences.doctor_files = [
             ("config.toml", &doctor.config),
             ("state.json", &doctor.state),

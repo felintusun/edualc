@@ -311,7 +311,12 @@ impl Frontend for PageFrontend {
             Seat::PickFolder(_)
             | Seat::FocusWindowOf { .. }
             | Seat::OpenFolder(_)
-            | Seat::OpenInEditor { .. } => {
+            | Seat::OpenInEditor { .. }
+            | Seat::Speak { .. }
+            | Seat::StopSpeaking
+            | Seat::StartDictation { .. }
+            | Seat::StopDictation { .. }
+            | Seat::CancelDictation => {
                 tracing::debug!(?seat, "not offered on a page");
             }
         }

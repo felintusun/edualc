@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/host", "crates/slint", "crates/present-gen", "crates/server"]
+members = ["crates/core", "crates/host", "crates/slint", "crates/present-gen", "crates/server", "crates/speech"]
 # Not the server: built without its `server` feature, its `edualcd` would be neither the daemon
 # nor the server, and the window beside it would start that as its daemon. `cargo edualcd` and
 # `dx` build it.

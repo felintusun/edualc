@@ -1,0 +1,34 @@
+[package]
+name = "edualc-speech"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "edualc-speech"
+path = "src/main.rs"
+
+[dependencies]
+any-tts = { version = "0.2.0", default-features = false, features = ["kokoro", "download"] }
+candle-core = "0.10.2"
+candle-nn = "0.10.2"
+candle-transformers = "0.10.2"
+clap.workspace = true
+dirs.workspace = true
+nnnoiseless = { version = "0.5.2", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokenizers = "0.22.2"
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock.workspace = true
+rustix.workspace = true

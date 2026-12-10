@@ -36,6 +36,8 @@ pub mod sanitize;
 pub mod sessions;
 pub mod settings;
 pub mod sidebar;
+pub mod stt;
 pub mod tools;
 pub mod trust;
+pub mod tts;
 pub mod turns;

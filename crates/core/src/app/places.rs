@@ -71,6 +71,7 @@ impl<F: Frontend> App<F> {
         }
         self.view.clear_selection();
         self.location = Location::Start;
+        self.sync_stt_project_topic();
         self.session_filter.clear();
         self.show_older_sessions = false;
         self.deleting = Deleting::Not;
@@ -94,6 +95,7 @@ impl<F: Frontend> App<F> {
         self.touch_recent_project(&path);
         self.switch_project_sessions(&path);
         self.location = Location::Project(path);
+        self.sync_stt_project_topic();
         self.session_filter.clear();
         self.show_older_sessions = false;
         self.deleting = Deleting::Not;

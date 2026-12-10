@@ -243,6 +243,9 @@ impl<F: Frontend> App<F> {
         }
         // Side questions belong to the session they were asked in.
         self.side = SideChat::default();
+        self.stop_speaking();
+        self.cancel_dictation();
+        self.sync_stt_project_topic();
         self.redraw.side = true;
         // The project page's filter would hide running sessions from the top bar's list.
         self.session_filter.clear();

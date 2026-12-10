@@ -10,6 +10,8 @@ use crate::cjk::CjkLanguage;
 use crate::editor::Editor;
 use crate::ids::SessionId;
 use crate::provider::Backend;
+use crate::stt::{SttDomain, SttEngine};
+use crate::tts::{SpeechLanguage, TtsEngine};
 
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +47,28 @@ pub struct Settings {
     pub notifications: bool,
     /// The editor a session's folder opens in; `None` for the first one found on PATH.
     pub editor: Option<Editor>,
+    /// Whether text-to-speech output is opted into in Settings.
+    pub tts_enabled: bool,
+    /// Whether assistant answers are read aloud when a turn finishes.
+    pub tts_auto_read: bool,
+    /// The speech engine that reads assistant answers; `None` for the first one found on PATH.
+    pub tts_engine: Option<TtsEngine>,
+    /// Language hint for speech output (`auto`, `japanese`, `english`).
+    pub tts_language: SpeechLanguage,
+    /// Whether speech-to-text input is opted into in Settings.
+    pub stt_enabled: bool,
+    /// The speech-to-text engine that transcribes recorded audio; `None` for the first found.
+    pub stt_engine: Option<SttEngine>,
+    /// Language hint for speech-to-text (`auto`, `japanese`, `english`).
+    pub stt_language: SpeechLanguage,
+    /// Domain preset priming Whisper's `<|startofprev|>` decoder prompt.
+    pub stt_domain: SttDomain,
+    /// Optional speech strings (voice name, custom TTS/STT commands), stored compactly so
+    /// [`Settings`] stays small on the wire.
+    pub(crate) speech_text: Vec<(SpeechText, String)>,
+    /// Optional per-project topic/lingo hints for speech-to-text, keyed by project folder.
+    #[cfg_attr(test, generator(crate::ipc::generate::project_topics()))]
+    pub stt_project_topics: BTreeMap<PathBuf, String>,
     /// Project folders pinned, hidden or removed on the start page.
     #[cfg_attr(test, generator(crate::ipc::generate::project_marks()))]
     pub project_marks: BTreeMap<PathBuf, ProjectMark>,
@@ -60,6 +84,16 @@ pub struct Settings {
     /// The sessions you have open, in the order you opened them. One stays until you close it,
     /// whether its process runs or not, so the start page lists it after a restart too.
     pub open_sessions: Vec<OpenSession>,
+}
+
+/// Which optional speech string a [`Settings::speech_text`] entry holds.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SpeechText {
+    TtsVoice,
+    TtsCommand,
+    SttCommand,
 }
 
 /// A session you have open, and the project folder it was opened in.
@@ -175,6 +209,16 @@ impl Default for Settings {
             peer_messages: PeerMessages::default(),
             notifications: true,
             editor: None,
+            tts_enabled: false,
+            tts_auto_read: false,
+            tts_engine: None,
+            tts_language: SpeechLanguage::default(),
+            stt_enabled: false,
+            stt_engine: None,
+            stt_language: SpeechLanguage::default(),
+            stt_domain: SttDomain::default(),
+            speech_text: Vec::new(),
+            stt_project_topics: BTreeMap::new(),
             project_marks: BTreeMap::new(),
             project_sort: ProjectSort::default(),
             show_hidden_projects: false,
@@ -233,6 +277,43 @@ impl Settings {
             .unwrap_or(CjkLanguage::Japanese)
     }
 
+    /// Returns the optional voice or speaker name for speech output.
+    pub fn tts_voice(&self) -> Option<&str> {
+        self.speech_value(SpeechText::TtsVoice)
+    }
+
+    /// Returns the custom speech output command, if configured.
+    pub fn tts_command(&self) -> Option<&str> {
+        self.speech_value(SpeechText::TtsCommand)
+    }
+
+    /// Returns the custom speech-to-text command, if configured.
+    pub fn stt_command(&self) -> Option<&str> {
+        self.speech_value(SpeechText::SttCommand)
+    }
+
+    /// Returns the per-project speech-to-text topic/lingo hint for `folder`, if set.
+    pub fn stt_project_topic(&self, folder: &Path) -> Option<&str> {
+        self.stt_project_topics.get(folder).map(String::as_str)
+    }
+
+    fn speech_value(&self, key: SpeechText) -> Option<&str> {
+        self.speech_text
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, value)| value.as_str())
+    }
+
+    fn set_speech_value(&mut self, key: SpeechText, value: Option<String>) {
+        self.speech_text.retain(|(k, _)| *k != key);
+        if let Some(trimmed) = value
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty())
+        {
+            self.speech_text.push((key, trimmed));
+        }
+    }
+
     pub fn project_mark(&self, folder: &Path) -> Option<ProjectMark> {
         self.project_marks.get(folder).copied()
     }
@@ -274,6 +355,22 @@ pub enum Change {
     PeerMessages(PeerMessages),
     Notifications(bool),
     Editor(Editor),
+    TtsEnabled(bool),
+    TtsAutoRead(bool),
+    TtsEngine(TtsEngine),
+    TtsLanguage(SpeechLanguage),
+    TtsVoice(Option<String>),
+    TtsCommand(Option<String>),
+    SttEnabled(bool),
+    SttEngine(SttEngine),
+    SttLanguage(SpeechLanguage),
+    SttDomain(SttDomain),
+    SttProjectTopic {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+        folder: PathBuf,
+        topic: Option<String>,
+    },
+    SttCommand(Option<String>),
     TogglePinProject(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     ToggleHideProject(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     /// Takes a folder off the start page, its files and transcripts kept, until it is opened
@@ -321,6 +418,30 @@ impl Settings {
             Change::PeerMessages(peer_messages) => self.peer_messages = peer_messages,
             Change::Notifications(enabled) => self.notifications = enabled,
             Change::Editor(editor) => self.editor = Some(editor),
+            Change::TtsEnabled(enabled) => self.tts_enabled = enabled,
+            Change::TtsAutoRead(enabled) => self.tts_auto_read = enabled,
+            Change::TtsEngine(engine) => self.tts_engine = Some(engine),
+            Change::TtsLanguage(language) => self.tts_language = language,
+            Change::TtsVoice(voice) => self.set_speech_value(SpeechText::TtsVoice, voice),
+            Change::TtsCommand(command) => self.set_speech_value(SpeechText::TtsCommand, command),
+            Change::SttEnabled(enabled) => self.stt_enabled = enabled,
+            Change::SttEngine(engine) => self.stt_engine = Some(engine),
+            Change::SttLanguage(language) => self.stt_language = language,
+            Change::SttDomain(domain) => self.stt_domain = domain,
+            Change::SttProjectTopic { folder, topic } => {
+                match topic
+                    .map(|text| text.trim().to_owned())
+                    .filter(|text| !text.is_empty())
+                {
+                    Some(text) => {
+                        self.stt_project_topics.insert(folder, text);
+                    }
+                    None => {
+                        self.stt_project_topics.remove(&folder);
+                    }
+                }
+            }
+            Change::SttCommand(command) => self.set_speech_value(SpeechText::SttCommand, command),
             Change::TogglePinProject(folder) => self.toggle_mark(folder, ProjectMark::Pinned),
             Change::ToggleHideProject(folder) => self.toggle_mark(folder, ProjectMark::Hidden),
             Change::RemoveProject(folder) => {
@@ -368,6 +489,17 @@ struct Config {
     peer_messages: PeerMessages,
     notifications: bool,
     editor: Option<Editor>,
+    tts_enabled: bool,
+    tts_auto_read: bool,
+    tts_engine: Option<TtsEngine>,
+    tts_language: SpeechLanguage,
+    tts_voice: Option<String>,
+    tts_command: Option<String>,
+    stt_enabled: bool,
+    stt_engine: Option<SttEngine>,
+    stt_language: SpeechLanguage,
+    stt_domain: SttDomain,
+    stt_command: Option<String>,
     project_sort: ProjectSort,
 }
 
@@ -391,6 +523,17 @@ impl From<&Settings> for Config {
             peer_messages: settings.peer_messages,
             notifications: settings.notifications,
             editor: settings.editor.clone(),
+            tts_enabled: settings.tts_enabled,
+            tts_auto_read: settings.tts_auto_read,
+            tts_engine: settings.tts_engine,
+            tts_language: settings.tts_language,
+            tts_voice: settings.tts_voice().map(str::to_owned),
+            tts_command: settings.tts_command().map(str::to_owned),
+            stt_enabled: settings.stt_enabled,
+            stt_engine: settings.stt_engine,
+            stt_language: settings.stt_language,
+            stt_domain: settings.stt_domain,
+            stt_command: settings.stt_command().map(str::to_owned),
             project_sort: settings.project_sort,
         }
     }
@@ -410,6 +553,17 @@ enum ConfigKey {
     PeerMessages,
     Notifications,
     Editor,
+    TtsEnabled,
+    TtsAutoRead,
+    TtsEngine,
+    TtsLanguage,
+    TtsVoice,
+    TtsCommand,
+    SttEnabled,
+    SttEngine,
+    SttLanguage,
+    SttDomain,
+    SttCommand,
     ProjectSort,
 }
 
@@ -422,6 +576,7 @@ struct State {
     composer_height_px: Option<u16>,
     not_for_claude_code: Vec<PathBuf>,
     project_marks: BTreeMap<PathBuf, ProjectMark>,
+    stt_project_topics: BTreeMap<PathBuf, String>,
     show_hidden_projects: bool,
     show_all_projects: bool,
     recent_projects: Vec<RecentProject>,
@@ -436,6 +591,7 @@ impl From<&Settings> for State {
             composer_height_px: settings.composer_height_px,
             not_for_claude_code: settings.not_for_claude_code.clone(),
             project_marks: settings.project_marks.clone(),
+            stt_project_topics: settings.stt_project_topics.clone(),
             show_hidden_projects: settings.show_hidden_projects,
             show_all_projects: settings.show_all_projects,
             recent_projects: settings.recent_projects.clone(),
@@ -447,7 +603,7 @@ impl From<&Settings> for State {
 #[cfg(not(target_arch = "wasm32"))]
 impl Settings {
     fn from_parts(config: Config, state: State) -> Self {
-        Self {
+        let mut settings = Self {
             zoom_percent: config.zoom_percent,
             trusted_folders: state.trusted_folders,
             composer_height_px: state.composer_height_px,
@@ -460,13 +616,27 @@ impl Settings {
             peer_messages: config.peer_messages,
             notifications: config.notifications,
             editor: config.editor,
+            tts_enabled: config.tts_enabled,
+            tts_auto_read: config.tts_auto_read,
+            tts_engine: config.tts_engine,
+            tts_language: config.tts_language,
+            stt_enabled: config.stt_enabled,
+            stt_engine: config.stt_engine,
+            stt_language: config.stt_language,
+            stt_domain: config.stt_domain,
+            speech_text: Vec::new(),
+            stt_project_topics: state.stt_project_topics,
             project_marks: state.project_marks,
             project_sort: config.project_sort,
             show_hidden_projects: state.show_hidden_projects,
             show_all_projects: state.show_all_projects,
             recent_projects: state.recent_projects,
             open_sessions: state.open_sessions,
-        }
+        };
+        settings.set_speech_value(SpeechText::TtsVoice, config.tts_voice);
+        settings.set_speech_value(SpeechText::TtsCommand, config.tts_command);
+        settings.set_speech_value(SpeechText::SttCommand, config.stt_command);
+        settings
     }
 }
 
@@ -484,6 +654,17 @@ impl Change {
             Self::PeerMessages(_) => Some(ConfigKey::PeerMessages),
             Self::Notifications(_) => Some(ConfigKey::Notifications),
             Self::Editor(_) => Some(ConfigKey::Editor),
+            Self::TtsEnabled(_) => Some(ConfigKey::TtsEnabled),
+            Self::TtsAutoRead(_) => Some(ConfigKey::TtsAutoRead),
+            Self::TtsEngine(_) => Some(ConfigKey::TtsEngine),
+            Self::TtsLanguage(_) => Some(ConfigKey::TtsLanguage),
+            Self::TtsVoice(_) => Some(ConfigKey::TtsVoice),
+            Self::TtsCommand(_) => Some(ConfigKey::TtsCommand),
+            Self::SttEnabled(_) => Some(ConfigKey::SttEnabled),
+            Self::SttEngine(_) => Some(ConfigKey::SttEngine),
+            Self::SttLanguage(_) => Some(ConfigKey::SttLanguage),
+            Self::SttDomain(_) => Some(ConfigKey::SttDomain),
+            Self::SttCommand(_) => Some(ConfigKey::SttCommand),
             Self::ProjectSort(_) => Some(ConfigKey::ProjectSort),
             Self::ComposerHeight(_)
             | Self::Trust(_)
@@ -495,6 +676,7 @@ impl Change {
             | Self::ShowAllProjects(_)
             | Self::TouchProject { .. }
             | Self::KeepOpen(_)
+            | Self::SttProjectTopic { .. }
             | Self::Close(_) => None,
         }
     }
@@ -567,6 +749,16 @@ impl From<Legacy> for Settings {
             peer_messages: legacy.peer_messages,
             notifications: true,
             editor: None,
+            tts_enabled: false,
+            tts_auto_read: false,
+            tts_engine: None,
+            tts_language: SpeechLanguage::default(),
+            stt_enabled: false,
+            stt_engine: None,
+            stt_language: SpeechLanguage::default(),
+            stt_domain: SttDomain::default(),
+            speech_text: Vec::new(),
+            stt_project_topics: BTreeMap::new(),
             project_marks,
             project_sort: legacy.project_sort,
             show_hidden_projects: legacy.show_hidden_projects,

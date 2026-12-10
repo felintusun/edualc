@@ -62,7 +62,7 @@ component Explanation inherits Small {
 }
 
 // The settings' groups, one shown at a time.
-enum SettingsTab { input, programs, sessions, account, daemon, doctor }
+enum SettingsTab { input, programs, sessions, speech, account, daemon, doctor }
 
 // What the Doctor found of one thing: its name, and where it is or why it wasn't found.
 component DoctorLine inherits HorizontalLayout {
@@ -101,6 +101,7 @@ export component SettingsPanel inherits Rectangle {
         { tab: SettingsTab.input, label: "Input" },
         { tab: SettingsTab.programs, label: "Programs" },
         { tab: SettingsTab.sessions, label: "Sessions" },
+        { tab: SettingsTab.speech, label: "Speech" },
         { tab: SettingsTab.account, label: "Account" },
         { tab: SettingsTab.daemon, label: "Daemon" },
         { tab: SettingsTab.doctor, label: "Doctor" },
@@ -111,6 +112,10 @@ export component SettingsPanel inherits Rectangle {
     // The focus comes in as it opens, and Tab goes round within it: what is typed must not go
     // to the composer it covers.
     init => {
+        if Preferences.open-to-speech {
+            root.shown-tab = SettingsTab.speech;
+            Preferences.open-to-speech = false;
+        }
         first-fence.focus();
         Focus.step(true);
     }
@@ -468,6 +473,215 @@ export component SettingsPanel inherits Rectangle {
                         }
                     }
                 }
+                if root.shown-tab == SettingsTab.speech: VerticalLayout {
+                    spacing: Theme.space-xs;
+                    Heading {
+                        text: "Speech input (STT)";
+                    }
+                    Explanation {
+                        text: "Opt-in. Dictate prompts locally with RNNoise noise cancellation and auto gain.";
+                    }
+                    Choice {
+                        title: "Enabled";
+                        chosen: Preferences.stt-enabled;
+                        clicked => { Preferences.set-stt-enabled(true); }
+                    }
+                    Choice {
+                        title: "Off";
+                        chosen: !Preferences.stt-enabled;
+                        clicked => { Preferences.set-stt-enabled(false); }
+                    }
+                    if Preferences.stt-enabled: VerticalLayout {
+                        spacing: Theme.space-xs;
+                        Explanation {
+                            text: "Language:";
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            MenuButton {
+                                below: true;
+                                heading: "Speech input language";
+                                model: Preferences.speech-languages;
+                                current-index: Preferences.stt-language-index;
+                                max-width: 18rem;
+                                icon: @image-url("@lucide/languages.svg");
+                                selected(index) => { Preferences.choose-stt-language(index); }
+                            }
+                        }
+                        Explanation {
+                            text: "Topic / domain:";
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            MenuButton {
+                                below: true;
+                                heading: "Speech topic / domain";
+                                model: Preferences.stt-domains;
+                                current-index: Preferences.stt-domain-index;
+                                max-width: 18rem;
+                                icon: @image-url("@lucide/book-open.svg");
+                                selected(index) => { Preferences.choose-stt-domain(index); }
+                            }
+                        }
+                        if Preferences.stt-project-name != "": VerticalLayout {
+                            spacing: Theme.space-xs;
+                            Explanation {
+                                text: "Project lingo for \{Preferences.stt-project-name} (primes recognition with project terms):";
+                            }
+                            Field {
+                                property <string> saved: Preferences.stt-project-topic;
+                                changed saved => { self.text = self.saved; }
+                                init => { self.text = Preferences.stt-project-topic; }
+                                placeholder: "Optional terms or sample sentence (e.g. Slint, Candle, Kokoro, Landlock)";
+                                accepted(text) => { Preferences.set-stt-project-topic(text); }
+                                changed has-focus => {
+                                    if !self.has-focus && self.text != Preferences.stt-project-topic {
+                                        Preferences.set-stt-project-topic(self.text);
+                                    }
+                                }
+                            }
+                        }
+                        Explanation {
+                            text: Preferences.stt-engines.length > 0
+                                ? "Engine:"
+                                : "No built-in speech-to-text engine was found on PATH. Install whisper-cli or whisper, or set a custom command below (EDUALC_STT_AUDIO and EDUALC_STT_LANG set).";
+                        }
+                        for engine[index] in Preferences.stt-engines: Choice {
+                            title: engine;
+                            chosen: index == Preferences.stt-engine-index;
+                            clicked => { Preferences.choose-stt-engine(index); }
+                        }
+                        Field {
+                            property <string> saved: Preferences.stt-command;
+                            changed saved => { self.text = self.saved; }
+                            init => { self.text = Preferences.stt-command; }
+                            placeholder: "Custom STT command (reads $EDUALC_STT_AUDIO, prints text)";
+                            accepted(text) => { Preferences.set-stt-command(text); }
+                            changed has-focus => {
+                                if !self.has-focus && self.text != Preferences.stt-command {
+                                    Preferences.set-stt-command(self.text);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: Theme.space-m;
+                    }
+                    Heading {
+                        text: "Speech output (TTS)";
+                    }
+                    Explanation {
+                        text: "Opt-in. Adds a read-aloud button to assistant answers and optional automatic reading. Code blocks are skipped.";
+                    }
+                    Choice {
+                        title: "Enabled";
+                        chosen: Preferences.tts-enabled;
+                        clicked => { Preferences.set-tts-enabled(true); }
+                    }
+                    Choice {
+                        title: "Off";
+                        chosen: !Preferences.tts-enabled;
+                        clicked => { Preferences.set-tts-enabled(false); }
+                    }
+                    if Preferences.tts-enabled: VerticalLayout {
+                        spacing: Theme.space-xs;
+                        Explanation {
+                            text: "When a turn finishes:";
+                        }
+                        Choice {
+                            title: "Read finished answers aloud";
+                            chosen: Preferences.tts-auto-read;
+                            clicked => { Preferences.set-tts-auto-read(true); }
+                        }
+                        Choice {
+                            title: "Manual only";
+                            chosen: !Preferences.tts-auto-read;
+                            clicked => { Preferences.set-tts-auto-read(false); }
+                        }
+                        Explanation {
+                            text: "Language:";
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            MenuButton {
+                                below: true;
+                                heading: "Speech output language";
+                                model: Preferences.speech-languages;
+                                current-index: Preferences.tts-language-index;
+                                max-width: 18rem;
+                                icon: @image-url("@lucide/languages.svg");
+                                selected(index) => { Preferences.choose-tts-language(index); }
+                            }
+                        }
+                        Explanation {
+                            text: Preferences.tts-engines.length > 0
+                                ? "Engine:"
+                                : "No built-in speech engine was found on PATH. Install espeak-ng or spd-say, or set a custom command below (text on stdin, EDUALC_TTS_LANG and EDUALC_TTS_VOICE set).";
+                        }
+                        for engine[index] in Preferences.tts-engines: Choice {
+                            title: engine;
+                            chosen: index == Preferences.tts-engine-index;
+                            clicked => { Preferences.choose-tts-engine(index); }
+                        }
+                        Explanation {
+                            text: "Voice:";
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            MenuButton {
+                                below: true;
+                                heading: "Voice";
+                                model: [
+                                    { title: "Auto (by language)", description: "Default voice for the chosen language" },
+                                    { title: "Japanese — Female (Alpha)", description: "jf_alpha" },
+                                    { title: "Japanese — Female (Gongitsune)", description: "jf_gongitsune" },
+                                    { title: "Japanese — Male (Kumo)", description: "jm_kumo" },
+                                    { title: "English — Female (Heart)", description: "af_heart" },
+                                ];
+                                current-index: Preferences.tts-voice == "jf_alpha" ? 1
+                                    : Preferences.tts-voice == "jf_gongitsune" ? 2
+                                    : Preferences.tts-voice == "jm_kumo" ? 3
+                                    : Preferences.tts-voice == "af_heart" ? 4
+                                    : 0;
+                                max-width: 20rem;
+                                icon: @image-url("@lucide/audio-lines.svg");
+                                selected(index) => {
+                                    Preferences.set-tts-voice(
+                                        index == 1 ? "jf_alpha"
+                                        : index == 2 ? "jf_gongitsune"
+                                        : index == 3 ? "jm_kumo"
+                                        : index == 4 ? "af_heart"
+                                        : ""
+                                    );
+                                }
+                            }
+                        }
+                        Field {
+                            property <string> saved: Preferences.tts-voice;
+                            changed saved => { self.text = self.saved; }
+                            init => { self.text = Preferences.tts-voice; }
+                            placeholder: "Custom voice / speaker ID (optional, for external engines)";
+                            accepted(text) => { Preferences.set-tts-voice(text); }
+                            changed has-focus => {
+                                if !self.has-focus && self.text != Preferences.tts-voice {
+                                    Preferences.set-tts-voice(self.text);
+                                }
+                            }
+                        }
+                        Field {
+                            property <string> saved: Preferences.tts-command;
+                            changed saved => { self.text = self.saved; }
+                            init => { self.text = Preferences.tts-command; }
+                            placeholder: "Custom speech command (reads text from stdin)";
+                            accepted(text) => { Preferences.set-tts-command(text); }
+                            changed has-focus => {
+                                if !self.has-focus && self.text != Preferences.tts-command {
+                                    Preferences.set-tts-command(self.text);
+                                }
+                            }
+                        }
+                    }
+                }
                 if root.shown-tab == SettingsTab.account: VerticalLayout {
                     spacing: Theme.space-xs;
                     if root.knows-account: Heading {
@@ -621,6 +835,24 @@ export component SettingsPanel inherits Rectangle {
                         text: "As this window found them when it opened.";
                     }
                     for row in Preferences.doctor-editors: DoctorLine {
+                        entry: row;
+                    }
+                    Rectangle {
+                        height: Theme.space-m;
+                    }
+                    Heading {
+                        text: "Speech output (TTS)";
+                    }
+                    for row in Preferences.doctor-tts: DoctorLine {
+                        entry: row;
+                    }
+                    Rectangle {
+                        height: Theme.space-m;
+                    }
+                    Heading {
+                        text: "Speech input (STT)";
+                    }
+                    for row in Preferences.doctor-stt: DoctorLine {
                         entry: row;
                     }
                     Rectangle {

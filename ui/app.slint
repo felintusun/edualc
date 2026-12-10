@@ -3,7 +3,7 @@
 
 import { ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
-import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, QueuedItem, QueuedState, SendKey, SideView, SignInWith, SwitcherItem, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, DictationState, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, QueuedItem, QueuedState, SendKey, SideView, SignInWith, SpeechState, SwitcherItem, WaitingItem } from "types.slint";
 import { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 import { AreaFence, Bevel, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { ChangesPanel } from "changes.slint";
@@ -21,7 +21,7 @@ import { ThemePicker } from "theme_picker.slint";
 import { UsagePanel } from "usage.slint";
 
 export { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
-export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CommandItem, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, QueuedItem, QueuedState, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
+export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CommandItem, DictationState, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, QueuedItem, QueuedState, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, SpeechState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
 export { Changes, Clipboard, Composer, Focus, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 
 // Inline approval popover opened from the top bar's "N need you" badge or Alt+N. Approves or
@@ -1879,6 +1879,19 @@ component EditArea inherits Rectangle {
                 }
             }
         }
+        if Preferences.stt-enabled && Composer.dictation == DictationState.recording: HorizontalLayout {
+            height: 32px;
+            spacing: 2px;
+            alignment: center;
+            for level in Composer.dictation-levels: Rectangle {
+                width: 2px;
+                height: max(2px, level * 28px);
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.square ? 0px : 1px;
+                background: level >= 0.92 ? Theme.danger-text
+                    : (level >= 0.35 ? Theme.accent : Theme.text-faint);
+            }
+        }
         HorizontalLayout {
             spacing: Theme.space-xs;
             MenuButton {
@@ -1954,6 +1967,51 @@ component EditArea inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1;
                 min-width: 0px;
+            }
+            if Transcript.speaking-index >= 0: Small {
+                text: Transcript.speaking-state == SpeechState.preparing ? "Preparing speech…" : "Speaking…";
+                color: Transcript.speaking-state == SpeechState.preparing ? Theme.info : Theme.accent;
+                vertical-alignment: center;
+            }
+            if Transcript.speaking-index >= 0: IconButton {
+                icon: @image-url("@lucide/volume-x.svg");
+                label: "Stop speaking (Esc)";
+                tint: Transcript.speaking-state == SpeechState.preparing ? Theme.info : Theme.accent;
+                y: (parent.height - self.height) / 2;
+                clicked => { Transcript.stop-speaking(); }
+            }
+            if Preferences.stt-enabled && Composer.dictation != DictationState.idle: Small {
+                text: Composer.dictation == DictationState.recording ? "Recording…" : "Transcribing…";
+                color: Composer.dictation == DictationState.recording ? Theme.danger-text : Theme.info;
+                vertical-alignment: center;
+            }
+            IconButton {
+                icon: !Preferences.stt-enabled
+                    ? @image-url("@lucide/mic-off.svg")
+                    : (Composer.dictation == DictationState.recording
+                        ? @image-url("@lucide/square.svg")
+                        : (Composer.dictation == DictationState.transcribing
+                            ? @image-url("@lucide/loader-circle.svg")
+                            : @image-url("@lucide/mic.svg")));
+                label: !Preferences.stt-enabled
+                    ? "Dictate (configure in Settings)"
+                    : (Composer.dictation == DictationState.recording
+                        ? "Stop dictating"
+                        : (Composer.dictation == DictationState.transcribing ? "Transcribing…" : "Dictate"));
+                tint: !Preferences.stt-enabled
+                    ? Theme.text-faint
+                    : (Composer.dictation == DictationState.recording
+                        ? Theme.danger-text
+                        : (Composer.dictation == DictationState.transcribing ? Theme.info : Theme.text-secondary));
+                y: (parent.height - self.height) / 2;
+                clicked => {
+                    if Preferences.stt-enabled {
+                        Composer.toggle-dictation();
+                    } else {
+                        Preferences.open-to-speech = true;
+                        Preferences.open = true;
+                    }
+                }
             }
             if Session.can-shell: IconButton {
                 icon: @image-url("@lucide/square-terminal.svg");
@@ -3211,6 +3269,11 @@ export component AppWindow inherits Window {
                     return accept;
                 }
                 Nav.back();
+                return accept;
+            }
+            // Esc stops active speech output before interrupting a turn.
+            if Nav.view == PlaceView.session && event.text == Key.Escape && Transcript.speaking-index >= 0 && !Changes.open && !Changes.editing-comment && !Composer.editing-queued && composer.preedit-text == "" && !root.tall-preedit && !root.side-preedit {
+                Transcript.stop-speaking();
                 return accept;
             }
             // While Claude waits for an answer, an overlay is open, or an IME is composing, Esc

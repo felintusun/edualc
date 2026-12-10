@@ -75,10 +75,8 @@ pub async fn run(line: Line) {
 
 /// Sends the hello and the sessions the demo runs: none, but four "run in other terminals".
 fn greet(outbox: &Sender<FromDaemon>) {
-    let settings = Settings {
-        trusted_folders: vec![demo::Folder::Trailhead.path().to_path_buf()],
-        ..Settings::default()
-    };
+    let mut settings = Settings::default();
+    settings.trusted_folders = vec![demo::Folder::Trailhead.path().to_path_buf()];
     tell(
         outbox,
         FromDaemon::Hello {

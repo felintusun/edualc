@@ -234,6 +234,11 @@ fn open(
         opener.claude.clone(),
         std::env::var_os("PATH")
             .map_or_else(Vec::new, |path| crate::editor::Editor::found_on(&path)),
+        app::SpeechTools {
+            tts: crate::tts::TtsEngine::found_on_path(),
+            stt: crate::stt::SttEngine::found_on_path(),
+            recorder: crate::stt::Recorder::first_on_path(),
+        },
     );
     let (events, received) = async_channel::unbounded();
     let link = connect::run(line, events.clone())?;

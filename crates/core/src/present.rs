@@ -82,6 +82,29 @@ pub enum Seat {
         editor: crate::editor::Editor,
         path: std::path::PathBuf,
     },
+    /// Reads `text` aloud through `engine`; answered by `Event::SpeechEnded(id)`.
+    Speak {
+        id: u64,
+        text: String,
+        engine: crate::tts::TtsEngine,
+        language: crate::tts::SpeechLanguage,
+        voice: Option<String>,
+        custom_command: Option<String>,
+    },
+    /// Stops any utterance currently being read aloud.
+    StopSpeaking,
+    /// Starts recording microphone audio for speech-to-text dictation.
+    StartDictation {
+        id: u64,
+        engine: crate::stt::SttEngine,
+        language: crate::tts::SpeechLanguage,
+        prompt: Option<String>,
+        custom_command: Option<String>,
+    },
+    /// Stops recording and transcribes the recorded audio; answered by `Event::DictationFinished`.
+    StopDictation { id: u64 },
+    /// Cancels an active recording without transcribing.
+    CancelDictation,
 }
 
 /// What the window is told to do rather than show: state the app sets now and then (the

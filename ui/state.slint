@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and takes
 // the callbacks; the components read them where they're shown.
 
-import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem,PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DictationState, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem,PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, SpeechState, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
 
 // The CLI process and the conversation it holds.
 export global Session {
@@ -164,6 +164,10 @@ export global Composer {
     in property <bool> shell;
     // Puts `!` in front of the draft, or takes it away.
     callback toggle-shell;
+    // Speech-to-text dictation state in the composer, live waveform bars (0..1), and toggling.
+    in property <DictationState> dictation;
+    in property <[float]> dictation-levels;
+    callback toggle-dictation;
     // Ctrl+Enter, which the text box itself ignores: the draft with a line break in place of
     // what lies between two byte offsets (the selection, or none at the caret), and where the
     // caret goes after it.
@@ -267,6 +271,11 @@ export global Transcript {
     callback toggle-group(int);
     // Copies the entry's whole text (an assistant message's Markdown, a tool's whole output).
     callback copy-entry(int);
+    // The entry being read aloud (-1 when idle), its playback phase, and reading/stopping.
+    in property <int> speaking-index: -1;
+    in property <SpeechState> speaking-state;
+    callback speak-entry(int);
+    callback stop-speaking;
 }
 
 // The bar above the composer, while Claude waits for an answer.
@@ -466,6 +475,8 @@ export global Nav {
 // The settings page, over the conversation or page (Ctrl+,).
 export global Preferences {
     in-out property <bool> open;
+    // Opens Settings directly on the Speech tab (triggered by clicking the disabled mic button).
+    in-out property <bool> open-to-speech;
     in property <SendKey> send-key;
     callback choose-send-key(SendKey);
     // The text size relative to the desktop's, in percent (70 to 200).
@@ -473,6 +484,38 @@ export global Preferences {
     // Whether desktop notifications fire when another session starts waiting for you.
     in property <bool> notifications: true;
     callback set-notifications(bool);
+    // Languages offered for speech output and speech input pickers.
+    in property <[MenuItem]> speech-languages;
+    // Speech output (TTS): opt-in, auto-read, language, voice, engine, and custom command.
+    in property <bool> tts-enabled;
+    callback set-tts-enabled(bool);
+    in property <bool> tts-auto-read;
+    callback set-tts-auto-read(bool);
+    in property <int> tts-language-index;
+    callback choose-tts-language(int);
+    in property <string> tts-voice;
+    callback set-tts-voice(string);
+    in property <[string]> tts-engines;
+    in property <int> tts-engine-index: -1;
+    callback choose-tts-engine(int);
+    in property <string> tts-command;
+    callback set-tts-command(string);
+    // Speech input (STT): opt-in, language, domain preset, per-project topic/lingo, engine, and custom command.
+    in property <bool> stt-enabled;
+    callback set-stt-enabled(bool);
+    in property <int> stt-language-index;
+    callback choose-stt-language(int);
+    in property <[MenuItem]> stt-domains;
+    in property <int> stt-domain-index;
+    callback choose-stt-domain(int);
+    in property <string> stt-project-name;
+    in property <string> stt-project-topic;
+    callback set-stt-project-topic(string);
+    in property <[string]> stt-engines;
+    in property <int> stt-engine-index: -1;
+    callback choose-stt-engine(int);
+    in property <string> stt-command;
+    callback set-stt-command(string);
     // The editors a session's folder can open in, by name, and the place of the one it opens in
     // (-1 for none).
     in property <[string]> editors;
@@ -504,6 +547,8 @@ export global Preferences {
     in property <string> doctor-daemon;
     in property <[DoctorRow]> doctor-programs;
     in property <[DoctorRow]> doctor-editors;
+    in property <[DoctorRow]> doctor-tts;
+    in property <[DoctorRow]> doctor-stt;
     in property <[DoctorRow]> doctor-files;
     // Whether this window can open config.toml in the editor chosen.
     in property <bool> can-open-config;

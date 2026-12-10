@@ -30,6 +30,8 @@ use crate::sessions::{
 };
 use crate::settings::{self, Settings, Zoom};
 use crate::sidebar;
+use crate::stt;
+use crate::tts;
 
 mod api_key;
 mod asks;
@@ -49,6 +51,7 @@ mod program_defaults;
 mod protocol;
 mod session;
 mod side;
+mod speech;
 mod tasks;
 mod usage;
 mod worktree;
@@ -151,6 +154,20 @@ pub enum Event {
     CodeColoured,
     /// Why the frontend couldn't do something on its desktop (see `present::Seat`).
     SeatFailed(String),
+    /// Speech playback for utterance `id` started producing audio.
+    SpeechPlaying(u64),
+    /// Speech playback for utterance `id` finished or was stopped.
+    SpeechEnded(u64),
+    /// Live microphone waveform levels (`0.0..=1.0`) while dictation `id` is recording.
+    DictationLevels {
+        id: u64,
+        levels: Vec<f32>,
+    },
+    /// Speech-to-text dictation `id` finished with transcribed text or an error.
+    DictationFinished {
+        id: u64,
+        result: Result<String, String>,
+    },
     /// The daemon is gone, and with it the sessions it ran for this window.
     DaemonLost,
     /// A window asked the daemon to shut down; its sessions end, then the daemon.
@@ -412,6 +429,12 @@ pub enum Action {
     RunCommand(usize),
     Toggle(usize),
     CopyEntry(usize),
+    /// Reads an assistant message aloud, or stops if that message is already being read.
+    SpeakEntry(usize),
+    /// Stops any utterance currently being read aloud.
+    StopSpeaking,
+    /// Starts or stops microphone dictation into the composer.
+    ToggleDictation,
     /// Opens inline editing on a queued ACP user message before the agent picks it up.
     EditQueuedPrompt(PromptId),
     /// Opens inline editing on the newest editable queued ACP message (Up on an empty composer).
@@ -502,6 +525,30 @@ pub enum Action {
     Notifications(bool),
     /// Sets the editor folders open in, by its place among those offered.
     ChooseEditor(usize),
+    /// Turns opt-in speech output (TTS) on or off.
+    TtsEnabled(bool),
+    /// Turns automatic speech for finished assistant answers on or off.
+    TtsAutoRead(bool),
+    /// Sets the language hint for speech output.
+    ChooseTtsLanguage(tts::SpeechLanguage),
+    /// Sets the optional voice or speaker name for speech output.
+    SetTtsVoice(String),
+    /// Sets the speech engine messages are read with, by its place among those offered.
+    ChooseTtsEngine(usize),
+    /// Sets the custom speech command that reads spoken text from standard input.
+    SetTtsCommand(String),
+    /// Turns opt-in speech input (STT) on or off.
+    SttEnabled(bool),
+    /// Sets the language hint for speech input.
+    ChooseSttLanguage(tts::SpeechLanguage),
+    /// Sets the domain preset priming Whisper's decoder prompt.
+    ChooseSttDomain(stt::SttDomain),
+    /// Sets the optional per-project topic/lingo hint for the active project.
+    SetSttProjectTopic(String),
+    /// Sets the speech-to-text engine dictation uses, by its place among those offered.
+    ChooseSttEngine(usize),
+    /// Sets the custom speech-to-text command (`EDUALC_STT_AUDIO`, `EDUALC_STT_LANG`).
+    SetSttCommand(String),
     /// Asks edualcd what it finds, for Settings' Doctor.
     LoadDoctor,
     /// Opens `config.toml` in the editor chosen.
@@ -1246,6 +1293,20 @@ pub struct App<F: Frontend> {
     available_backends: Vec<provider::Backend>,
     /// The editors on the window's PATH as it opened.
     found_editors: Vec<editor::Found>,
+    /// The speech engines on the window's PATH as it opened.
+    found_tts: Vec<tts::Found>,
+    /// The speech-to-text engines on the window's PATH as it opened.
+    found_stt: Vec<stt::Found>,
+    /// The microphone audio recorder found on the window's PATH as it opened.
+    found_recorder: Option<stt::FoundRecorder>,
+    /// The message currently being read aloud on the desktop seat, if any.
+    speaking: Option<speech::Speaking>,
+    /// Monotonic id for each speech request sent to the seat.
+    next_speech_id: u64,
+    /// Active microphone dictation session, if any.
+    dictation: Option<speech::Dictation>,
+    /// Monotonic id for each dictation session sent to the seat.
+    next_dictation_id: u64,
     /// `config.toml` as the doctor last told it, where this window can open it.
     config_file: Option<PathBuf>,
     /// What the start-page project filter holds.
@@ -1325,6 +1386,9 @@ impl<F: Frontend> App<F> {
             backends: available_backends,
             claude_home,
             editors: found_editors,
+            tts_engines: found_tts,
+            stt_engines: found_stt,
+            stt_recorder: found_recorder,
         } = desktop_found;
         let mut view = Presenter::new(frontend, finds_windows);
         let (settings, settings_problem) = match settings {
@@ -1350,6 +1414,29 @@ impl<F: Frontend> App<F> {
         view.set_han_language(settings.han_language());
         let editor_choices = open_in::Choices::of(&found_editors, settings.editor.as_ref());
         view.set_editors(&editor_choices.offered, editor_choices.chosen);
+        view.set_tts_enabled(settings.tts_enabled);
+        view.set_tts_auto_read(settings.tts_auto_read);
+        view.set_tts_language(settings.tts_language);
+        view.set_tts_voice(settings.tts_voice().unwrap_or(""));
+        view.set_tts_command(settings.tts_command().unwrap_or(""));
+        let tts_choices =
+            speech::Choices::of(&found_tts, settings.tts_engine, settings.tts_command());
+        view.set_tts_engines(&tts_choices.offered, tts_choices.chosen);
+        view.set_stt_enabled(settings.stt_enabled);
+        view.set_stt_language(settings.stt_language);
+        view.set_stt_domain(settings.stt_domain);
+        if let Some(folder) = cwd.as_deref() {
+            let name = folder.file_name().map_or_else(
+                || folder.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            let topic = settings.stt_project_topic(folder).unwrap_or("");
+            view.set_stt_project_topic(&name, topic);
+        }
+        view.set_stt_command(settings.stt_command().unwrap_or(""));
+        let stt_choices =
+            speech::SttChoices::of(&found_stt, settings.stt_engine, settings.stt_command());
+        view.set_stt_engines(&stt_choices.offered, stt_choices.chosen);
         let location = match cwd {
             Some(cwd) => Location::Session(cwd),
             None => Location::Start,
@@ -1413,6 +1500,13 @@ impl<F: Frontend> App<F> {
             default_backend: backend,
             available_backends,
             found_editors,
+            found_tts,
+            found_stt,
+            found_recorder,
+            speaking: None,
+            next_speech_id: 0,
+            dictation: None,
+            next_dictation_id: 0,
             config_file: None,
             start_filter: String::new(),
             session_filter: String::new(),
@@ -1613,6 +1707,10 @@ impl<F: Frontend> App<F> {
                 tracing::warn!(%failure, "the frontend's desktop didn't do it");
                 self.chat.error(failure);
             }
+            Event::SpeechPlaying(id) => self.speech_playing(id),
+            Event::SpeechEnded(id) => self.speech_ended(id),
+            Event::DictationLevels { id, levels } => self.dictation_levels(id, levels),
+            Event::DictationFinished { id, result } => self.dictation_finished(id, result),
             Event::ImageShown { key, shown } => {
                 if self.images.wanted(key) {
                     self.view
@@ -1708,7 +1806,10 @@ impl<F: Frontend> App<F> {
 
     fn act(&mut self, action: Action) -> ControlFlow<()> {
         match action {
-            Action::Send(text) => self.send(&text),
+            Action::Send(text) => {
+                self.stop_speaking();
+                self.send(&text);
+            }
             Action::Interrupt => self.interrupt(),
             Action::NewSession(backend, sign_in)
             | Action::NewSessionInProject(backend, sign_in) => {
@@ -1805,6 +1906,9 @@ impl<F: Frontend> App<F> {
                     self.view.copy(entry.copy_text());
                 }
             }
+            Action::SpeakEntry(index) => self.speak_entry(index),
+            Action::StopSpeaking => self.stop_speaking(),
+            Action::ToggleDictation => self.toggle_dictation(),
             Action::EditQueuedPrompt(prompt) => self.edit_queued_prompt(prompt),
             Action::EditLastQueuedPrompt => self.edit_last_queued_prompt(),
             Action::SaveQueuedPrompt(prompt, text) => self.save_queued_prompt(prompt, &text),
@@ -1952,6 +2056,18 @@ impl<F: Frontend> App<F> {
                 self.change_settings(settings::Change::Notifications(enabled));
             }
             Action::ChooseEditor(index) => self.choose_editor(index),
+            Action::TtsEnabled(enabled) => self.set_tts_enabled(enabled),
+            Action::TtsAutoRead(enabled) => self.set_tts_auto_read(enabled),
+            Action::ChooseTtsLanguage(language) => self.set_tts_language(language),
+            Action::SetTtsVoice(voice) => self.set_tts_voice(&voice),
+            Action::ChooseTtsEngine(index) => self.choose_tts_engine(index),
+            Action::SetTtsCommand(command) => self.set_tts_command(&command),
+            Action::SttEnabled(enabled) => self.set_stt_enabled(enabled),
+            Action::ChooseSttLanguage(language) => self.set_stt_language(language),
+            Action::ChooseSttDomain(domain) => self.set_stt_domain(domain),
+            Action::SetSttProjectTopic(topic) => self.set_stt_project_topic(&topic),
+            Action::ChooseSttEngine(index) => self.choose_stt_engine(index),
+            Action::SetSttCommand(command) => self.set_stt_command(&command),
             Action::LoadDoctor => self.load_doctor(),
             Action::OpenConfig => {
                 if let Some(config) = self.config_file.clone() {
@@ -2535,18 +2651,34 @@ pub struct Desktop {
     claude_home: Option<ClaudeHome>,
     /// The editors on this window's PATH; none where the window can't start programs.
     editors: Vec<editor::Found>,
+    /// The speech engines on this window's PATH; none where the window can't start programs.
+    tts_engines: Vec<tts::Found>,
+    /// The speech-to-text engines on this window's PATH; none where the window can't start
+    /// programs.
+    stt_engines: Vec<stt::Found>,
+    /// The microphone audio recorder on this window's PATH, if any.
+    stt_recorder: Option<stt::FoundRecorder>,
+}
+
+/// Speech engines and microphone recorder found on the window's PATH.
+#[derive(Debug, Default)]
+pub struct SpeechTools {
+    pub tts: Vec<tts::Found>,
+    pub stt: Vec<stt::Found>,
+    pub recorder: Option<stt::FoundRecorder>,
 }
 
 impl Desktop {
     /// Takes what the daemon told, the desktop's text size in logical pixels, whether other
     /// programs' windows can be found here, Claude Code's folder if this window shares the
-    /// daemon's machine, and the editors it can start.
+    /// daemon's machine, and the editors and speech tools it can start.
     pub fn of(
         greeting: &link::Greeting,
         text_size: f32,
         finds_windows: bool,
         claude_home: Option<ClaudeHome>,
         editors: Vec<editor::Found>,
+        speech: SpeechTools,
     ) -> Self {
         Self {
             finds_windows,
@@ -2554,6 +2686,9 @@ impl Desktop {
             backends: greeting.backends.clone(),
             claude_home,
             editors,
+            tts_engines: speech.tts,
+            stt_engines: speech.stt,
+            stt_recorder: speech.recorder,
         }
     }
 
@@ -2566,6 +2701,9 @@ impl Desktop {
             backends: vec![provider::Backend::Claude],
             claude_home: None,
             editors: Vec::new(),
+            tts_engines: Vec::new(),
+            stt_engines: Vec::new(),
+            stt_recorder: None,
         }
     }
 }
@@ -2703,6 +2841,9 @@ mod tests {
                     backends: vec![provider::Backend::Claude],
                     claude_home: None,
                     editors: Vec::new(),
+                    tts_engines: Vec::new(),
+                    stt_engines: Vec::new(),
+                    stt_recorder: None,
                 },
                 Ok(Settings::default()),
                 Start {
@@ -4519,6 +4660,9 @@ mod tests {
                     backends: vec![provider::Backend::Claude],
                     claude_home: None,
                     editors,
+                    tts_engines: Vec::new(),
+                    stt_engines: Vec::new(),
+                    stt_recorder: None,
                 },
                 Ok(settings),
                 Start {

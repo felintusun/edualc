@@ -119,6 +119,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     composer.on_remove_image(actions.on_index(Action::RemoveImage));
     composer.on_break_line(|text, from, to| break_line(&text, from, to));
     composer.on_toggle_shell(actions.on(|| Action::ToggleShell));
+    composer.on_toggle_dictation(actions.on(|| Action::ToggleDictation));
     composer.on_recall_older(actions.on(|| Action::RecallOlder));
     composer.on_recall_newer(actions.on(|| Action::RecallNewer));
     composer.on_edit_queued({
@@ -245,6 +246,69 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     window
         .global::<Preferences>()
         .on_choose_editor(actions.on_index(Action::ChooseEditor));
+    window.global::<Preferences>().on_set_tts_enabled({
+        let actions = actions.clone();
+        move |enabled| actions.send(Action::TtsEnabled(enabled))
+    });
+    window.global::<Preferences>().on_set_tts_auto_read({
+        let actions = actions.clone();
+        move |enabled| actions.send(Action::TtsAutoRead(enabled))
+    });
+    window.global::<Preferences>().on_choose_tts_language({
+        let actions = actions.clone();
+        move |index| {
+            if let Some(&language) = usize::try_from(index)
+                .ok()
+                .and_then(|i| crate::tts::SpeechLanguage::ALL.get(i))
+            {
+                actions.send(Action::ChooseTtsLanguage(language));
+            }
+        }
+    });
+    window
+        .global::<Preferences>()
+        .on_set_tts_voice(actions.on_text(Action::SetTtsVoice));
+    window
+        .global::<Preferences>()
+        .on_choose_tts_engine(actions.on_index(Action::ChooseTtsEngine));
+    window
+        .global::<Preferences>()
+        .on_set_tts_command(actions.on_text(Action::SetTtsCommand));
+    window.global::<Preferences>().on_set_stt_enabled({
+        let actions = actions.clone();
+        move |enabled| actions.send(Action::SttEnabled(enabled))
+    });
+    window.global::<Preferences>().on_choose_stt_language({
+        let actions = actions.clone();
+        move |index| {
+            if let Some(&language) = usize::try_from(index)
+                .ok()
+                .and_then(|i| crate::tts::SpeechLanguage::ALL.get(i))
+            {
+                actions.send(Action::ChooseSttLanguage(language));
+            }
+        }
+    });
+    window.global::<Preferences>().on_choose_stt_domain({
+        let actions = actions.clone();
+        move |index| {
+            if let Some(&domain) = usize::try_from(index)
+                .ok()
+                .and_then(|i| crate::stt::SttDomain::ALL.get(i))
+            {
+                actions.send(Action::ChooseSttDomain(domain));
+            }
+        }
+    });
+    window
+        .global::<Preferences>()
+        .on_set_stt_project_topic(actions.on_text(Action::SetSttProjectTopic));
+    window
+        .global::<Preferences>()
+        .on_choose_stt_engine(actions.on_index(Action::ChooseSttEngine));
+    window
+        .global::<Preferences>()
+        .on_set_stt_command(actions.on_text(Action::SetSttCommand));
     window
         .global::<Preferences>()
         .on_load_doctor(actions.on(|| Action::LoadDoctor));
@@ -554,6 +618,8 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     transcript.on_toggle(actions.on_index(Action::Toggle));
     transcript.on_toggle_group(actions.on_index(Action::ToggleRun));
     transcript.on_copy_entry(actions.on_index(Action::CopyEntry));
+    transcript.on_speak_entry(actions.on_index(Action::SpeakEntry));
+    transcript.on_stop_speaking(actions.on(|| Action::StopSpeaking));
 
     let prompt = window.global::<Prompt>();
     prompt.on_allow(actions.on_request(Action::Allow));

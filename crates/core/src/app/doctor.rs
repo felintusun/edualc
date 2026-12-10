@@ -17,7 +17,13 @@ impl<F: Frontend> App<F> {
             .claude_home
             .as_ref()
             .and_then(|_| doctor.config.as_ref().ok().cloned());
-        self.view
-            .set_doctor(doctor, &self.found_editors, self.config_file.is_some());
+        self.view.set_doctor(
+            doctor,
+            &self.found_editors,
+            &self.found_tts,
+            &self.found_stt,
+            self.found_recorder.as_ref(),
+            self.config_file.is_some(),
+        );
     }
 }

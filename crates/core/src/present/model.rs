@@ -257,6 +257,22 @@ pub enum HanLanguage {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum DictationState {
+    #[default]
+    Idle,
+    Recording,
+    Transcribing,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum SpeechState {
+    #[default]
+    Idle,
+    Preparing,
+    Speaking,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum SignInWith {
     #[default]
     Account,
@@ -704,7 +720,7 @@ pub struct Session {
 }
 
 /// The `Composer` global's state.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Composer {
     pub commands: Vec<CommandItem>,
     pub argument_hint: String,
@@ -712,6 +728,8 @@ pub struct Composer {
     pub can_recall_older: bool,
     pub recalling: bool,
     pub shell: bool,
+    pub dictation: DictationState,
+    pub dictation_levels: Vec<f32>,
     pub queued: Vec<QueuedItem>,
     pub editing_queued: bool,
 }
@@ -741,6 +759,8 @@ pub struct Transcript {
     pub pinned_text: String,
     pub asked_index: i32,
     pub asked_row: i32,
+    pub speaking_index: i32,
+    pub speaking_state: SpeechState,
 }
 
 /// The `Prompt` global's state.
@@ -838,6 +858,23 @@ pub struct Preferences {
     pub send_key: SendKey,
     pub zoom_percent: i32,
     pub notifications: bool,
+    pub speech_languages: Vec<MenuItem>,
+    pub tts_enabled: bool,
+    pub tts_auto_read: bool,
+    pub tts_language_index: i32,
+    pub tts_voice: String,
+    pub tts_engines: Vec<String>,
+    pub tts_engine_index: i32,
+    pub tts_command: String,
+    pub stt_enabled: bool,
+    pub stt_language_index: i32,
+    pub stt_domains: Vec<MenuItem>,
+    pub stt_domain_index: i32,
+    pub stt_project_name: String,
+    pub stt_project_topic: String,
+    pub stt_engines: Vec<String>,
+    pub stt_engine_index: i32,
+    pub stt_command: String,
     pub editors: Vec<String>,
     pub editor_index: i32,
     pub open_in: String,
@@ -851,6 +888,8 @@ pub struct Preferences {
     pub doctor_daemon: String,
     pub doctor_programs: Vec<DoctorRow>,
     pub doctor_editors: Vec<DoctorRow>,
+    pub doctor_tts: Vec<DoctorRow>,
+    pub doctor_stt: Vec<DoctorRow>,
     pub doctor_files: Vec<DoctorRow>,
     pub can_open_config: bool,
     pub program_defaults: Vec<ProgramDefaultRow>,

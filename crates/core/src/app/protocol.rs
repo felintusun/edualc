@@ -486,6 +486,9 @@ impl<F: Frontend> App<F> {
                 .saturating_add(usage.cache_read_input_tokens);
             self.chat
                 .turn_ended(result.duration_ms, tokens_in, usage.output_tokens);
+            if !result.is_error && !stopped {
+                self.auto_read_last_assistant();
+            }
         }
         // A new session gets its file and its title as it goes, and maybe a worktree.
         self.load_sessions();

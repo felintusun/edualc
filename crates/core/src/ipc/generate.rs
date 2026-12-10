@@ -27,6 +27,16 @@ pub(crate) fn optional_path() -> impl ValueGenerator<Output = Option<PathBuf>> {
     produce::<Option<String>>().map_gen(|path| path.map(PathBuf::from))
 }
 
+/// Returns a generator of per-project topic/lingo maps.
+pub(crate) fn project_topics() -> impl ValueGenerator<Output = BTreeMap<PathBuf, String>> {
+    produce::<Vec<(String, String)>>().map_gen(|entries| {
+        entries
+            .into_iter()
+            .map(|(path, topic)| (PathBuf::from(path), topic))
+            .collect()
+    })
+}
+
 /// Returns a generator of times the system can hold.
 pub(crate) fn system_time() -> impl ValueGenerator<Output = SystemTime> {
     produce::<u64>().map_gen(|seconds| UNIX_EPOCH + Duration::from_secs(seconds % LATEST_SECONDS))

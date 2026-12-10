@@ -5,6 +5,8 @@
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod stt;
+mod tts;
 #[cfg(windows)]
 mod windows;
 
@@ -34,19 +36,59 @@ pub(crate) fn finds_windows() -> bool {
 #[derive(Debug)]
 pub(crate) struct Desk {
     orders: mpsc::Sender<Seat>,
+    speaker: tts::Speaker,
+    listener: stt::Listener,
 }
 
 impl Desk {
     /// Starts the thread; its answers come to the app as `events`.
     pub(crate) fn start(events: async_channel::Sender<Event>) -> Self {
+        let speaker = tts::Speaker::start(events.clone());
+        let listener = stt::Listener::start(events.clone());
         let (orders, taken) = mpsc::channel();
         std::thread::spawn(move || serve(&taken, &events));
-        Self { orders }
+        Self {
+            orders,
+            speaker,
+            listener,
+        }
     }
 
     pub(crate) fn ask(&self, seat: Seat) {
-        if self.orders.send(seat).is_err() {
-            tracing::warn!("the window's desktop thread is gone");
+        match seat {
+            Seat::Speak {
+                id,
+                text,
+                engine,
+                language,
+                voice,
+                custom_command,
+            } => self
+                .speaker
+                .speak(id, text, engine, language, voice, custom_command),
+            Seat::StopSpeaking => self.speaker.stop(),
+            Seat::StartDictation {
+                id,
+                engine,
+                language,
+                prompt,
+                custom_command,
+            } => self
+                .listener
+                .start_dictation(id, engine, language, prompt, custom_command),
+            Seat::StopDictation { id } => self.listener.stop_dictation(id),
+            Seat::CancelDictation => self.listener.cancel(),
+            other @ (Seat::OpenUrl(_)
+            | Seat::Notify { .. }
+            | Seat::PasteImage
+            | Seat::PickFolder(_)
+            | Seat::FocusWindowOf { .. }
+            | Seat::OpenFolder(_)
+            | Seat::OpenInEditor { .. }) => {
+                if self.orders.send(other).is_err() {
+                    tracing::warn!("the window's desktop thread is gone");
+                }
+            }
         }
     }
 }
@@ -100,6 +142,11 @@ async fn done(seat: Seat) -> Option<Event> {
         Seat::OpenInEditor { editor, path } => {
             open_in_editor(&editor, &path).err().map(Event::SeatFailed)
         }
+        Seat::Speak { .. }
+        | Seat::StopSpeaking
+        | Seat::StartDictation { .. }
+        | Seat::StopDictation { .. }
+        | Seat::CancelDictation => None,
     }
 }
 

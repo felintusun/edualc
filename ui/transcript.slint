@@ -5,7 +5,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BlockKind, Cjk, CjkChars, DeliveryState, DiffKind, DiffLine, Entry, EntryKind, GroupRole, HanLanguage, ImageState, MdBlock, ShownImage, ToolState } from "types.slint";
+import { BlockKind, Cjk, CjkChars, DeliveryState, DiffKind, DiffLine, Entry, EntryKind, GroupRole, HanLanguage, ImageState, MdBlock, ShownImage, SpeechState, ToolState } from "types.slint";
 import { Changes, Clipboard, Preferences, Transcript } from "state.slint";
 import { Caption, CodeBox, Icon, IconButton, Pressable, Selectable, Small, TableCell, TextButton } from "widgets.slint";
 
@@ -542,6 +542,7 @@ component AssistantText inherits VerticalLayout {
     }
     HorizontalLayout {
         alignment: start;
+        spacing: Theme.space-xs;
         IconButton {
             icon: @image-url("@lucide/copy.svg");
             label: "Copy message";
@@ -550,6 +551,23 @@ component AssistantText inherits VerticalLayout {
             icon-size: Theme.icon-small;
             tint: Theme.text-faint;
             clicked => { Transcript.copy-entry(root.index); }
+        }
+        if Preferences.tts-enabled: IconButton {
+            property <bool> active: Transcript.speaking-index == root.index;
+            icon: self.active ? @image-url("@lucide/square.svg") : @image-url("@lucide/volume-2.svg");
+            label: self.active ? "Stop reading" : "Read aloud";
+            width: 24px;
+            height: 24px;
+            icon-size: Theme.icon-small;
+            tint: self.active
+                ? (Transcript.speaking-state == SpeechState.preparing ? Theme.info : Theme.accent)
+                : Theme.text-faint;
+            clicked => { Transcript.speak-entry(root.index); }
+        }
+        if Preferences.tts-enabled && Transcript.speaking-index == root.index: Small {
+            text: Transcript.speaking-state == SpeechState.preparing ? "Preparing speech…" : "Speaking…";
+            color: Transcript.speaking-state == SpeechState.preparing ? Theme.info : Theme.accent;
+            vertical-alignment: center;
         }
     }
 }

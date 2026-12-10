@@ -344,6 +344,28 @@ impl ToSlint for present::HanLanguage {
     }
 }
 
+impl ToSlint for present::DictationState {
+    type Slint = slint_ui::DictationState;
+    fn to_slint(&self, _: &Drawing) -> Self::Slint {
+        match self {
+            Self::Idle => slint_ui::DictationState::Idle,
+            Self::Recording => slint_ui::DictationState::Recording,
+            Self::Transcribing => slint_ui::DictationState::Transcribing,
+        }
+    }
+}
+
+impl ToSlint for present::SpeechState {
+    type Slint = slint_ui::SpeechState;
+    fn to_slint(&self, _: &Drawing) -> Self::Slint {
+        match self {
+            Self::Idle => slint_ui::SpeechState::Idle,
+            Self::Preparing => slint_ui::SpeechState::Preparing,
+            Self::Speaking => slint_ui::SpeechState::Speaking,
+        }
+    }
+}
+
 impl ToSlint for present::SignInWith {
     type Slint = slint_ui::SignInWith;
     fn to_slint(&self, _: &Drawing) -> Self::Slint {
@@ -1186,6 +1208,23 @@ pub(super) fn apply_composer(
     if old.is_none_or(|old| old.shell != new.shell) {
         global.set_shell(new.shell.to_slint(images));
     }
+    if old.is_none_or(|old| old.dictation != new.dictation) {
+        global.set_dictation(new.dictation.to_slint(images));
+    }
+    match old {
+        Some(old) if old.dictation_levels != new.dictation_levels => {
+            if let Some(model) = resync(
+                &global.get_dictation_levels(),
+                &old.dictation_levels,
+                &new.dictation_levels,
+                images,
+            ) {
+                global.set_dictation_levels(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_dictation_levels(new.dictation_levels.to_slint(images)),
+    }
     match old {
         Some(old) if old.queued != new.queued => {
             if let Some(model) = resync(&global.get_queued(), &old.queued, &new.queued, images) {
@@ -1306,6 +1345,12 @@ pub(super) fn apply_transcript(
     }
     if old.is_none_or(|old| old.asked_row != new.asked_row) {
         global.set_asked_row(new.asked_row.to_slint(images));
+    }
+    if old.is_none_or(|old| old.speaking_index != new.speaking_index) {
+        global.set_speaking_index(new.speaking_index.to_slint(images));
+    }
+    if old.is_none_or(|old| old.speaking_state != new.speaking_state) {
+        global.set_speaking_state(new.speaking_state.to_slint(images));
     }
 }
 
@@ -1661,6 +1706,101 @@ pub(super) fn apply_preferences(
         global.set_notifications(new.notifications.to_slint(images));
     }
     match old {
+        Some(old) if old.speech_languages != new.speech_languages => {
+            if let Some(model) = resync(
+                &global.get_speech_languages(),
+                &old.speech_languages,
+                &new.speech_languages,
+                images,
+            ) {
+                global.set_speech_languages(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_speech_languages(new.speech_languages.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.tts_enabled != new.tts_enabled) {
+        global.set_tts_enabled(new.tts_enabled.to_slint(images));
+    }
+    if old.is_none_or(|old| old.tts_auto_read != new.tts_auto_read) {
+        global.set_tts_auto_read(new.tts_auto_read.to_slint(images));
+    }
+    if old.is_none_or(|old| old.tts_language_index != new.tts_language_index) {
+        global.set_tts_language_index(new.tts_language_index.to_slint(images));
+    }
+    if old.is_none_or(|old| old.tts_voice != new.tts_voice) {
+        global.set_tts_voice(new.tts_voice.to_slint(images));
+    }
+    match old {
+        Some(old) if old.tts_engines != new.tts_engines => {
+            if let Some(model) = resync(
+                &global.get_tts_engines(),
+                &old.tts_engines,
+                &new.tts_engines,
+                images,
+            ) {
+                global.set_tts_engines(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_tts_engines(new.tts_engines.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.tts_engine_index != new.tts_engine_index) {
+        global.set_tts_engine_index(new.tts_engine_index.to_slint(images));
+    }
+    if old.is_none_or(|old| old.tts_command != new.tts_command) {
+        global.set_tts_command(new.tts_command.to_slint(images));
+    }
+    if old.is_none_or(|old| old.stt_enabled != new.stt_enabled) {
+        global.set_stt_enabled(new.stt_enabled.to_slint(images));
+    }
+    if old.is_none_or(|old| old.stt_language_index != new.stt_language_index) {
+        global.set_stt_language_index(new.stt_language_index.to_slint(images));
+    }
+    match old {
+        Some(old) if old.stt_domains != new.stt_domains => {
+            if let Some(model) = resync(
+                &global.get_stt_domains(),
+                &old.stt_domains,
+                &new.stt_domains,
+                images,
+            ) {
+                global.set_stt_domains(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_stt_domains(new.stt_domains.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.stt_domain_index != new.stt_domain_index) {
+        global.set_stt_domain_index(new.stt_domain_index.to_slint(images));
+    }
+    if old.is_none_or(|old| old.stt_project_name != new.stt_project_name) {
+        global.set_stt_project_name(new.stt_project_name.to_slint(images));
+    }
+    if old.is_none_or(|old| old.stt_project_topic != new.stt_project_topic) {
+        global.set_stt_project_topic(new.stt_project_topic.to_slint(images));
+    }
+    match old {
+        Some(old) if old.stt_engines != new.stt_engines => {
+            if let Some(model) = resync(
+                &global.get_stt_engines(),
+                &old.stt_engines,
+                &new.stt_engines,
+                images,
+            ) {
+                global.set_stt_engines(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_stt_engines(new.stt_engines.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.stt_engine_index != new.stt_engine_index) {
+        global.set_stt_engine_index(new.stt_engine_index.to_slint(images));
+    }
+    if old.is_none_or(|old| old.stt_command != new.stt_command) {
+        global.set_stt_command(new.stt_command.to_slint(images));
+    }
+    match old {
         Some(old) if old.editors != new.editors => {
             if let Some(model) = resync(&global.get_editors(), &old.editors, &new.editors, images) {
                 global.set_editors(model);
@@ -1726,6 +1866,34 @@ pub(super) fn apply_preferences(
         }
         Some(_) => {}
         None => global.set_doctor_editors(new.doctor_editors.to_slint(images)),
+    }
+    match old {
+        Some(old) if old.doctor_tts != new.doctor_tts => {
+            if let Some(model) = resync(
+                &global.get_doctor_tts(),
+                &old.doctor_tts,
+                &new.doctor_tts,
+                images,
+            ) {
+                global.set_doctor_tts(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_doctor_tts(new.doctor_tts.to_slint(images)),
+    }
+    match old {
+        Some(old) if old.doctor_stt != new.doctor_stt => {
+            if let Some(model) = resync(
+                &global.get_doctor_stt(),
+                &old.doctor_stt,
+                &new.doctor_stt,
+                images,
+            ) {
+                global.set_doctor_stt(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_doctor_stt(new.doctor_stt.to_slint(images)),
     }
     match old {
         Some(old) if old.doctor_files != new.doctor_files => {

@@ -184,7 +184,14 @@ pub fn begin(
         link,
         // A page or a phone can't bring another program's window forward, read Claude Code's
         // folder on edualcd's machine, or start an editor there.
-        Desktop::of(&greeting, view::DESKTOP_TEXT_SIZE, false, None, Vec::new()),
+        Desktop::of(
+            &greeting,
+            view::DESKTOP_TEXT_SIZE,
+            false,
+            None,
+            Vec::new(),
+            edualc_core::app::SpeechTools::default(),
+        ),
         greeting.settings.clone(),
         edualc_core::app::Start {
             cwd,
