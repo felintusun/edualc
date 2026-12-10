@@ -95,11 +95,133 @@ enum ProbeError {
     },
 }
 
+/// A program's own settings file, where it keeps its default model and mode, and how the
+/// program is asked for the choices it offers.
+trait ProgramSettings: 'static {
+    const BACKEND: Backend;
+    /// Where the default model is in the file, key by key.
+    const MODEL: &'static [&'static str];
+    /// Where the default mode is.
+    const MODE: &'static [&'static str];
+    /// The file's fields that hold them.
+    type Saved: serde::de::DeserializeOwned + Default;
+
+    /// Returns where the file is.
+    fn path(claude: &ClaudeHome) -> Result<PathBuf, ProgramDefaultError>;
+    /// Returns the model and mode `saved` holds, as written.
+    fn saved(saved: Self::Saved) -> (Option<String>, Option<String>);
+    /// Asks the program for the models it offers.
+    fn models() -> impl Future<Output = Result<Vec<DefaultOption>, ProbeError>> + Send;
+    /// Returns the modes it offers, asking it where they aren't fixed.
+    fn modes() -> impl Future<Output = Result<Vec<DefaultOption>, ProbeError>> + Send;
+}
+
+/// Claude Code: `settings.json` in its folder.
+struct Claude;
+
+impl ProgramSettings for Claude {
+    const BACKEND: Backend = Backend::Claude;
+    const MODEL: &'static [&'static str] = &["model"];
+    const MODE: &'static [&'static str] = &["permissions", "defaultMode"];
+    type Saved = ClaudeUserSettings;
+
+    fn path(claude: &ClaudeHome) -> Result<PathBuf, ProgramDefaultError> {
+        Ok(claude.user_settings())
+    }
+
+    fn saved(saved: ClaudeUserSettings) -> (Option<String>, Option<String>) {
+        let mode = saved
+            .permissions
+            .and_then(|permissions| permissions.default_mode);
+        (saved.model, mode)
+    }
+
+    async fn models() -> Result<Vec<DefaultOption>, ProbeError> {
+        probe_claude_models().await
+    }
+
+    async fn modes() -> Result<Vec<DefaultOption>, ProbeError> {
+        Ok(claude_modes())
+    }
+}
+
+/// agy: `~/.gemini/antigravity-cli/settings.json`.
+struct Agy;
+
+impl ProgramSettings for Agy {
+    const BACKEND: Backend = Backend::Agy;
+    const MODEL: &'static [&'static str] = &["model"];
+    const MODE: &'static [&'static str] = &["agentMode"];
+    type Saved = AgyUserSettings;
+
+    fn path(_claude: &ClaudeHome) -> Result<PathBuf, ProgramDefaultError> {
+        let home = dirs::home_dir().ok_or(ProgramDefaultError::NoFolder)?;
+        Ok(home
+            .join(".gemini")
+            .join("antigravity-cli")
+            .join("settings.json"))
+    }
+
+    fn saved(saved: AgyUserSettings) -> (Option<String>, Option<String>) {
+        (saved.model, saved.agent_mode)
+    }
+
+    async fn models() -> Result<Vec<DefaultOption>, ProbeError> {
+        probe_agy_models().await
+    }
+
+    async fn modes() -> Result<Vec<DefaultOption>, ProbeError> {
+        Ok(agy_modes())
+    }
+}
+
+/// opencode: `opencode.jsonc`, or else `opencode.json`, in its config folder.
+struct Opencode;
+
+impl ProgramSettings for Opencode {
+    const BACKEND: Backend = Backend::Opencode;
+    const MODEL: &'static [&'static str] = &["model"];
+    const MODE: &'static [&'static str] = &["default_agent"];
+    type Saved = OpencodeUserSettings;
+
+    fn path(_claude: &ClaudeHome) -> Result<PathBuf, ProgramDefaultError> {
+        let config = dirs::config_dir()
+            .ok_or(ProgramDefaultError::NoFolder)?
+            .join("opencode");
+        let jsonc = config.join("opencode.jsonc");
+        if jsonc.exists() {
+            Ok(jsonc)
+        } else {
+            Ok(config.join("opencode.json"))
+        }
+    }
+
+    fn saved(saved: OpencodeUserSettings) -> (Option<String>, Option<String>) {
+        (saved.model, saved.default_agent)
+    }
+
+    async fn models() -> Result<Vec<DefaultOption>, ProbeError> {
+        probe_opencode_models().await
+    }
+
+    async fn modes() -> Result<Vec<DefaultOption>, ProbeError> {
+        probe_opencode_agents().await
+    }
+}
+
 /// Reads `backend`'s own default model and mode from its settings file and asks the program for
 /// the choices it offers.
 pub(crate) async fn read_program_defaults(claude: ClaudeHome, backend: Backend) -> ProgramDefaults {
-    let available = crate::usage::is_available(backend);
-    if !available {
+    match backend {
+        Backend::Claude => read_defaults::<Claude>(claude).await,
+        Backend::Agy => read_defaults::<Agy>(claude).await,
+        Backend::Opencode => read_defaults::<Opencode>(claude).await,
+    }
+}
+
+async fn read_defaults<Program: ProgramSettings>(claude: ClaudeHome) -> ProgramDefaults {
+    let backend = Program::BACKEND;
+    if !crate::usage::is_available(backend) {
         return ProgramDefaults {
             backend,
             available: false,
@@ -112,7 +234,7 @@ pub(crate) async fn read_program_defaults(claude: ClaudeHome, backend: Backend) 
     }
     let mut notes = Vec::new();
     let (model, mode) =
-        match tokio::task::spawn_blocking(move || read_saved(&claude, backend)).await {
+        match tokio::task::spawn_blocking(move || read_saved::<Program>(&claude)).await {
             Ok(Ok(saved)) => saved,
             Ok(Err(error)) => {
                 notes.push(error.to_string());
@@ -123,47 +245,14 @@ pub(crate) async fn read_program_defaults(claude: ClaudeHome, backend: Backend) 
                 (None, None)
             }
         };
-    let (models, modes) = match backend {
-        Backend::Claude => {
-            let models = match probe_claude_models().await {
-                Ok(models) => models,
-                Err(error) => {
-                    notes.push(error.to_string());
-                    Vec::new()
-                }
-            };
-            (models, claude_modes())
-        }
-        Backend::Agy => {
-            let models = match probe_agy_models().await {
-                Ok(models) => models,
-                Err(error) => {
-                    notes.push(error.to_string());
-                    Vec::new()
-                }
-            };
-            (models, agy_modes())
-        }
-        Backend::Opencode => {
-            let (models_res, modes_res) =
-                tokio::join!(probe_opencode_models(), probe_opencode_agents());
-            let models = match models_res {
-                Ok(models) => models,
-                Err(error) => {
-                    notes.push(error.to_string());
-                    Vec::new()
-                }
-            };
-            let modes = match modes_res {
-                Ok(modes) => modes,
-                Err(error) => {
-                    notes.push(error.to_string());
-                    Vec::new()
-                }
-            };
-            (models, modes)
-        }
+    let (models, modes) = tokio::join!(Program::models(), Program::modes());
+    let mut offered = |listed: Result<Vec<DefaultOption>, ProbeError>| {
+        listed.unwrap_or_else(|error| {
+            notes.push(error.to_string());
+            Vec::new()
+        })
     };
+    let (models, modes) = (offered(models), offered(modes));
     let note = (!notes.is_empty()).then(|| notes.join(" "));
     ProgramDefaults {
         backend,
@@ -224,45 +313,47 @@ fn write_program_default(
     change: ProgramDefaultChange,
 ) -> Result<(), ProgramDefaultError> {
     match backend {
-        Backend::Claude => write_claude_default(&claude_settings_path(claude), change),
-        Backend::Agy => write_agy_default(&agy_settings_path()?, change),
-        Backend::Opencode => write_opencode_default(&opencode_settings_path()?, change),
+        Backend::Claude => write_default::<Claude>(claude, change),
+        Backend::Agy => write_default::<Agy>(claude, change),
+        Backend::Opencode => write_default::<Opencode>(claude, change),
     }
 }
 
-fn claude_settings_path(claude: &ClaudeHome) -> PathBuf {
-    claude.user_settings()
-}
-
-fn agy_settings_path() -> Result<PathBuf, ProgramDefaultError> {
-    let home = dirs::home_dir().ok_or(ProgramDefaultError::NoFolder)?;
-    Ok(home
-        .join(".gemini")
-        .join("antigravity-cli")
-        .join("settings.json"))
-}
-
-fn opencode_settings_path() -> Result<PathBuf, ProgramDefaultError> {
-    let config = dirs::config_dir()
-        .ok_or(ProgramDefaultError::NoFolder)?
-        .join("opencode");
-    let jsonc = config.join("opencode.jsonc");
-    if jsonc.exists() {
-        Ok(jsonc)
-    } else {
-        Ok(config.join("opencode.json"))
-    }
-}
-
-fn read_saved(
+fn write_default<Program: ProgramSettings>(
     claude: &ClaudeHome,
-    backend: Backend,
-) -> Result<(Option<String>, Option<String>), ProgramDefaultError> {
-    match backend {
-        Backend::Claude => read_claude_saved(&claude_settings_path(claude)),
-        Backend::Agy => read_agy_saved(&agy_settings_path()?),
-        Backend::Opencode => read_opencode_saved(&opencode_settings_path()?),
+    change: ProgramDefaultChange,
+) -> Result<(), ProgramDefaultError> {
+    write_default_at::<Program>(&Program::path(claude)?, change)
+}
+
+/// Writes `change` to the program's settings file at `path`.
+fn write_default_at<Program: ProgramSettings>(
+    path: &Path,
+    change: ProgramDefaultChange,
+) -> Result<(), ProgramDefaultError> {
+    match change {
+        ProgramDefaultChange::Model(model) => {
+            edit_settings(path, Program::MODEL, clean(model).as_deref())
+        }
+        ProgramDefaultChange::Mode(mode) => {
+            edit_settings(path, Program::MODE, clean(mode).as_deref())
+        }
     }
+}
+
+fn read_saved<Program: ProgramSettings>(
+    claude: &ClaudeHome,
+) -> Result<(Option<String>, Option<String>), ProgramDefaultError> {
+    read_saved_at::<Program>(&Program::path(claude)?)
+}
+
+/// Reads the model and mode saved in the program's settings file at `path`.
+fn read_saved_at<Program: ProgramSettings>(
+    path: &Path,
+) -> Result<(Option<String>, Option<String>), ProgramDefaultError> {
+    let saved = read_settings::<Program::Saved>(path)?.unwrap_or_default();
+    let (model, mode) = Program::saved(saved);
+    Ok((clean(model), clean(mode)))
 }
 
 fn read_text(path: &Path) -> Result<Option<String>, ProgramDefaultError> {
@@ -388,67 +479,6 @@ fn clean(value: Option<String>) -> Option<String> {
         let trimmed = text.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_owned())
     })
-}
-
-fn read_claude_saved(path: &Path) -> Result<(Option<String>, Option<String>), ProgramDefaultError> {
-    let settings = read_settings::<ClaudeUserSettings>(path)?.unwrap_or_default();
-    let mode = settings
-        .permissions
-        .and_then(|permissions| clean(permissions.default_mode));
-    Ok((clean(settings.model), mode))
-}
-
-fn write_claude_default(
-    path: &Path,
-    change: ProgramDefaultChange,
-) -> Result<(), ProgramDefaultError> {
-    match change {
-        ProgramDefaultChange::Model(model) => {
-            edit_settings(path, &["model"], clean(model).as_deref())
-        }
-        ProgramDefaultChange::Mode(mode) => edit_settings(
-            path,
-            &["permissions", "defaultMode"],
-            clean(mode).as_deref(),
-        ),
-    }
-}
-
-fn read_agy_saved(path: &Path) -> Result<(Option<String>, Option<String>), ProgramDefaultError> {
-    let settings = read_settings::<AgyUserSettings>(path)?.unwrap_or_default();
-    Ok((clean(settings.model), clean(settings.agent_mode)))
-}
-
-fn write_agy_default(path: &Path, change: ProgramDefaultChange) -> Result<(), ProgramDefaultError> {
-    match change {
-        ProgramDefaultChange::Model(model) => {
-            edit_settings(path, &["model"], clean(model).as_deref())
-        }
-        ProgramDefaultChange::Mode(mode) => {
-            edit_settings(path, &["agentMode"], clean(mode).as_deref())
-        }
-    }
-}
-
-fn read_opencode_saved(
-    path: &Path,
-) -> Result<(Option<String>, Option<String>), ProgramDefaultError> {
-    let settings = read_settings::<OpencodeUserSettings>(path)?.unwrap_or_default();
-    Ok((clean(settings.model), clean(settings.default_agent)))
-}
-
-fn write_opencode_default(
-    path: &Path,
-    change: ProgramDefaultChange,
-) -> Result<(), ProgramDefaultError> {
-    match change {
-        ProgramDefaultChange::Model(model) => {
-            edit_settings(path, &["model"], clean(model).as_deref())
-        }
-        ProgramDefaultChange::Mode(mode) => {
-            edit_settings(path, &["default_agent"], clean(mode).as_deref())
-        }
-    }
 }
 
 fn claude_modes() -> Vec<DefaultOption> {
@@ -722,18 +752,18 @@ mod tests {
         )
         .expect("write");
 
-        write_claude_default(
+        write_default_at::<Claude>(
             &path,
             ProgramDefaultChange::Model(Some("sonnet".to_owned())),
         )
         .expect("set model");
-        write_claude_default(
+        write_default_at::<Claude>(
             &path,
             ProgramDefaultChange::Mode(Some("acceptEdits".to_owned())),
         )
         .expect("set mode");
         assert_eq!(
-            read_claude_saved(&path).expect("read"),
+            read_saved_at::<Claude>(&path).expect("read"),
             (Some("sonnet".to_owned()), Some("acceptEdits".to_owned()))
         );
 
@@ -741,9 +771,9 @@ mod tests {
         assert!(raw.contains(r#""env":{"FOO":"bar"}"#), "{raw}");
         assert!(raw.contains("\"Bash(ls)\""), "{raw}");
 
-        write_claude_default(&path, ProgramDefaultChange::Model(None)).expect("clear model");
-        write_claude_default(&path, ProgramDefaultChange::Mode(None)).expect("clear mode");
-        assert_eq!(read_claude_saved(&path).expect("read"), (None, None));
+        write_default_at::<Claude>(&path, ProgramDefaultChange::Model(None)).expect("clear model");
+        write_default_at::<Claude>(&path, ProgramDefaultChange::Mode(None)).expect("clear mode");
+        assert_eq!(read_saved_at::<Claude>(&path).expect("read"), (None, None));
         let raw = std::fs::read_to_string(&path).expect("raw");
         assert!(raw.contains("\"Bash(ls)\""), "{raw}");
         assert!(!raw.contains("defaultMode"), "{raw}");
@@ -793,7 +823,7 @@ mod tests {
             );
         }
         assert_eq!(
-            read_claude_saved(&dir.join("settings.json")).expect("read"),
+            read_saved_at::<Claude>(&dir.join("settings.json")).expect("read"),
             (Some("sonnet".to_owned()), Some("acceptEdits".to_owned()))
         );
         std::fs::remove_dir_all(&dir).expect("cleanup");
@@ -806,7 +836,7 @@ mod tests {
         let written = "{\n    \"theme\": \"dark\",\n    \"model\": \"opus\",\n    \"env\": { \"ZED\": \"1\", \"ALPHA\": \"2\" },\n    \"cleanupPeriodDays\": 30\n}\n";
         std::fs::write(&path, written).expect("write");
 
-        write_claude_default(
+        write_default_at::<Claude>(
             &path,
             ProgramDefaultChange::Model(Some("sonnet".to_owned())),
         )
@@ -827,7 +857,7 @@ mod tests {
         )
         .expect("write");
 
-        write_claude_default(
+        write_default_at::<Claude>(
             &path,
             ProgramDefaultChange::Model(Some("sonnet".to_owned())),
         )
@@ -847,15 +877,15 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(&path, r#"{"trustedWorkspaces":["/work/app"]}"#).expect("write");
 
-        write_agy_default(
+        write_default_at::<Agy>(
             &path,
             ProgramDefaultChange::Model(Some("Gemini 4 Neon (Medium)".to_owned())),
         )
         .expect("set model");
-        write_agy_default(&path, ProgramDefaultChange::Mode(Some("plan".to_owned())))
+        write_default_at::<Agy>(&path, ProgramDefaultChange::Mode(Some("plan".to_owned())))
             .expect("set mode");
         assert_eq!(
-            read_agy_saved(&path).expect("read"),
+            read_saved_at::<Agy>(&path).expect("read"),
             (
                 Some("Gemini 4 Neon (Medium)".to_owned()),
                 Some("plan".to_owned())
@@ -877,13 +907,13 @@ mod tests {
         .expect("write");
 
         assert_eq!(
-            read_opencode_saved(&path).expect("reads commented jsonc"),
+            read_saved_at::<Opencode>(&path).expect("reads commented jsonc"),
             (Some("opencode/big-pickle".to_owned()), None)
         );
-        write_opencode_default(&path, ProgramDefaultChange::Mode(Some("plan".to_owned())))
+        write_default_at::<Opencode>(&path, ProgramDefaultChange::Mode(Some("plan".to_owned())))
             .expect("set mode");
         assert_eq!(
-            read_opencode_saved(&path).expect("read"),
+            read_saved_at::<Opencode>(&path).expect("read"),
             (
                 Some("opencode/big-pickle".to_owned()),
                 Some("plan".to_owned())
@@ -899,15 +929,15 @@ mod tests {
             r#"{"$schema":"https://opencode.ai/config.json","compaction":{"auto":false}}"#,
         )
         .expect("write plain");
-        write_opencode_default(
+        write_default_at::<Opencode>(
             &path,
             ProgramDefaultChange::Model(Some("opencode/big-pickle".to_owned())),
         )
         .expect("set model");
-        write_opencode_default(&path, ProgramDefaultChange::Mode(Some("plan".to_owned())))
+        write_default_at::<Opencode>(&path, ProgramDefaultChange::Mode(Some("plan".to_owned())))
             .expect("set mode");
         assert_eq!(
-            read_opencode_saved(&path).expect("read"),
+            read_saved_at::<Opencode>(&path).expect("read"),
             (
                 Some("opencode/big-pickle".to_owned()),
                 Some("plan".to_owned())
