@@ -8,7 +8,7 @@ edualc \- Native desktop window for coding agents: Claude Code, agy and opencode
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBedualc\fR [\fB\-\-backend\fR] [\fB\-m\fR|\fB\-\-model\fR] [\fB\-\-permission\-mode\fR] [\fB\-r\fR|\fB\-\-resume\fR] [\fB\-\-standalone\fR] [\fB\-\-daemon\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIDIR\fR] [\fIPROMPT\fR] 
+\fBedualc\fR [\fB\-\-backend\fR] [\fB\-m\fR|\fB\-\-model\fR] [\fB\-\-permission\-mode\fR] [\fB\-r\fR|\fB\-\-resume\fR] [\fB\-\-standalone\fR] [\fB\-\-daemon\fR] [\fB\-\-demo\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIDIR\fR] [\fIPROMPT\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -64,6 +64,9 @@ Run the sessions in this window\*(Aqs own process, without a background daemon: 
 .TP
 \fB\-\-daemon\fR
 Run as the local background daemon instead of opening a window. edualc starts this for itself when no daemon is running
+.TP
+\fB\-\-demo\fR
+Open the window with a scripted demo project instead of real sessions
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)

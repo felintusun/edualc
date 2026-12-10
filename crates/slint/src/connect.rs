@@ -84,6 +84,32 @@ pub(crate) fn within() -> Result<(Connected, Within), Error> {
     Ok((greet_within(asks, says)?, Within { daemon, more }))
 }
 
+/// Starts the scripted demo daemon on a thread of this process: sample conversations, no real
+/// agent processes and nothing written to disk.
+pub(crate) fn demo() -> Result<(Connected, Within), Error> {
+    let (line, asks, says) = edualc_host::Line::pair();
+    let (more, mut lines) = tokio::sync::mpsc::channel(4);
+    let daemon = std::thread::Builder::new()
+        .name("demo-daemon".to_owned())
+        .spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return std::process::ExitCode::FAILURE;
+            };
+            runtime.block_on(async move {
+                tokio::spawn(edualc_host::demo::run(line));
+                while let Some(next) = lines.recv().await {
+                    tokio::spawn(edualc_host::demo::run(next));
+                }
+            });
+            std::process::ExitCode::SUCCESS
+        })
+        .map_err(Error::Start)?;
+    Ok((greet_within(asks, says)?, Within { daemon, more }))
+}
+
 /// Connects another window of this process to the daemon on its thread.
 pub(crate) fn within_again(
     more: &tokio::sync::mpsc::Sender<edualc_host::Line>,

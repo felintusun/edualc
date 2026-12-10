@@ -39,6 +39,9 @@ struct Args {
     /// itself when no daemon is running.
     #[arg(long)]
     daemon: bool,
+    /// Open the window with a scripted demo project instead of real sessions.
+    #[arg(long, conflicts_with_all = ["daemon", "standalone"])]
+    demo: bool,
     /// The folder to work in. Without one or `--resume`, opens the start page.
     #[arg(value_parser = folder)]
     dir: Option<Folder>,
@@ -196,10 +199,13 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
         resume,
         prompt,
         standalone,
+        demo,
         ..
     } = args;
 
-    let connected = if standalone {
+    let connected = if demo {
+        connect::demo().map(|(connected, within)| (connected, Some(within)))
+    } else if standalone {
         connect::within().map(|(connected, within)| (connected, Some(within)))
     } else {
         connect::connect().map(|connected| (connected, None))
