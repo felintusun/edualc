@@ -1,0 +1,10 @@
+id: check-landlock-restriction-status
+language: Rust
+severity: error
+message: "Inspect the `RestrictionStatus` returned by `restrict_self()` instead of discarding it"
+note: "Discarding `restrict_self()?` hides silent confinement downgrades to `RulesetStatus::NotEnforced`. Bind the status and fail or explicitly log the fallback."
+files:
+  - "**/src/**"
+rule:
+  kind: expression_statement
+  pattern: $EXPR.restrict_self()?;

@@ -1,0 +1,19 @@
+id: no-settings-load-in-async
+snapshots:
+  "async fn handle_line() {\n    let _ = settings::load();\n}\n":
+    labels:
+    - source: settings::load()
+      style: primary
+      start: 37
+      end: 53
+    - source: async
+      style: secondary
+      start: 0
+      end: 5
+    - source: |-
+        async fn handle_line() {
+            let _ = settings::load();
+        }
+      style: secondary
+      start: 0
+      end: 56

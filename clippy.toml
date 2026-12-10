@@ -17,3 +17,7 @@ disallowed-types = [
     { path = "std::sync::Arc", reason = "hold, move or borrow it" },
     { path = "std::thread::LocalKey", reason = "no thread-local state" },
 ]
+
+disallowed-methods = [
+    { path = "landlock::AccessFs::from_read", reason = "includes AccessFs::Execute; use explicit ReadFile | ReadDir" },
+]

@@ -1,0 +1,8 @@
+id: check-landlock-restriction-status
+snapshots:
+  "fn confine() -> Result<(), Error> {\n    ruleset.restrict_self()?;\n    Ok(())\n}\n":
+    labels:
+    - source: ruleset.restrict_self()?;
+      style: primary
+      start: 40
+      end: 65

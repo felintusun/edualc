@@ -1,13 +1,14 @@
 id: id-wants-newtype
 language: Rust
 severity: error
-message: "An identifier field or parameter must use its newtype (RequestId, SessionId, ToolUseId, HostedId, MessageId, PromptId, TaskId) rather than a raw String or &str"
-note: "Newtypes prevent passing an arbitrary string or mixing up identifiers across crate boundaries. Third-party wire formats in `external/` and the generated Slint bridge in `present/model.rs` are excluded."
+message: "An identifier field or parameter must use its newtype rather than a raw String, &str, or integer"
+note: "Newtypes prevent passing an arbitrary string or integer or mixing up identifiers across crate boundaries. Third-party wire formats in `external/`, the generated Slint bridge in `present/model.rs`, and `ids.rs` itself are excluded."
 files:
   - "**/src/**"
 ignores:
   - "**/src/external/**"
   - "**/src/present/model.rs"
+  - "**/src/ids.rs"
 rule:
   any:
     - all:
@@ -26,3 +27,19 @@ rule:
         - has:
             field: type
             regex: "^(String|&str|Option<String>|Option<&str>)$"
+    - all:
+        - kind: field_declaration
+        - has:
+            field: name
+            regex: "^[a-z_]+_id$"
+        - has:
+            field: type
+            regex: "^(u32|u64|usize|i64|Option<(u32|u64|usize|i64)>)$"
+    - all:
+        - kind: parameter
+        - has:
+            field: pattern
+            regex: "^(mut )?[a-z_]+_id$"
+        - has:
+            field: type
+            regex: "^(u32|u64|usize|i64|Option<(u32|u64|usize|i64)>)$"

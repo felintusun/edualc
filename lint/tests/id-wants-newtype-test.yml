@@ -8,6 +8,8 @@ valid:
     fn resolve(request_id: &RequestId, tool_use_id: Option<&ToolUseId>) {}
   - |
     struct Title { name: String, summary: String }
+  - |
+    struct State { next_speech_id: SpeechId, next_dictation_id: DictationId }
 invalid:
   - |
     struct Answer { request_id: String }
@@ -21,3 +23,7 @@ invalid:
     fn tool_result(tool_use_id: String, text: String) {}
   - |
     fn follow(task_id: Option<&str>) {}
+  - |
+    struct State { next_speech_id: u64 }
+  - |
+    fn speak(speech_id: u64) {}

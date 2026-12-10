@@ -1,0 +1,23 @@
+id: no-settings-load-in-async
+language: Rust
+severity: error
+message: "Do not call synchronous `settings::load()` directly inside an `async fn`"
+note: "Synchronous disk IO blocks the Tokio runtime and tempts `.ok()` fallbacks that silently reset user preferences on transient errors. Wrap in `spawn_blocking` or propagate settings updates explicitly over the channel."
+files:
+  - "**/src/**"
+rule:
+  all:
+    - pattern: settings::load()
+    - inside:
+        kind: function_item
+        stopBy: end
+        has:
+          kind: function_modifiers
+          regex: "async"
+    - not:
+        inside:
+          kind: call_expression
+          stopBy: end
+          has:
+            field: function
+            regex: "spawn_blocking"

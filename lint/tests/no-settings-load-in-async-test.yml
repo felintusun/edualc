@@ -1,0 +1,15 @@
+id: no-settings-load-in-async
+valid:
+  - |
+    fn load_sync() {
+        let _ = settings::load();
+    }
+  - |
+    async fn load_off_thread() {
+        let _ = tokio::task::spawn_blocking(|| settings::load()).await;
+    }
+invalid:
+  - |
+    async fn handle_line() {
+        let _ = settings::load();
+    }

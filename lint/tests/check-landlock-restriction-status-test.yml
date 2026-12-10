@@ -1,0 +1,14 @@
+id: check-landlock-restriction-status
+valid:
+  - |
+    fn confine() -> Result<(), Error> {
+        let status = ruleset.restrict_self()?;
+        let _ = status;
+        Ok(())
+    }
+invalid:
+  - |
+    fn confine() -> Result<(), Error> {
+        ruleset.restrict_self()?;
+        Ok(())
+    }

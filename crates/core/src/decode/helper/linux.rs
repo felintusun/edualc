@@ -51,13 +51,17 @@ pub(super) fn command(job: Job) -> Result<tokio::process::Command, Error> {
 pub(super) fn confine() -> Result<(), ConfineError> {
     rustix::process::set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
     only_standard_streams()?;
-    Ruleset::default()
+    let status = Ruleset::default()
         .set_compatibility(CompatLevel::BestEffort)
         .handle_access(AccessFs::from_all(ABI_KNOWN))?
         .handle_access(AccessNet::BindTcp | AccessNet::ConnectTcp)?
         .scope(Scope::AbstractUnixSocket | Scope::Signal)?
         .create()?
         .restrict_self()?;
+    if matches!(status.ruleset, landlock::RulesetStatus::NotEnforced) {
+        // Older kernels without Landlock still enforce seccomp, rlimits, and empty fds below.
+        tracing::debug!("Landlock not enforced on this kernel; relying on seccomp and rlimits");
+    }
     let seconds = PATIENCE.as_secs();
     for (resource, limit) in [
         (Resource::As, MAX_ADDRESS_SPACE_BYTES),

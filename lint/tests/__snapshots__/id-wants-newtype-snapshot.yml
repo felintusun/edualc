@@ -42,6 +42,20 @@ snapshots:
       style: secondary
       start: 23
       end: 27
+  "fn speak(speech_id: u64) {}\n":
+    labels:
+    - source: "speech_id: u64"
+      style: primary
+      start: 9
+      end: 23
+    - source: speech_id
+      style: secondary
+      start: 9
+      end: 18
+    - source: u64
+      style: secondary
+      start: 20
+      end: 23
   "fn tool_result(tool_use_id: String, text: String) {}\n":
     labels:
     - source: "tool_use_id: String"
@@ -84,3 +98,17 @@ snapshots:
       style: secondary
       start: 28
       end: 42
+  "struct State { next_speech_id: u64 }\n":
+    labels:
+    - source: "next_speech_id: u64"
+      style: primary
+      start: 15
+      end: 34
+    - source: next_speech_id
+      style: secondary
+      start: 15
+      end: 29
+    - source: u64
+      style: secondary
+      start: 31
+      end: 34

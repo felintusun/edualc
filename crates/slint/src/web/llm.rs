@@ -32,13 +32,29 @@ extern "C" {
     fn js_model_name() -> Result<String, JsValue>;
 
     #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = startTurn)]
-    fn js_start_turn(turn_id: u32, messages_json: &str) -> Result<js_sys::Promise, JsValue>;
+    fn js_start_turn(turn: u32, messages_json: &str) -> Result<js_sys::Promise, JsValue>;
 
     #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = nextChunk)]
-    fn js_next_chunk(turn_id: u32) -> Result<js_sys::Promise, JsValue>;
+    fn js_next_chunk(turn: u32) -> Result<js_sys::Promise, JsValue>;
 
     #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = abortTurn)]
-    fn js_abort_turn(turn_id: u32) -> Result<(), JsValue>;
+    fn js_abort_turn(turn: u32) -> Result<(), JsValue>;
+}
+
+/// Identifies one in-flight browser WebGPU turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TurnId(u32);
+
+impl TurnId {
+    pub(super) const FIRST: Self = Self(1);
+
+    pub(super) fn next(self) -> Self {
+        Self(self.0.wrapping_add(1).max(1))
+    }
+
+    pub(super) fn as_u32(self) -> u32 {
+        self.0
+    }
 }
 
 /// Role of a message in the OpenAI-compatible chat history sent to WebLLM.
@@ -71,8 +87,8 @@ pub(super) fn is_ready() -> bool {
 }
 
 /// Aborts a specific in-flight turn in the WebGPU worker.
-pub(super) fn abort(turn_id: u32) {
-    let _aborted = js_abort_turn(turn_id);
+pub(super) fn abort(turn_id: TurnId) {
+    let _aborted = js_abort_turn(turn_id.as_u32());
 }
 
 /// Builds the initial system message describing the browser demo environment.
@@ -90,12 +106,12 @@ pub(super) fn system_message(cwd: &std::path::Path) -> ChatMessage {
 /// the final outcome on `done`.
 pub(super) async fn run_turn(
     key: Generation,
-    turn_id: u32,
+    turn_id: TurnId,
     session_id: SessionId,
     cwd: PathBuf,
     messages: Vec<ChatMessage>,
     events: Sender<Event>,
-    done: Sender<(Generation, u32, TurnOutcome)>,
+    done: Sender<(Generation, TurnId, TurnOutcome)>,
 ) {
     let model = js_model_name().unwrap_or_else(|_| "webgpu-local".to_owned());
     let started = Instant::now();
@@ -124,7 +140,7 @@ pub(super) async fn run_turn(
         }
     };
 
-    let start_promise = match js_start_turn(turn_id, &payload) {
+    let start_promise = match js_start_turn(turn_id.as_u32(), &payload) {
         Ok(promise) => promise,
         Err(error) => {
             emit_error(&events, key, &model, &js_error_text(&error));
@@ -138,7 +154,7 @@ pub(super) async fn run_turn(
         return;
     }
 
-    let message_id = MessageId::from(format!("msg_webgpu_{turn_id}"));
+    let message_id = MessageId::from(format!("msg_webgpu_{}", turn_id.as_u32()));
     send_event(
         &events,
         key,
@@ -169,7 +185,7 @@ pub(super) async fn run_turn(
     let mut output_chunks = 0u64;
     let mut was_aborted = false;
     loop {
-        let next_promise = match js_next_chunk(turn_id) {
+        let next_promise = match js_next_chunk(turn_id.as_u32()) {
             Ok(promise) => promise,
             Err(error) => {
                 send_block_stop(&events, key);

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use async_channel::{Receiver, Sender};
 
-use super::llm::{self, ChatMessage, Role, TurnOutcome};
+use super::llm::{self, ChatMessage, Role, TurnId, TurnOutcome};
 use crate::agent::Command;
 use crate::app::Event;
 use crate::demo::script::{Session, Sink};
@@ -23,15 +23,15 @@ struct DemoSession {
     session_id: SessionId,
     cwd: PathBuf,
     history: Vec<ChatMessage>,
-    in_flight: Option<u32>,
+    in_flight: Option<TurnId>,
     pieces: Assembler<()>,
 }
 
 /// Answers the window until it closes.
 pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
     let mut sessions: HashMap<Generation, DemoSession> = HashMap::new();
-    let (done_tx, done_rx) = async_channel::unbounded::<(Generation, u32, TurnOutcome)>();
-    let mut next_turn_id = 1u32;
+    let (done_tx, done_rx) = async_channel::unbounded::<(Generation, TurnId, TurnOutcome)>();
+    let mut next_turn_id = TurnId::FIRST;
 
     while let Ok(request) = requests.recv().await {
         drain_finished(&done_rx, &mut sessions);
@@ -73,7 +73,7 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
                             llm::abort(previous);
                         }
                         let turn_id = next_turn_id;
-                        next_turn_id = next_turn_id.wrapping_add(1).max(1);
+                        next_turn_id = next_turn_id.next();
                         session.in_flight = Some(turn_id);
                         session.history.push(ChatMessage {
                             role: Role::User,
@@ -288,7 +288,7 @@ fn acted(events: &Sender<Event>, request: ActId, act: Act) {
 }
 
 fn drain_finished(
-    done_rx: &Receiver<(Generation, u32, TurnOutcome)>,
+    done_rx: &Receiver<(Generation, TurnId, TurnOutcome)>,
     sessions: &mut HashMap<Generation, DemoSession>,
 ) {
     while let Ok((finished_key, turn_id, outcome)) = done_rx.try_recv() {
