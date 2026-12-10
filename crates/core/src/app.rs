@@ -459,6 +459,23 @@ pub enum Action {
         index: usize,
         extend: bool,
     },
+    /// Selects an entire AST heading section from the outline (optionally starting an annotation).
+    SelectPreviewHeadingSection {
+        section_index: usize,
+        start_kind: Option<crate::plan::AnnotationKind>,
+    },
+    /// Annotates an exact text selection captured from a rendered block in the Markdown preview.
+    AnnotatePreviewSelection {
+        owner: String,
+        selected: String,
+        kind: crate::plan::AnnotationKind,
+    },
+    /// Annotates an exact UTF-8 byte selection in the Markdown Source view.
+    AnnotatePreviewSourceSelection {
+        anchor: usize,
+        cursor: usize,
+        kind: crate::plan::AnnotationKind,
+    },
     /// Clears the active multi-section selection range.
     ClearPreviewRange,
     /// Starts adding a typed annotation on `section` (or active range when `None`).
@@ -2025,6 +2042,20 @@ impl<F: Frontend> App<F> {
             Action::SelectPreviewSection { index, extend } => {
                 self.select_preview_section(index, extend);
             }
+            Action::SelectPreviewHeadingSection {
+                section_index,
+                start_kind,
+            } => self.select_preview_heading_section(section_index, start_kind),
+            Action::AnnotatePreviewSelection {
+                owner,
+                selected,
+                kind,
+            } => self.annotate_preview_selection(&owner, &selected, kind),
+            Action::AnnotatePreviewSourceSelection {
+                anchor,
+                cursor,
+                kind,
+            } => self.annotate_preview_source_selection(anchor, cursor, kind),
             Action::ClearPreviewRange => self.clear_preview_range(),
             Action::StartPreviewAnnotation { section, kind } => {
                 self.start_preview_annotation(section, kind);

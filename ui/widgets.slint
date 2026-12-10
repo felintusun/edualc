@@ -331,6 +331,7 @@ export component TextButton inherits Rectangle {
 // its longest word.
 component SelectableText inherits StyledText {
     in property <string> key;
+    in property <bool> in-preview: false;
     // Its text's CJK characters, which set its family and language (see `Theme`).
     in property <CjkChars> cjk;
     default-font-family: Theme.cjk-family(self.cjk);
@@ -351,6 +352,7 @@ component SelectableText inherits StyledText {
     changed has-selection => {
         if self.has-selection {
             TextSelection.owner = root.key;
+            TextSelection.in-preview = root.in-preview;
         } else if TextSelection.owner == root.key {
             TextSelection.clear();
         }
@@ -359,6 +361,13 @@ component SelectableText inherits StyledText {
     changed copy-request => {
         if TextSelection.owner == root.key && self.has-selection {
             self.copy();
+        }
+    }
+    property <int> capture-request: TextSelection.capture-request;
+    changed capture-request => {
+        if TextSelection.owner == root.key && self.has-selection {
+            self.copy();
+            TextSelection.capture-done += 1;
         }
     }
 }
@@ -376,6 +385,7 @@ export component TableCell inherits SelectableText { }
 export component CodeBox inherits Rectangle {
     in property <styled-text> body;
     in property <string> key;
+    in property <bool> in-preview: false;
     in property <color> ink: Theme.text;
     // Above the text, e.g. the code's language; nothing shown if empty.
     in property <string> label;
@@ -418,6 +428,7 @@ export component CodeBox inherits Rectangle {
         if !root.keeps-lines: Selectable {
             text: root.body;
             key: root.key;
+            in-preview: root.in-preview;
             default-color: root.ink;
             default-font-family: Theme.mono;
             default-font-size: 1rem * Theme.code-size * root.scale;
@@ -435,6 +446,7 @@ export component CodeBox inherits Rectangle {
                 width: lines.content-width;
                 text: root.body;
                 key: root.key;
+                in-preview: root.in-preview;
                 default-color: root.ink;
                 default-font-family: Theme.mono;
                 default-font-size: 1rem * Theme.code-size * root.scale;

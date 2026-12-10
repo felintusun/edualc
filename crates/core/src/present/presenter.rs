@@ -428,10 +428,13 @@ impl<F: Frontend> Presenter<F> {
         let parts = &preview.parts;
         let editing_existing = preview.editing_existing();
         let (editing_new, draft_kind, draft_excerpt, draft_text) = match preview.editing_new() {
-            Some((start, end, kind, text)) => (
+            Some((start, end, kind, text, selection)) => (
                 true,
                 preview_annotation_kind(kind),
-                crate::plan::range_excerpt(markdown, parts, start, end),
+                match selection {
+                    Some(selected) => format!("“{}”", crate::tools::truncate_chars(selected, 60)),
+                    None => crate::plan::range_excerpt(markdown, parts, start, end),
+                },
                 text.to_owned(),
             ),
             None => (
@@ -493,7 +496,10 @@ impl<F: Frontend> Presenter<F> {
                 start_section: index_for_slint(ann.start),
                 end_section: index_for_slint(ann.end),
                 kind: preview_annotation_kind(ann.kind),
-                excerpt: crate::plan::range_excerpt(markdown, parts, ann.start, ann.end),
+                excerpt: match ann.selection.as_deref() {
+                    Some(selected) => format!("“{}”", crate::tools::truncate_chars(selected, 60)),
+                    None => crate::plan::range_excerpt(markdown, parts, ann.start, ann.end),
+                },
                 text: ann.text.clone(),
                 editing: editing_existing == Some(index),
             })

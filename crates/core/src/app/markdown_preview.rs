@@ -28,6 +28,7 @@ enum Editing {
         end: usize,
         kind: AnnotationKind,
         draft_text: String,
+        selection: Option<String>,
     },
     Existing(usize),
 }
@@ -97,14 +98,21 @@ impl Preview {
         }
     }
 
-    pub(crate) fn editing_new(&self) -> Option<(usize, usize, AnnotationKind, &str)> {
+    pub(crate) fn editing_new(&self) -> Option<(usize, usize, AnnotationKind, &str, Option<&str>)> {
         match &self.editing {
             Some(Editing::New {
                 start,
                 end,
                 kind,
                 draft_text,
-            }) => Some((*start, *end, *kind, draft_text.as_str())),
+                selection,
+            }) => Some((
+                *start,
+                *end,
+                *kind,
+                draft_text.as_str(),
+                selection.as_deref(),
+            )),
             _ => None,
         }
     }
@@ -265,6 +273,106 @@ impl<F: Frontend> App<F> {
         self.sync_markdown_preview();
     }
 
+    /// Selects an entire AST heading section (from the heading at `section_index` through all
+    /// blocks before the next heading of equal or higher level), optionally starting an annotation
+    /// on that full section immediately.
+    pub(super) fn select_preview_heading_section(
+        &mut self,
+        section_index: usize,
+        start_kind: Option<AnnotationKind>,
+    ) {
+        let Some(preview) = self.markdown_preview.as_mut() else {
+            return;
+        };
+        let Some(part) = preview.parts.get(section_index) else {
+            return;
+        };
+        let section_end_byte = preview
+            .doc
+            .headings()
+            .into_iter()
+            .find(|h| h.span.start == part.range.start)
+            .map_or(part.range.end, |h| h.section_span.end);
+        let end = preview
+            .parts
+            .iter()
+            .enumerate()
+            .skip(section_index)
+            .take_while(|(_, p)| p.range.start < section_end_byte)
+            .last()
+            .map_or(section_index, |(idx, _)| idx);
+        preview.range_anchor = Some(section_index);
+        preview.range = Some((section_index, end));
+        if let Some(kind) = start_kind {
+            self.start_preview_annotation(None, kind);
+        } else {
+            self.sync_markdown_preview();
+        }
+    }
+
+    /// Annotates an exact text selection captured from a rendered block in the Markdown preview.
+    pub(super) fn annotate_preview_selection(
+        &mut self,
+        owner: &str,
+        selected: &str,
+        kind: AnnotationKind,
+    ) {
+        let trimmed = selected.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let Some(preview) = self.markdown_preview.as_mut() else {
+            return;
+        };
+        let section_index = parse_preview_owner_index(owner)
+            .filter(|&idx| idx < preview.parts.len())
+            .unwrap_or(0);
+        if preview.parts.is_empty() {
+            return;
+        }
+        apply_selection_annotation(preview, section_index, section_index, trimmed, kind);
+        self.sync_markdown_preview();
+    }
+
+    /// Annotates an exact UTF-8 byte selection from the Source view's `TextInput`.
+    pub(super) fn annotate_preview_source_selection(
+        &mut self,
+        anchor: usize,
+        cursor: usize,
+        kind: AnnotationKind,
+    ) {
+        let Some(preview) = self.markdown_preview.as_mut() else {
+            return;
+        };
+        if preview.parts.is_empty() {
+            return;
+        }
+        let len = preview.markdown.len();
+        let lo = anchor.min(cursor).min(len);
+        let hi = anchor.max(cursor).min(len);
+        if lo >= hi
+            || !preview.markdown.is_char_boundary(lo)
+            || !preview.markdown.is_char_boundary(hi)
+        {
+            return;
+        }
+        let selected = preview.markdown.get(lo..hi).unwrap_or("").trim().to_owned();
+        if selected.is_empty() {
+            return;
+        }
+        let overlapping: Vec<usize> = preview
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.range.end > lo && p.range.start < hi)
+            .map(|(idx, _)| idx)
+            .collect();
+        let start = overlapping.first().copied().unwrap_or(0);
+        let end = overlapping.last().copied().unwrap_or(start);
+        apply_selection_annotation(preview, start, end, &selected, kind);
+        self.sync_markdown_preview();
+    }
+
     /// Clears any active multi-section selection range.
     pub(super) fn clear_preview_range(&mut self) {
         let Some(preview) = self.markdown_preview.as_mut() else {
@@ -300,6 +408,7 @@ impl<F: Frontend> App<F> {
                 end,
                 kind,
                 text: String::new(),
+                selection: None,
             });
             preview.editing = None;
             preview.range = None;
@@ -317,6 +426,7 @@ impl<F: Frontend> App<F> {
             end,
             kind,
             draft_text,
+            selection: None,
         });
         self.sync_markdown_preview();
     }
@@ -331,13 +441,17 @@ impl<F: Frontend> App<F> {
             end,
             kind: current,
             draft_text,
+            selection,
         }) = preview.editing.as_mut()
         {
             let was_empty = draft_text.trim().is_empty();
             *current = kind;
             if kind == AnnotationKind::Replace && was_empty {
-                *draft_text =
-                    plan::range_source(&preview.markdown, &preview.parts, *start, *end).to_owned();
+                *draft_text = match selection.as_deref() {
+                    Some(selected) => selected.to_owned(),
+                    None => plan::range_source(&preview.markdown, &preview.parts, *start, *end)
+                        .to_owned(),
+                };
             }
             self.sync_markdown_preview();
         }
@@ -349,7 +463,11 @@ impl<F: Frontend> App<F> {
             return;
         };
         let Some(Editing::New {
-            start, end, kind, ..
+            start,
+            end,
+            kind,
+            selection,
+            ..
         }) = preview.editing.take()
         else {
             return;
@@ -362,6 +480,7 @@ impl<F: Frontend> App<F> {
                 end,
                 kind,
                 text: trimmed.to_owned(),
+                selection,
             });
         }
         preview.range = None;
@@ -505,7 +624,10 @@ impl<F: Frontend> App<F> {
             .annotations
             .iter()
             .filter(|ann| ann.kind == AnnotationKind::Keep)
-            .map(|ann| plan::range_source(&preview.markdown, &preview.parts, ann.start, ann.end))
+            .map(|ann| match ann.selection.as_deref().map(str::trim) {
+                Some(selected) if !selected.is_empty() => selected,
+                _ => plan::range_source(&preview.markdown, &preview.parts, ann.start, ann.end),
+            })
             .filter(|src| !src.is_empty())
             .map(str::to_owned)
             .collect();
@@ -527,4 +649,44 @@ impl<F: Frontend> App<F> {
             self.view.set_markdown_preview(preview);
         }
     }
+}
+
+fn parse_preview_owner_index(owner: &str) -> Option<usize> {
+    let rest = owner.strip_prefix("mdpreview:")?;
+    let digits = rest.split(':').next()?;
+    digits.parse::<usize>().ok()
+}
+
+fn apply_selection_annotation(
+    preview: &mut Preview,
+    start: usize,
+    end: usize,
+    selected: &str,
+    kind: AnnotationKind,
+) {
+    if matches!(kind, AnnotationKind::Remove | AnnotationKind::Keep) {
+        preview.annotations.push(ReviewAnnotation {
+            start,
+            end,
+            kind,
+            text: String::new(),
+            selection: Some(selected.to_owned()),
+        });
+        preview.editing = None;
+        preview.range = None;
+        preview.range_anchor = None;
+        return;
+    }
+    let draft_text = if kind == AnnotationKind::Replace {
+        selected.to_owned()
+    } else {
+        String::new()
+    };
+    preview.editing = Some(Editing::New {
+        start,
+        end,
+        kind,
+        draft_text,
+        selection: Some(selected.to_owned()),
+    });
 }

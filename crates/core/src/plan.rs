@@ -95,13 +95,15 @@ pub enum AnnotationKind {
     Keep,
 }
 
-/// One typed annotation anchored to an inclusive range of sections (`start..=end`).
+/// One typed annotation anchored to an inclusive range of sections (`start..=end`), or to a
+/// specific selected substring (`selection`) within that range.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewAnnotation {
     pub start: usize,
     pub end: usize,
     pub kind: AnnotationKind,
     pub text: String,
+    pub selection: Option<String>,
 }
 
 /// Returns the raw Markdown slice spanning `parts[start..=end]`.
@@ -237,35 +239,49 @@ pub fn review_feedback_for_doc(
             let (first, last) = (parts.get(ann.start)?, parts.get(ann.end)?);
             let lo = first.range.start.min(last.range.start);
             let hi = first.range.end.max(last.range.end);
-            let source = markdown.get(lo..hi).unwrap_or("").trim();
+            let selected = ann
+                .selection
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let (source, span, noun) = match selected {
+                Some(excerpt) => {
+                    let sub_span = markdown
+                        .get(lo..hi)
+                        .and_then(|slice| slice.find(excerpt))
+                        .map_or(lo..hi, |rel| (lo + rel)..(lo + rel + excerpt.len()));
+                    (excerpt, sub_span, "excerpt")
+                }
+                None => (markdown.get(lo..hi).unwrap_or("").trim(), lo..hi, "section"),
+            };
             if source.is_empty() {
                 return None;
             }
-            let location = format_location(doc, lo..hi);
+            let location = format_location(doc, span);
             let quoted = quote(source);
             let note = ann.text.trim();
             match ann.kind {
                 AnnotationKind::Comment => (!note.is_empty())
-                    .then(|| format!("On this section{location}:\n{quoted}\nComment: {note}")),
+                    .then(|| format!("On this {noun}{location}:\n{quoted}\nComment: {note}")),
                 AnnotationKind::Replace => (!note.is_empty())
-                    .then(|| format!("Replace this section{location}:\n{quoted}\nWith:\n{note}")),
+                    .then(|| format!("Replace this {noun}{location}:\n{quoted}\nWith:\n{note}")),
                 AnnotationKind::Remove => {
                     if note.is_empty() {
-                        Some(format!("Remove this section{location}:\n{quoted}"))
+                        Some(format!("Remove this {noun}{location}:\n{quoted}"))
                     } else {
                         Some(format!(
-                            "Remove this section{location}:\n{quoted}\nReason: {note}"
+                            "Remove this {noun}{location}:\n{quoted}\nReason: {note}"
                         ))
                     }
                 }
                 AnnotationKind::Keep => {
                     if note.is_empty() {
                         Some(format!(
-                            "Keep this section{location} verbatim (do not alter):\n{quoted}"
+                            "Keep this {noun}{location} verbatim (do not alter):\n{quoted}"
                         ))
                     } else {
                         Some(format!(
-                            "Keep this section{location} verbatim (do not alter):\n{quoted}\nNote: {note}"
+                            "Keep this {noun}{location} verbatim (do not alter):\n{quoted}\nNote: {note}"
                         ))
                     }
                 }
@@ -426,24 +442,35 @@ mod tests {
                 end: 2,
                 kind: AnnotationKind::Comment,
                 text: "Wrap both in a transaction".to_owned(),
+                selection: None,
             },
             ReviewAnnotation {
                 start: 3,
                 end: 3,
                 kind: AnnotationKind::Replace,
                 text: "Then deploy behind a flag.".to_owned(),
+                selection: None,
             },
             ReviewAnnotation {
                 start: 0,
                 end: 0,
                 kind: AnnotationKind::Keep,
                 text: String::new(),
+                selection: None,
             },
             ReviewAnnotation {
                 start: 2,
                 end: 2,
                 kind: AnnotationKind::Remove,
                 text: "Not needed yet".to_owned(),
+                selection: None,
+            },
+            ReviewAnnotation {
+                start: 1,
+                end: 1,
+                kind: AnnotationKind::Comment,
+                text: "Use IF NOT EXISTS".to_owned(),
+                selection: Some("Add the table".to_owned()),
             },
         ];
         let text = review_feedback(PLAN, &sections, &annotations, Some("docs/plan.md"));
@@ -457,6 +484,9 @@ mod tests {
         assert!(text.contains("Keep this section (line 1) verbatim (do not alter):\n> # Plan"));
         assert!(text.contains(
             "Remove this section (line 4, under Plan):\n> 2. Migrate the data\nReason: Not needed yet"
+        ));
+        assert!(text.contains(
+            "On this excerpt (line 3, under Plan):\n> Add the table\nComment: Use IF NOT EXISTS"
         ));
     }
 

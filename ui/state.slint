@@ -306,6 +306,10 @@ export global MarkdownPreview {
     callback toggle-dock;
     callback set-mode(PreviewMode);
     callback select-section(int, bool);
+    callback select-heading-section(int);
+    callback annotate-heading-section(int, PreviewAnnotationKind);
+    callback annotate-selection(string, string, PreviewAnnotationKind);
+    callback annotate-source-selection(int, int, PreviewAnnotationKind);
     callback clear-range;
     callback start-annotation(int, PreviewAnnotationKind);
     callback set-draft-kind(PreviewAnnotationKind);
@@ -671,13 +675,22 @@ export global Clipboard {
 // stays in the `StyledText`, which reaches the clipboard itself.
 export global TextSelection {
     in-out property <string> owner;
+    // True when `owner` belongs to a rendered block inside the Markdown review workbench.
+    in-out property <bool> in-preview;
     // Bumped to ask the element at `owner` to copy its selection.
     in-out property <int> copy-request;
+    // Bumped to copy the active preview selection and notify `MarkdownPreviewPanel` via `capture-done`.
+    in-out property <int> capture-request;
+    in-out property <int> capture-done;
     public function clear() {
         self.owner = "";
+        self.in-preview = false;
     }
     public function copy() {
         self.copy-request += 1;
+    }
+    public function request-capture() {
+        self.capture-request += 1;
     }
 }
 

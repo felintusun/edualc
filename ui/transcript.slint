@@ -15,6 +15,7 @@ import { Caption, CodeBox, Icon, IconButton, Pressable, Selectable, Small, Table
 component TableView inherits HorizontalLayout {
     in property <MdBlock> block;
     in property <string> key;
+    in property <bool> in-preview: false;
     // Fluent's horizontal scroll bar lies over the bottom of what it scrolls.
     property <length> scroll-bar: 14px;
     property <bool> overflowing: grid.min-width > scroll.visible-width;
@@ -52,6 +53,7 @@ component TableView inherits HorizontalLayout {
                             TableCell {
                                 text: cell;
                                 key: "\{root.key}:r\{row-index}c\{column-index}";
+                                in-preview: root.in-preview;
                                 cjk: root.block.cjk;
                                 default-font-size: 1rem * Theme.message;
                                 line-height-factor: Theme.tight-line-factor(root.block.cjk);
@@ -81,6 +83,7 @@ component TableView inherits HorizontalLayout {
 component DiagramBox inherits Rectangle {
     in property <MdBlock> block;
     in property <string> key;
+    in property <bool> in-preview: false;
     property <bool> show-source: false;
     horizontal-stretch: 1;
     min-width: 0px;
@@ -167,6 +170,7 @@ component DiagramBox inherits Rectangle {
         if root.show-source: CodeBox {
             body: root.block.body;
             key: root.key;
+            in-preview: root.in-preview;
             label: "";
             keeps-lines: true;
             copyable: false;
@@ -179,9 +183,11 @@ export component BlockView inherits VerticalLayout {
     in property <MdBlock> block;
     in property <string> key;
     in property <bool> first;
+    in property <bool> in-preview: false;
     if root.block.kind == BlockKind.text: Selectable {
         text: root.block.body;
         key: root.key;
+        in-preview: root.in-preview;
         cjk: root.block.cjk;
         default-font-size: 1rem * Theme.message;
         line-height-factor: Theme.line-factor(root.block.cjk);
@@ -192,6 +198,7 @@ export component BlockView inherits VerticalLayout {
         Selectable {
             text: root.block.body;
             key: root.key;
+            in-preview: root.in-preview;
             cjk: root.block.cjk;
             line-height-factor: Theme.tight-line-factor(root.block.cjk);
             default-font-size: 1rem * Theme.message * (root.block.level == 1 ? Theme.heading : root.block.level == 2 ? Theme.title : 1.0);
@@ -201,11 +208,13 @@ export component BlockView inherits VerticalLayout {
         width: 100%;
         block: root.block;
         key: root.key;
+        in-preview: root.in-preview;
     }
     // Code takes the column's width; a longer line scrolls sideways.
     if root.block.kind == BlockKind.code && root.block.diagram.width == 0: CodeBox {
         body: root.block.body;
         key: root.key;
+        in-preview: root.in-preview;
         label: root.block.lang;
         copyable: true;
         keeps-lines: true;
@@ -215,6 +224,7 @@ export component BlockView inherits VerticalLayout {
     if root.block.kind == BlockKind.table: TableView {
         block: root.block;
         key: root.key;
+        in-preview: root.in-preview;
     }
     if root.block.kind == BlockKind.quote: HorizontalLayout {
         spacing: Theme.space-m;
@@ -226,6 +236,7 @@ export component BlockView inherits VerticalLayout {
         Selectable {
             text: root.block.body;
             key: root.key;
+            in-preview: root.in-preview;
             default-color: Theme.text-secondary;
             cjk: root.block.cjk;
             default-font-size: 1rem * Theme.message;

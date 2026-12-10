@@ -656,6 +656,50 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
             }
         }
     });
+    preview.on_select_heading_section({
+        let actions = actions.clone();
+        move |section_index| {
+            if let Ok(section_index) = usize::try_from(section_index) {
+                actions.send(Action::SelectPreviewHeadingSection {
+                    section_index,
+                    start_kind: None,
+                });
+            }
+        }
+    });
+    preview.on_annotate_heading_section({
+        let actions = actions.clone();
+        move |section_index, kind| {
+            if let Ok(section_index) = usize::try_from(section_index) {
+                actions.send(Action::SelectPreviewHeadingSection {
+                    section_index,
+                    start_kind: Some(annotation_kind_from_slint(kind)),
+                });
+            }
+        }
+    });
+    preview.on_annotate_selection({
+        let actions = actions.clone();
+        move |owner, selected, kind| {
+            actions.send(Action::AnnotatePreviewSelection {
+                owner: owner.into(),
+                selected: selected.into(),
+                kind: annotation_kind_from_slint(kind),
+            });
+        }
+    });
+    preview.on_annotate_source_selection({
+        let actions = actions.clone();
+        move |anchor, cursor, kind| {
+            if let (Ok(anchor), Ok(cursor)) = (usize::try_from(anchor), usize::try_from(cursor)) {
+                actions.send(Action::AnnotatePreviewSourceSelection {
+                    anchor,
+                    cursor,
+                    kind: annotation_kind_from_slint(kind),
+                });
+            }
+        }
+    });
     preview.on_clear_range(actions.on(|| Action::ClearPreviewRange));
     preview.on_start_annotation({
         let actions = actions.clone();
