@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::folder::{Folder, FolderError};
 use crate::ids::SessionId;
-use crate::ipc::pairing::Server;
+use crate::ipc::pairing::{Address, Server};
 use crate::ipc::servers::Servers;
 use crate::provider::Backend;
 use crate::sessions::ClaudeHome;
@@ -45,11 +45,12 @@ struct Args {
     #[arg(long, conflicts_with_all = ["daemon", "standalone", "server", "pair"])]
     demo: bool,
     /// Pair with a remote edualcd by the address `edualcd --pair` prints (`https://…` or
-    /// `bt://…`), keep it for `--server`, and exit.
+    /// `bt://…`), keep it for `--server`, and exit. The address holds a join code, good for
+    /// one pairing within minutes.
     #[arg(long, value_name = "URL", conflicts_with_all = ["daemon", "standalone", "demo", "server"])]
     pair: Option<String>,
     /// Connect to a remote edualcd instead of the local daemon: a name paired with `--pair`, or a
-    /// pairing URL (`https://…`, `bt://…`, or `http://…`).
+    /// demo's address (`http://…`).
     #[arg(long, value_name = "SERVER", conflicts_with_all = ["daemon", "standalone", "demo", "pair"])]
     server: Option<String>,
     /// The folder to work in. Without one or `--resume`, opens the start page.
@@ -301,14 +302,24 @@ fn servers_path() -> Result<PathBuf, String> {
     // macOS and Windows have no state folder: the local data folder, as for edualc's state.
     dirs::state_dir()
         .or_else(dirs::data_local_dir)
-        .map(|dir| dir.join("edualc").join("servers.json"))
+        // Pairings made with join codes: those kept before in `servers.json` hold no device and
+        // a token no edualcd takes now, and that file is left as it is, unread.
+        .map(|dir| dir.join("edualc").join("pairings.json"))
         .ok_or_else(|| "no state folder to keep paired edualcd servers in".to_owned())
 }
 
-/// Pairs with the remote `edualcd` named by `url` and saves it to `servers.json`.
+/// Pairs with the remote `edualcd` named by `url`, joining it with the join code the address
+/// holds, and saves it to `pairings.json`.
 fn pair_remote(url: &str) -> std::process::ExitCode {
-    let server = match Server::parse(url) {
-        Ok(server) => server,
+    let server = match Address::parse(url) {
+        Ok(Address::Demo(demo)) => Server::Demo(demo),
+        Ok(Address::Invitation(invitation)) => match crate::line::join(invitation) {
+            Ok(server) => server,
+            Err(error) => {
+                eprintln!("edualc: {error}");
+                return std::process::ExitCode::FAILURE;
+            }
+        },
         Err(error) => {
             eprintln!("edualc: {error}");
             return std::process::ExitCode::from(2);
@@ -328,7 +339,7 @@ fn pair_remote(url: &str) -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
-    let name = servers.name_for(&server);
+    let name = servers.name_for(&server.place());
     let authority = server.authority();
     if let Err(error) = servers.pair(name.clone(), server) {
         eprintln!("edualc: {error}");
@@ -342,10 +353,17 @@ fn pair_remote(url: &str) -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
-/// Resolves `--server <spec>` as either a pairing URL or a name kept in `servers.json`.
+/// Resolves `--server <spec>` as a name kept in `pairings.json`, or a demo's address.
 fn resolve_remote(spec: &str) -> Result<Server, String> {
-    if spec.starts_with("https://") || spec.starts_with("http://") || spec.starts_with("bt://") {
-        return Server::parse(spec).map_err(|error| error.to_string());
+    match Address::parse(spec) {
+        Ok(Address::Demo(demo)) => return Ok(Server::Demo(demo)),
+        // A join code is good for one pairing: the device keeps its own token from then on.
+        Ok(Address::Invitation(_)) => {
+            return Err(format!(
+                "that address joins edualcd once: pair with it first (`edualc --pair {spec}`)"
+            ));
+        }
+        Err(_not_an_address) => {}
     }
     let path = servers_path()?;
     let servers = Servers::load(&path).map_err(|error| error.to_string())?;

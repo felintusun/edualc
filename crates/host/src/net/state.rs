@@ -1,5 +1,6 @@
 //! What edualcd keeps between starts in a folder of the user's alone: its certificate, its key,
-//! and the token, read from there only so that no program edualcd runs inherits it.
+//! and the devices that joined it with their tokens, read from there only so that no program
+//! edualcd runs inherits them.
 
 #[cfg(unix)]
 use std::fs::DirBuilder;
@@ -13,18 +14,17 @@ use std::os::unix::fs::{
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
-use crate::ipc::Token;
 use crate::ipc::pairing::Fingerprint;
 
 const FOLDER: &str = "edualcd";
 const CERTIFICATE: &str = "certificate.der";
 const KEY: &str = "key.der";
-const TOKEN: &str = "token";
 const LISTENING: &str = "listening.json";
+const DEVICES: &str = "devices.json";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("there is no home folder to keep edualcd's certificate and token in")]
+    #[error("there is no home folder to keep edualcd's certificate and devices in")]
     NoHome,
     #[error("{path}: {source}")]
     Io {
@@ -36,8 +36,6 @@ pub enum Error {
     NotPrivate(PathBuf),
     #[error("couldn't make edualcd's certificate: {0}")]
     Certificate(#[from] rcgen::Error),
-    #[error("{0} is empty: remove it, and a new token is made")]
-    EmptyToken(PathBuf),
     #[error("{path} doesn't read: {source}")]
     Unreadable {
         path: PathBuf,
@@ -79,16 +77,24 @@ impl Listening {
     }
 }
 
-/// What edualcd keeps.
+/// Returns where the devices that joined edualcd are kept.
+///
+/// # Errors
+///
+/// Fails if there is no folder of the user's alone to keep them in.
+pub fn devices() -> Result<PathBuf, Error> {
+    Ok(folder()?.join(DEVICES))
+}
+
+/// edualcd's certificate and key.
 pub struct State {
     /// DER.
     pub certificate: Vec<u8>,
     /// PKCS #8 DER.
     pub key: Vec<u8>,
-    pub token: Token,
 }
 
-/// The token is left out.
+/// The key is left out.
 impl std::fmt::Debug for State {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("State")
@@ -118,30 +124,7 @@ impl State {
                 (certificate, key)
             }
         };
-        let token_path = folder.join(TOKEN);
-        let token = match read(&token_path)? {
-            Some(token) => {
-                let token = Token::new(String::from_utf8_lossy(&token).trim().to_owned());
-                if token.is_empty() {
-                    return Err(Error::EmptyToken(token_path));
-                }
-                token
-            }
-            None => {
-                let token = Token::new(format!(
-                    "{}{}",
-                    uuid::Uuid::new_v4().simple(),
-                    uuid::Uuid::new_v4().simple()
-                ));
-                write(&token_path, token.as_str().as_bytes())?;
-                token
-            }
-        };
-        Ok(Self {
-            certificate,
-            key,
-            token,
-        })
+        Ok(Self { certificate, key })
     }
 
     pub fn fingerprint(&self) -> Fingerprint {
@@ -201,7 +184,7 @@ fn folder() -> Result<PathBuf, Error> {
 }
 
 /// Reads a file's bytes without following a link; `None` if it isn't there.
-fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
+pub(super) fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
     let opened = OpenOptions::new()
         .read(true)
         .custom_flags(nofollow())

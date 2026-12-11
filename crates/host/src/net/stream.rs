@@ -1,5 +1,6 @@
-//! A window's line over a raw byte stream (such as Bluetooth RFCOMM): TLS handshake, HMAC token
-//! proof in the first COBS frame, and concurrent read/write with chunk-level silence tracking.
+//! A window's line over a raw byte stream (such as Bluetooth RFCOMM): TLS handshake, the opening
+//! (a device's proof, or a join code) in the first COBS frame, and concurrent read/write with
+//! chunk-level silence tracking.
 
 use std::time::Duration;
 
@@ -8,15 +9,15 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_rustls::LazyConfigAcceptor;
 
-use super::line::Access;
+use super::line::{Access, Admitted, Entry};
 use crate::daemon::Line;
-use crate::ipc::{self, Auth, Deframer, FromDaemon, PROTOCOL, ToDaemon};
+use crate::ipc::{self, Admission, Deframer, FromDaemon, Opening, PROTOCOL, ToDaemon};
 
 /// How long a stream has for its TLS handshake.
 const HANDSHAKE: Duration = Duration::from_secs(15);
-/// How long a stream has to show its HMAC token proof after TLS completes.
+/// How long a stream has to say its opening after TLS completes.
 const AUTH_WITHIN: Duration = Duration::from_secs(5);
-/// Maximum size of the initial auth frame.
+/// Maximum size of the opening's frame.
 const MOST_AUTH: usize = 1024;
 /// How often a heartbeat byte is written, and how long a silent stream is kept.
 const PING: Duration = Duration::from_secs(15);
@@ -24,8 +25,8 @@ const SILENT: Duration = Duration::from_secs(45);
 /// Read buffer size for incoming TLS chunks.
 const READ_BUFFER: usize = 16 * 1024;
 
-/// Runs the TLS handshake, checks the HMAC token frame, and carries the line until it closes or
-/// goes silent.
+/// Runs the TLS handshake and takes the opening; then carries a line let in until it closes,
+/// goes silent or its device is forgotten, or tells a device that joined.
 pub async fn carry_stream<S>(stream: S, tls: rustls::ServerConfig, access: Access)
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -48,23 +49,84 @@ where
         }
     };
     let mut leftover = Vec::new();
-    if !let_in(&mut secured, &access, &mut leftover).await {
-        if let Err(error) = secured.shutdown().await {
-            tracing::debug!(%error, "closing refused stream");
+    let opened = opening(&mut secured, &mut leftover).await;
+    // A device's proof is answered: a refused one pairs again, rather than trying again.
+    let proof = matches!(opened, Some(Opening::Device(_)));
+    let entry = match opened {
+        Some(opening) => access.open(opening, PROTOCOL).await,
+        None => Entry::Refused,
+    };
+    let admitted = match entry {
+        Entry::In(admitted) => {
+            if proof && let Err(error) = tell(&mut secured, &Admission::In).await {
+                tracing::info!(%error, "a device let in was gone before it was told");
+                return;
+            }
+            admitted
         }
-        return;
-    }
-    let (line, asks, says) = Line::pair();
+        Entry::Joined(joined) => {
+            tracing::info!(device = %joined.device, "a device joined over a stream");
+            match ipc::frame(&joined) {
+                Ok(frame) => {
+                    if let Err(error) = secured.write_all(&frame).await {
+                        tracing::info!(%error, "a device that joined was gone before it was told");
+                    }
+                }
+                Err(error) => tracing::warn!(%error, "a device that joined can't be told"),
+            }
+            hang_up(secured).await;
+            return;
+        }
+        Entry::Refused => {
+            tracing::info!("a stream line refused: neither a device's proof nor a join code");
+            if proof && let Err(error) = tell(&mut secured, &Admission::Refused).await {
+                tracing::debug!(%error, "a refused device was gone before it was told");
+            }
+            hang_up(secured).await;
+            return;
+        }
+    };
+    let (line, asks, says) = Line::pair_for(admitted.caller());
     if !access.admit(line).await {
         tracing::debug!("the daemon takes no lines");
         return;
     }
-    carry_on(secured, leftover, asks, says).await;
+    carry_on(secured, leftover, asks, says, admitted).await;
 }
 
-/// Reads the first COBS frame within [`AUTH_WITHIN`] and [`MOST_AUTH`], verifying the HMAC proof.
-/// Any bytes that arrived after the first `0` terminator are returned in `leftover`.
-async fn let_in<S>(stream: &mut S, access: &Access, leftover: &mut Vec<u8>) -> bool
+/// Why a message wasn't written to a stream line.
+#[derive(Debug, thiserror::Error)]
+enum Untold {
+    #[error(transparent)]
+    Frame(#[from] ipc::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// Writes one framed message to the line.
+async fn tell<S, T>(stream: &mut S, message: &T) -> Result<(), Untold>
+where
+    S: AsyncWrite + Unpin,
+    T: serde::Serialize,
+{
+    stream.write_all(&ipc::frame(message)?).await?;
+    Ok(stream.flush().await?)
+}
+
+/// Closes the TLS stream, which a joining device takes as its code refused, unless it was told
+/// it joined first.
+async fn hang_up<S>(mut stream: S)
+where
+    S: AsyncWrite + Unpin,
+{
+    if let Err(error) = stream.shutdown().await {
+        tracing::debug!(%error, "closing a stream line");
+    }
+}
+
+/// Reads the first COBS frame within [`AUTH_WITHIN`] and [`MOST_AUTH`], the opening. Any bytes
+/// that arrived after the first `0` terminator are returned in `leftover`.
+async fn opening<S>(stream: &mut S, leftover: &mut Vec<u8>) -> Option<Opening>
 where
     S: AsyncRead + Unpin,
 {
@@ -95,23 +157,20 @@ where
         }
     };
     if tokio::time::timeout(AUTH_WITHIN, read_auth).await != Ok(Some(())) {
-        tracing::info!("a stream line let go of: it showed no token in time");
-        return false;
+        tracing::info!("a stream line let go of: it said nothing in time");
+        return None;
     }
-    let admitted = ipc::deframe::<Auth>(&raw).is_ok_and(|auth| access.verifies(&auth, PROTOCOL));
-    if !admitted {
-        tracing::info!("a stream line refused: it didn't show the token");
-    }
-    admitted
+    ipc::deframe::<Opening>(&raw).ok()
 }
 
-/// Carries COBS-framed messages over `stream` until it closes or goes silent. Any chunk read,
-/// part of a large message too, counts as hearing from the window.
+/// Carries COBS-framed messages over `stream` until it closes, goes silent, or `admitted` is
+/// cut. Any chunk read, part of a large message too, counts as hearing from the window.
 async fn carry_on<S>(
     stream: S,
     leftover: Vec<u8>,
     asks: mpsc::Sender<ToDaemon>,
     mut says: mpsc::Receiver<FromDaemon>,
+    mut admitted: Admitted,
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -134,6 +193,13 @@ async fn carry_on<S>(
     loop {
         tokio::select! {
             biased;
+            () = admitted.cut() => {
+                tracing::info!("a forgotten device's stream line cut");
+                if let Err(error) = writer.shutdown().await {
+                    tracing::debug!(%error, "a cut stream line was gone");
+                }
+                return;
+            },
             read = reader.read(&mut read_buf) => match read {
                 Ok(0) | Err(_) => return,
                 Ok(n) => {
@@ -189,33 +255,79 @@ async fn carry_on<S>(
 mod tests {
     use super::*;
     use crate::ipc::pairing::{BluetoothAddress, BluetoothPairing, Fingerprint};
-    use crate::ipc::{Token, stream as client_stream};
+    use crate::ipc::{DeviceName, Join, Joined, Token, stream as client_stream};
+    use crate::net::Devices;
+    use crate::net::devices::Scratch;
 
-    fn self_signed() -> (Vec<u8>, Vec<u8>, Fingerprint) {
-        let cert = rcgen::generate_simple_self_signed(vec!["edualcd".to_owned()])
-            .expect("self-signed cert");
-        let der = cert.cert.der().to_vec();
-        let key = cert.signing_key.serialize_der();
-        let fingerprint = Fingerprint::of(&der);
-        (der, key, fingerprint)
+    const ADDRESS: BluetoothAddress = BluetoothAddress::new([0x11, 0x22, 0x33, 0x44, 0x55, 0x66]);
+
+    /// An edualcd's stream side, each stream carried as it comes.
+    struct Served {
+        tls: rustls::ServerConfig,
+        fingerprint: Fingerprint,
+        access: Access,
+        lines: mpsc::Receiver<Line>,
+        devices: Devices,
+        _scratch: Scratch,
+    }
+
+    impl Served {
+        fn new(test: &str) -> Self {
+            let cert = rcgen::generate_simple_self_signed(vec!["edualcd".to_owned()])
+                .expect("self-signed cert");
+            let der = cert.cert.der().to_vec();
+            let fingerprint = Fingerprint::of(&der);
+            let tls = ipc::tls::server(der, cert.signing_key.serialize_der()).expect("server tls");
+            let scratch = Scratch::new(test);
+            let devices = Devices::start(scratch.devices(), true);
+            let (lines_tx, lines) = mpsc::channel(4);
+            let access = Access::new(devices.clone(), fingerprint, lines_tx);
+            Self {
+                tls,
+                fingerprint,
+                access,
+                lines,
+                devices,
+                _scratch: scratch,
+            }
+        }
+
+        /// Returns the client's end of a new stream, carried on the server's.
+        fn stream(&self) -> (tokio::io::DuplexStream, tokio::task::JoinHandle<()>) {
+            let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+            let carried = carry_stream(server_io, self.tls.clone(), self.access.clone());
+            (client_io, tokio::spawn(carried))
+        }
+
+        async fn join(&self) -> Result<Joined, client_stream::Error> {
+            let code = self.devices.invite().await.expect("a join code").code;
+            let join = Join {
+                protocol: PROTOCOL,
+                code,
+                name: DeviceName::parse("laptop").expect("a name"),
+            };
+            let (client_io, server) = self.stream();
+            let joined = client_stream::join(client_io, ADDRESS, self.fingerprint, join).await;
+            server.await.expect("server ended");
+            joined
+        }
+
+        fn pairing(&self, joined: Joined) -> BluetoothPairing {
+            BluetoothPairing {
+                address: ADDRESS,
+                fingerprint: self.fingerprint,
+                device: joined.device,
+                token: joined.token,
+            }
+        }
     }
 
     #[tokio::test]
-    async fn authenticated_stream_reaches_daemon_and_answers() {
-        let (cert, key, fingerprint) = self_signed();
-        let token = Token::new("stream-token".to_owned());
-        let server_tls = ipc::tls::server(cert, key).expect("server tls");
-        let (lines_tx, mut lines_rx) = mpsc::channel(4);
-        let access = Access::new(token.clone(), fingerprint, lines_tx);
-        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
-
-        let server = tokio::spawn(carry_stream(server_io, server_tls, access));
-
-        let pairing = BluetoothPairing {
-            address: BluetoothAddress::new([0x11, 0x22, 0x33, 0x44, 0x55, 0x66]),
-            fingerprint,
-            token,
-        };
+    async fn a_joined_device_reaches_the_daemon_and_is_answered() {
+        let mut served = Served::new("stream-window");
+        let joined = served.join().await.expect("joined");
+        let pairing = served.pairing(joined);
+        let (client_io, server) = served.stream();
         let mut client = client_stream::connect(client_io, &pairing)
             .await
             .expect("connected");
@@ -223,7 +335,7 @@ mod tests {
             .await
             .expect("hello sent");
 
-        let mut line = lines_rx.recv().await.expect("admitted line");
+        let mut line = served.lines.recv().await.expect("admitted line");
         let hello = line.requests.recv().await.expect("hello arrived");
         assert!(matches!(hello, ToDaemon::Hello { protocol: PROTOCOL }));
 
@@ -243,28 +355,69 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wrong_token_is_not_admitted() {
-        let (cert, key, fingerprint) = self_signed();
-        let server_tls = ipc::tls::server(cert, key).expect("server tls");
-        let (lines_tx, mut lines_rx) = mpsc::channel(4);
-        let access = Access::new(Token::new("right".to_owned()), fingerprint, lines_tx);
-        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+    async fn a_wrong_token_is_refused_and_told_so() {
+        let mut served = Served::new("stream-wrong");
+        let joined = served.join().await.expect("joined");
+        let pairing = served.pairing(Joined {
+            device: joined.device,
+            token: Token::new("a guess".to_owned()),
+        });
+        let (client_io, server) = served.stream();
+        let refused = client_stream::connect(client_io, &pairing).await;
+        assert!(
+            matches!(refused, Err(client_stream::Error::Refused)),
+            "{refused:?}"
+        );
+        server.await.expect("server ended");
+        assert!(served.lines.try_recv().is_err());
+    }
 
-        let server = tokio::spawn(carry_stream(server_io, server_tls, access));
-
-        let pairing = BluetoothPairing {
-            address: BluetoothAddress::new([1, 2, 3, 4, 5, 6]),
-            fingerprint,
-            token: Token::new("wrong".to_owned()),
+    #[tokio::test]
+    async fn a_used_join_code_is_refused() {
+        let served = Served::new("stream-used");
+        let code = served.devices.invite().await.expect("a join code").code;
+        let join = Join {
+            protocol: PROTOCOL,
+            code,
+            name: DeviceName::parse("laptop").expect("a name"),
         };
+        let (first, _carried) = served.stream();
+        client_stream::join(first, ADDRESS, served.fingerprint, join.clone())
+            .await
+            .expect("joined");
+        let (second, _carried) = served.stream();
+        let again = client_stream::join(second, ADDRESS, served.fingerprint, join).await;
+        assert!(
+            matches!(again, Err(client_stream::Error::CodeRefused)),
+            "{again:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_forgotten_devices_stream_is_cut_and_refused_when_it_comes_again() {
+        let mut served = Served::new("stream-forgotten");
+        let joined = served.join().await.expect("joined");
+        let device = joined.device;
+        let pairing = served.pairing(joined);
+        let (client_io, server) = served.stream();
         let mut client = client_stream::connect(client_io, &pairing)
             .await
-            .expect("tls connected");
+            .expect("connected");
+        let _line = served.lines.recv().await.expect("admitted line");
+        served.devices.forget(device).await.expect("forgotten");
+        server.await.expect("the stream is cut");
         let mut deframer = Deframer::<FromDaemon>::default();
         let mut buf = [0u8; 256];
         let closed = client_stream::recv(&mut client, &mut deframer, &mut buf).await;
-        assert!(matches!(closed, Err(client_stream::Error::Closed)));
-        server.await.expect("server ended");
-        assert!(lines_rx.try_recv().is_err());
+        assert!(
+            matches!(closed, Err(client_stream::Error::Closed)),
+            "{closed:?}"
+        );
+        let (again, _carried) = served.stream();
+        let refused = client_stream::connect(again, &pairing).await;
+        assert!(
+            matches!(refused, Err(client_stream::Error::Refused)),
+            "{refused:?}"
+        );
     }
 }

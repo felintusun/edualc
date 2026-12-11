@@ -161,7 +161,8 @@ pub async fn answer(
         | Read::ProviderUsage { .. }
         | Read::ProgramDefaults { .. }
         | Read::Doctor
-        | Read::MarkdownFile { .. } => Vec::new(),
+        | Read::MarkdownFile { .. }
+        | Read::Devices => Vec::new(),
     };
     let pieces = outbox.clone();
     let answered =
@@ -276,6 +277,9 @@ fn read_for(
             unreachable!(
                 "ProviderUsage and ProgramDefaults are handled asynchronously in files::answer"
             )
+        }
+        Read::Devices => {
+            unreachable!("a window's connection asks the devices' keeper for the Devices")
         }
         Read::Saved(id) => {
             let saved = sessions::saved(home, &id);

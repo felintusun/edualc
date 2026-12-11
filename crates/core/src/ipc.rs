@@ -22,6 +22,7 @@ pub use socket::{AsyncChannel, Channel, Folder, Listener, Writing, recv, runtime
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bluetooth;
+mod device;
 pub mod pairing;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod servers;
@@ -32,7 +33,8 @@ pub mod tls;
 mod token;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ws;
-pub use token::{Auth, Token};
+pub use device::{Device, DeviceId, DeviceName, DevicesRefused, Invited, NotADeviceName};
+pub use token::{Admission, Auth, Join, JoinCode, Joined, Opening, Token};
 
 use crate::decode::{Picture, Refusal};
 use crate::external::wire::TaskId;
@@ -154,7 +156,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 72;
+pub const PROTOCOL: u32 = 73;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -454,6 +456,9 @@ pub enum Read {
         #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         path: PathBuf,
     },
+    /// The devices that joined edualcd: `Answer::Devices`. Only a window on edualcd's own
+    /// machine is told.
+    Devices,
 }
 
 /// What edualcd finds on its machine: itself, the programs, and where the settings are kept.
@@ -580,6 +585,7 @@ pub enum Answer {
     Saved(Saved),
     Doctor(Doctor),
     MarkdownFile(Result<String, String>),
+    Devices(Result<Vec<Device>, DevicesRefused>),
 }
 
 /// A choice offered for a program's default model or mode.
@@ -728,6 +734,11 @@ pub enum FromDaemon {
         key: Generation,
         why: WakeReason,
         prompt: crate::ids::PromptId,
+    },
+    /// A new join code, or why there is none; answers [`Act::Invite`].
+    Invited {
+        request: ActId,
+        result: Result<Invited, DevicesRefused>,
     },
 }
 
@@ -1298,6 +1309,8 @@ pub enum ActFailure {
     /// A saved session couldn't be deleted through its program.
     #[error("couldn't delete the session: {0}")]
     DeleteSession(String),
+    #[error(transparent)]
+    Devices(#[from] DevicesRefused),
 }
 
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
@@ -1404,6 +1417,12 @@ pub enum Act {
         backend: crate::provider::Backend,
         session: SessionId,
     },
+    /// Makes a join code for a new device; answered by [`FromDaemon::Invited`]. Only a window
+    /// on edualcd's own machine is given one.
+    Invite,
+    /// Forgets a device that joined: its token lets it in no more, and its lines are cut;
+    /// answered by `Done`. Only a window on edualcd's own machine may.
+    ForgetDevice(DeviceId),
 }
 
 #[cfg(test)]

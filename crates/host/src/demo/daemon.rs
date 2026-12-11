@@ -5,8 +5,8 @@ use std::path::Path;
 
 use crate::daemon::Line;
 use crate::ipc::{
-    Act, ActFailure, ActId, Answer, FromDaemon, Generation, PROTOCOL, Place, Read, StartFailure,
-    ToDaemon,
+    Act, ActFailure, ActId, Answer, DevicesRefused, FromDaemon, Generation, PROTOCOL, Place, Read,
+    StartFailure, ToDaemon,
 };
 use crate::settings::Settings;
 use edualc_core::demo::script::{Session, Sink};
@@ -18,6 +18,7 @@ pub async fn run(line: Line) {
     let Line {
         mut requests,
         outbox,
+        ..
     } = line;
     let mut sessions: HashMap<Generation, Session> = HashMap::new();
     while let Some(request) = requests.recv().await {
@@ -165,6 +166,7 @@ fn read_for(outbox: &Sender<FromDaemon>, request: ActId, read: Read) {
         }),
         Read::Doctor => Answer::Doctor(demo_doctor()),
         Read::MarkdownFile { path, .. } => Answer::MarkdownFile(demo::markdown_file(&path)),
+        Read::Devices => Answer::Devices(Err(DevicesRefused::NotThisMachine)),
     };
     tell(outbox, FromDaemon::Answer { request, answer });
 }
@@ -248,6 +250,15 @@ fn acted(outbox: &Sender<FromDaemon>, request: ActId, act: Act) {
         Act::StoreApiKey(_) | Act::RemoveApiKey => FromDaemon::Done {
             request,
             result: Err(ActFailure::Keyring("the demo keeps no API key".to_owned())),
+        },
+        // No device joins the demo.
+        Act::Invite => FromDaemon::Invited {
+            request,
+            result: Err(DevicesRefused::NotThisMachine),
+        },
+        Act::ForgetDevice(_) => FromDaemon::Done {
+            request,
+            result: Err(DevicesRefused::NotThisMachine.into()),
         },
     };
     tell(outbox, message);

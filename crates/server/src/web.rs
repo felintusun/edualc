@@ -133,31 +133,125 @@ pub fn Fonts() -> Element {
     }
 }
 
-/// Reads the page's address: its token, server certificate fingerprint, and the folder it is to
-/// open (`#token=…&fingerprint=…&dir=…`).
+/// What the page's address holds (`#join=…&fingerprint=…&dir=…`).
 #[cfg(feature = "web")]
-fn address() -> (
-    String,
-    Option<edualc_core::ipc::pairing::Fingerprint>,
-    Option<String>,
-) {
+struct PageAddress {
+    /// A join code, and the certificate of the edualcd it is for, to join with once.
+    invitation: Option<PageInvitation>,
+    /// The folder the page is to open.
+    dir: Option<String>,
+}
+
+#[cfg(feature = "web")]
+struct PageInvitation {
+    code: edualc_core::ipc::JoinCode,
+    fingerprint: edualc_core::ipc::pairing::Fingerprint,
+}
+
+/// The device the page joined edualcd as, kept in the browser's storage for this address.
+#[cfg(feature = "web")]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PageDevice {
+    device: edualc_core::ipc::DeviceId,
+    token: edualc_core::ipc::Token,
+    fingerprint: edualc_core::ipc::pairing::Fingerprint,
+}
+
+/// The key the page keeps its device under in `localStorage`.
+#[cfg(feature = "web")]
+const PAGE_DEVICE: &str = "edualc.device";
+
+/// Reads the page's address.
+#[cfg(feature = "web")]
+fn address() -> PageAddress {
     use edualc_core::ipc::pairing::decoded;
     let hash = web_sys::window()
         .and_then(|window| window.location().hash().ok())
         .unwrap_or_default();
-    let mut token = String::new();
+    let mut code = None;
     let mut fingerprint = None;
     let mut dir = None;
     for pair in hash.trim_start_matches('#').split('&') {
         match pair.split_once('=') {
             // As the browser keeps it: what a URL may not hold (a space, say) `%`-escaped.
-            Some(("token", value)) => token = decoded(value),
+            Some(("join", value)) => code = Some(edualc_core::ipc::JoinCode::new(decoded(value))),
             Some(("fingerprint", value)) => fingerprint = decoded(value).parse().ok(),
             Some(("dir", value)) => dir = Some(decoded(value)),
             Some(_) | None => {}
         }
     }
-    (token, fingerprint, dir)
+    let invitation = code
+        .zip(fingerprint)
+        .map(|(code, fingerprint)| PageInvitation { code, fingerprint });
+    PageAddress { invitation, dir }
+}
+
+/// Returns the device the page joined as, if it has.
+#[cfg(feature = "web")]
+fn page_device() -> Option<PageDevice> {
+    let storage = web_sys::window()?.local_storage().ok()??;
+    let kept = storage.get_item(PAGE_DEVICE).ok()??;
+    serde_json::from_str(&kept).ok()
+}
+
+/// Joins edualcd with the address's join code, keeps the device in the browser's storage, and
+/// takes the used code out of the address.
+#[cfg(feature = "web")]
+async fn join_page(invitation: PageInvitation) -> Result<PageDevice, String> {
+    use edualc_core::ipc::{DeviceName, Join, PROTOCOL};
+    let window = web_sys::window().ok_or("no window")?;
+    let platform = window.navigator().platform().unwrap_or_default();
+    let name = DeviceName::parse(&format!("A browser on {platform}"))
+        .or_else(|_too_long| DeviceName::parse("A browser"))
+        .map_err(|error| error.to_string())?;
+    let join = Join {
+        protocol: PROTOCOL,
+        code: invitation.code,
+        name,
+    };
+    let joined = crate::line::join(join).await?;
+    let device = PageDevice {
+        device: joined.device,
+        token: joined.token,
+        fingerprint: invitation.fingerprint,
+    };
+    let kept = serde_json::to_string(&device).map_err(|error| error.to_string())?;
+    window
+        .local_storage()
+        .ok()
+        .flatten()
+        .ok_or("this browser keeps nothing for the page")?
+        .set_item(PAGE_DEVICE, &kept)
+        .map_err(|error| format!("the browser didn't keep the page's device: {error:?}"))?;
+    forget_code(&window);
+    Ok(device)
+}
+
+/// Takes the join code and the fingerprint out of the page's address, which a reload or a
+/// bookmark would otherwise show again.
+#[cfg(feature = "web")]
+fn forget_code(window: &web_sys::Window) {
+    let location = window.location();
+    let hash = location.hash().unwrap_or_default();
+    let kept: Vec<&str> = hash
+        .trim_start_matches('#')
+        .split('&')
+        .filter(|pair| !pair.starts_with("join=") && !pair.starts_with("fingerprint="))
+        .filter(|pair| !pair.is_empty())
+        .collect();
+    let path = location.pathname().unwrap_or_default();
+    let address = if kept.is_empty() {
+        path
+    } else {
+        format!("{path}#{}", kept.join("&"))
+    };
+    let replaced = window.history().and_then(|history| {
+        history.replace_state_with_url(&js_sys::JsString::from("").into(), "", Some(&address))
+    });
+    if let Err(error) = replaced {
+        tracing::warn!(?error, "the join code stays in the page's address");
+    }
 }
 
 #[cfg(any(feature = "web", feature = "mobile"))]
@@ -207,7 +301,7 @@ pub fn begin(
 #[cfg(feature = "web")]
 async fn run(view: View) {
     use edualc_core::app::Event;
-    use edualc_core::ipc::{PROTOCOL, ToDaemon};
+    use edualc_core::ipc::{Auth, Opening, PROTOCOL, ToDaemon};
     use edualc_core::link::{self, Inbox, QUEUE};
     use futures_util::future::{Either, select};
 
@@ -215,9 +309,32 @@ async fn run(view: View) {
         let mut page = view.page;
         page.write().lost = Some(why);
     };
-    let (token, fingerprint, dir) = address();
+    let PageAddress { invitation, dir } = address();
+    // A new join code is a new pairing: it takes the place of a device the page kept.
+    let device = match invitation {
+        Some(invitation) => match join_page(invitation).await {
+            Ok(device) => device,
+            Err(error) => return lost(format!("The page didn't join edualcd: {error}")),
+        },
+        None => match page_device() {
+            Some(device) => device,
+            None => {
+                return lost(
+                    "This page hasn't joined edualcd: open the address `edualcd --pair` prints on \
+                     edualcd's machine."
+                        .to_owned(),
+                );
+            }
+        },
+    };
+    let opening = Opening::Device(Auth::bind(
+        device.device,
+        &device.token,
+        PROTOCOL,
+        device.fingerprint,
+    ));
     tracing::debug!("opening the line to the daemon");
-    let (mut sender, mut receiver) = match crate::line::open(&token, fingerprint).await {
+    let (mut sender, mut receiver) = match crate::line::open(&opening).await {
         Ok(line) => line,
         Err(error) => return lost(format!("No line to edualc's daemon: {error}")),
     };
@@ -230,7 +347,8 @@ async fn run(view: View) {
         (Ok(hello), Ok(hosted)) => (hello, hosted),
         (Err(error), _) | (_, Err(error)) => {
             return lost(format!(
-                "The daemon didn't answer: {error}. Is the page's token right?"
+                "The daemon didn't answer: {error}. If edualcd forgot this page, pair it again \
+                 with the address `edualcd --pair` prints."
             ));
         }
     };

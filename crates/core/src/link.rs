@@ -202,7 +202,8 @@ impl Inbox {
                     | ipc::Answer::ProgramDefaults(_)
                     | ipc::Answer::Saved(_)
                     | ipc::Answer::Doctor(_)
-                    | ipc::Answer::MarkdownFile(_)) => other,
+                    | ipc::Answer::MarkdownFile(_)
+                    | ipc::Answer::Devices(_)) => other,
                 };
                 Some(Event::Answered {
                     request,
@@ -212,7 +213,10 @@ impl Inbox {
             }
             FromDaemon::Changed(watched) => Some(Event::Changed(watched)),
             FromDaemon::SettingsNotKept(why) => Some(Event::SettingsNotKept(why)),
-            FromDaemon::Hello { .. } | FromDaemon::Spawned { .. } => None,
+            // A window asks for no join code: `edualcd --pair` and its admin view do.
+            FromDaemon::Hello { .. } | FromDaemon::Spawned { .. } | FromDaemon::Invited { .. } => {
+                None
+            }
         }
     }
 }

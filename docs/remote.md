@@ -8,7 +8,8 @@ page that is the same window, and an Android app. How it does that safely is
 
 1. Run `systemctl --user enable --now edualcd`. It listens on the loopback address.
 2. Run `edualcd --pair`. It prints an address that opens the page, or pairs a window or the app.
-   The token is in the part of the address that is never sent to a server.
+   The address holds a join code, good for one of them, within 5 minutes. Run it again for the
+   next.
 
 To reach edualcd from other machines, see the comments in `edualcd.service`. `edualcd --demo`
 serves the page to anyone, with a script in place of Claude Code, on a demo project.
@@ -16,17 +17,17 @@ serves the page to anyone, with a script in place of Claude Code, on a demo proj
 ## Over Bluetooth (Linux host, Windows window)
 
 When two machines aren't on the same Wi-Fi, `edualcd` on Linux can also accept windows over
-Bluetooth Classic RFCOMM, using the same pinned TLS certificate and HMAC token proof inside the
+Bluetooth Classic RFCOMM, with the same pinned TLS certificate and the same devices inside the
 Bluetooth stream:
 
 1. Pair the Linux and Windows machines once in your OS Bluetooth settings. (Note: if a machine
    dual-boots Linux and Windows on the same Bluetooth adapter, re-pairing in one OS invalidates
    the link key in the other.)
 2. On Linux, run `edualcd --bluetooth` (alone, or alongside `--listen`).
-3. Print the pairing address with `edualcd --pair --bluetooth` (`bt://AA:BB:CC:DD:EE:FF/#token=…&fingerprint=…`).
-4. On Windows, pair and connect with `edualc --pair "bt://…"` and `edualc --server <name>` (or
-   pass the `bt://…` URL directly to `edualc --server`). `https://…` URLs work with `--pair` and
-   `--server` too.
+3. Print the pairing address with `edualcd --pair --bluetooth`
+   (`bt://AA:BB:CC:DD:EE:FF/#join=…&fingerprint=…`).
+4. On Windows, pair with `edualc --pair "bt://…"`, then connect with `edualc --server <name>`.
+   `https://…` addresses pair the same way.
 
 ## On Android
 
@@ -49,23 +50,29 @@ then. It draws images on the window's thread, which many large ones slow down.
 A window on this machine still uses the Unix socket, with its checks. `edualcd --listen ADDRESS`
 also accepts connections at `/api/line` over TLS, each one more window of the same daemon.
 
-On its first start, edualcd makes a certificate for itself and a token, and keeps them in
-`$XDG_STATE_HOME/edualcd`, a folder that is yours alone; write your own token to its file `token`
-to choose it. The token is taken from that file alone: never from the command line, which every
-user of the machine can read, nor from the environment, which every program edualcd runs
-inherits. `edualcd --pair` prints `https://host:port/#token=…&fingerprint=…`. The token is in the
-fragment, which is never sent to a server. A window trusts exactly the certificate it paired
-with, by its SHA-256, whatever it names or is signed by.
+On its first start, edualcd makes a certificate for itself and keeps it in
+`$XDG_STATE_HOME/edualcd`, a folder that is yours alone. A window trusts exactly the certificate
+it paired with, by its SHA-256, whatever it names or is signed by.
 
-The token lets whoever holds it run Claude Code as you, so it is kept like an SSH key:
+Each window that isn't on this machine (the page in a browser, the app, a window elsewhere) is a
+device of its own, with a token of its own:
 
-- it's held in memory that is cleared when it goes, and logs never show it;
-- it isn't sent over a connection. A connection shows, in its first frame, an HMAC-SHA256 under
-  the token of the protocol and the certificate's SHA-256, of at most 1 KiB and within 5
-  seconds, or is closed with nothing else read;
-- that proof is compared in constant time, and is never in an address, since proxies and
-  servers log those. It is the same on every connection to the same daemon, so it is as secret
-  as the token.
+- `edualcd --pair` asks the edualcd that runs for a join code, and prints
+  `https://host:port/#join=…&fingerprint=…`. The code is in the fragment, which is never sent to
+  a server. edualcd keeps it in memory alone; it lets one device join, once, within 5 minutes,
+  and only the 8 newest are taken.
+- A device joins by showing the code, with a name: its host's for a window, "Android" for the
+  app, the browser's platform for the page. edualcd answers with the device's id and a new token,
+  and keeps them in `devices.json` in its folder. The window keeps them with the edualcds it
+  paired with, the app in its own files, the page in the browser's storage for that address.
+- From then on a device shows, in its first frame, an HMAC-SHA256 under its token of the
+  protocol, its id and the certificate's SHA-256, of at most 1 KiB and within 5 seconds, or is
+  closed with nothing else read. The token isn't sent; the proof is compared in constant time,
+  and is never in an address, since proxies and servers log those.
+- Tokens and codes are held in memory that is cleared when they go, and logs never show them.
+- Settings in edualc's window on this machine lists the devices; forgetting one cuts its open
+  connections and lets it in no more. Only a window on this machine lists, invites or forgets
+  devices.
 
 A connection that speaks another protocol is refused before the WebSocket opens. A connection is
 pinged every 15 seconds and dropped after 45 seconds in which nothing came from it.

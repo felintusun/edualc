@@ -13,6 +13,7 @@ postcard.workspace = true
 hmac.workspace = true
 sha2.workspace = true
 subtle.workspace = true
+secrecy.workspace = true
 # Slint at an unreleased commit (2026-10-31): selecting text in a `StyledText` (`selectable`, `has-selection`,
 # `copy()`; slint-ui/slint#13985), which every message, code block and tool output here relies
 # on, and the Qt backend drawing emoji itself (#14449) are merged but in no release yet (1.18.1 is

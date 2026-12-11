@@ -1,5 +1,5 @@
-//! A window's line over the network: a WebSocket at `/api/line`, let in only by the token in its
-//! first frame, never in the address, which proxies log.
+//! A window's line over the network: a WebSocket at `/api/line`, let in only by the opening in
+//! its first frame (a device's proof, or a join code), never by the address, which proxies log.
 
 use std::time::Duration;
 
@@ -12,15 +12,19 @@ use axum::routing::get;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use super::Kept;
+use super::devices::Devices;
 use super::listener::Hearing;
-use crate::daemon::Line;
+use crate::daemon::{Caller, Line};
 use crate::ipc::pairing::Fingerprint;
-use crate::ipc::{self, Auth, Deframer, FromDaemon, MAX_FRAME, PROTOCOL, ToDaemon, Token};
+use crate::ipc::{
+    self, Deframer, DeviceId, FromDaemon, Joined, MAX_FRAME, Opening, PROTOCOL, ToDaemon,
+};
 
-/// How long a line has to show its token.
+/// How long a line has to say its opening.
 const AUTH_WITHIN: Duration = Duration::from_secs(5);
-/// The most bytes of the frame that holds the token: far more than a token comes to, far less
-/// than a message.
+/// The most bytes of the frame that holds the opening: far more than a proof or a join comes
+/// to, far less than a message.
 const MOST_AUTH: usize = 1024;
 /// How often a line is pinged, and how long one that says nothing, not even a pong, is kept: a
 /// window whose network went away is let go of, so that it can take its sessions back as it
@@ -30,50 +34,117 @@ const SILENT: Duration = Duration::from_secs(45);
 /// The close code of a line that shows a wrong token (an application's, in 4000–4999).
 const REFUSED: CloseCode = 4401;
 
-/// What a paired TLS line's proof must be made with: the token, and this server's certificate.
+/// Who a line is let in as.
 #[derive(Debug, Clone)]
-struct Secret {
-    token: Token,
-    fingerprint: Fingerprint,
+enum Gate {
+    /// Devices that joined, by their proofs, and new ones, by join codes. The proofs cover
+    /// this server's certificate.
+    Devices {
+        devices: Devices,
+        fingerprint: Fingerprint,
+    },
+    /// Anyone, to the demo, which runs nothing and holds no secret.
+    Demo,
 }
 
 /// What a line is checked against, and where it goes once it passes.
 #[derive(Debug, Clone)]
 pub struct Access {
-    /// What a line must prove; none for the demo, which runs nothing and holds no secret.
-    secret: Option<Secret>,
+    gate: Gate,
     lines: mpsc::Sender<Line>,
+}
+
+/// What a line's opening comes to.
+#[derive(Debug)]
+pub(super) enum Entry {
+    /// A window's line, carried as long as it is let in.
+    In(Admitted),
+    /// A device joined: it is told so, and the line ends.
+    Joined(Joined),
+    Refused,
 }
 
 impl Access {
     #[must_use]
-    pub fn new(token: Token, fingerprint: Fingerprint, lines: mpsc::Sender<Line>) -> Self {
+    pub fn new(devices: Devices, fingerprint: Fingerprint, lines: mpsc::Sender<Line>) -> Self {
         Self {
-            secret: Some(Secret { token, fingerprint }),
+            gate: Gate::Devices {
+                devices,
+                fingerprint,
+            },
             lines,
         }
     }
 
-    /// For the demo: any proof carrying the negotiated protocol is let in.
+    /// For the demo: any demo opening of the negotiated protocol is let in.
     #[must_use]
     pub fn demo(lines: mpsc::Sender<Line>) -> Self {
         Self {
-            secret: None,
+            gate: Gate::Demo,
             lines,
         }
     }
 
-    /// Returns whether `auth` proves the expected secret for `protocol`.
-    pub(super) fn verifies(&self, auth: &Auth, protocol: u32) -> bool {
-        match &self.secret {
-            Some(secret) => auth.verifies(&secret.token, protocol, Some(secret.fingerprint)),
-            None => auth.protocol == protocol,
+    /// Returns what a line that says `opening` first, in `protocol`, comes to.
+    pub(super) async fn open(&self, opening: Opening, protocol: u32) -> Entry {
+        if opening.protocol() != protocol {
+            return Entry::Refused;
+        }
+        match (&self.gate, opening) {
+            (
+                Gate::Devices {
+                    devices,
+                    fingerprint,
+                },
+                Opening::Device(auth),
+            ) => {
+                let device = auth.device;
+                match devices.admit(auth, protocol, *fingerprint).await {
+                    Some(kept) => Entry::In(Admitted::Device { device, kept }),
+                    None => Entry::Refused,
+                }
+            }
+            (Gate::Devices { devices, .. }, Opening::Join(join)) => devices
+                .join(join)
+                .await
+                .map_or(Entry::Refused, Entry::Joined),
+            (Gate::Demo, Opening::Demo { .. }) => Entry::In(Admitted::Demo),
+            (Gate::Devices { .. }, Opening::Demo { .. })
+            | (Gate::Demo, Opening::Device(_) | Opening::Join(_)) => Entry::Refused,
         }
     }
 
-    /// Hands an authenticated window line to the daemon.
+    /// Hands a window's line, let in, to the daemon.
     pub(super) async fn admit(&self, line: Line) -> bool {
         self.lines.send(line).await.is_ok()
+    }
+}
+
+/// A line let in: whose window it is, and, for a device, what cuts it.
+#[derive(Debug)]
+pub(super) enum Admitted {
+    /// Carried until the device is forgotten.
+    Device {
+        device: DeviceId,
+        kept: Kept,
+    },
+    Demo,
+}
+
+impl Admitted {
+    pub(super) fn caller(&self) -> Caller {
+        match self {
+            Self::Device { device, .. } => Caller::Device(*device),
+            Self::Demo => Caller::Demo,
+        }
+    }
+
+    /// Returns as the line is to be cut: never, for the demo.
+    pub(super) async fn cut(&mut self) {
+        match self {
+            Self::Device { kept, .. } => kept.forgotten().await,
+            Self::Demo => std::future::pending().await,
+        }
     }
 }
 
@@ -115,48 +186,83 @@ async fn line(
         })
 }
 
-/// Lets a line in or closes it, then carries it.
+/// Lets a line in, tells a device that joined, or closes it; then carries a line let in.
 async fn carry(mut socket: WebSocket, heard: Option<Hearing>, protocol: u32, access: Access) {
-    match let_in(&mut socket, protocol, &access).await {
-        Ok(()) => {}
-        Err(Unadmitted::Refused) => {
-            tracing::info!("a line refused: it didn't show the token");
-            let refused = Message::Close(Some(CloseFrame {
-                code: REFUSED,
-                reason: "refused".into(),
-            }));
-            if let Err(error) = socket.send(refused).await {
-                tracing::debug!(%error, "a refused line was gone");
+    let entry = match opening(&mut socket).await {
+        Ok(opening) => access.open(opening, protocol).await,
+        Err(Unadmitted::Refused) => Entry::Refused,
+        // Not closed as refused: a window told so pairs again, and a slow network is no reason.
+        Err(Unadmitted::Silent) => {
+            tracing::info!("a line let go of: it said nothing in time");
+            return;
+        }
+    };
+    let mut admitted = match entry {
+        Entry::In(admitted) => admitted,
+        Entry::Joined(joined) => {
+            tracing::info!(device = %joined.device, "a device joined");
+            if let Err(error) = send(&mut socket, &joined).await {
+                tracing::info!(%error, "a device that joined was gone before it was told");
             }
             return;
         }
-        // Not closed as refused: a window told so pairs again, and a slow network is no reason.
-        Err(Unadmitted::Silent) => {
-            tracing::info!("a line let go of: it showed no token in time");
+        Entry::Refused => {
+            tracing::info!("a line refused: neither a device's proof nor a join code");
+            refuse(&mut socket).await;
             return;
         }
-    }
-    let (line, asks, says) = Line::pair();
+    };
+    let (line, asks, says) = Line::pair_for(admitted.caller());
     if !access.admit(line).await {
         tracing::debug!("the daemon takes no lines");
         return;
     }
-    carry_on(socket, Silence::new(heard), asks, says).await;
+    if let Cut::Forgotten =
+        carry_on(&mut socket, Silence::new(heard), asks, says, &mut admitted).await
+    {
+        tracing::info!("a forgotten device's line cut");
+        refuse(&mut socket).await;
+    }
+}
+
+/// Closes the line as refused, which a window takes as a sign to pair again.
+async fn refuse(socket: &mut WebSocket) {
+    let refused = Message::Close(Some(CloseFrame {
+        code: REFUSED,
+        reason: "refused".into(),
+    }));
+    if let Err(error) = socket.send(refused).await {
+        tracing::debug!(%error, "a refused line was gone");
+    }
+}
+
+/// Sends `message` in a frame of its own.
+async fn send(socket: &mut WebSocket, message: &impl serde::Serialize) -> Result<(), SendError> {
+    let frame = ipc::frame(message)?;
+    socket.send(Message::Binary(frame.into())).await?;
+    Ok(())
+}
+
+#[derive(Debug, thiserror::Error)]
+enum SendError {
+    #[error(transparent)]
+    Frame(#[from] ipc::Error),
+    #[error(transparent)]
+    Socket(#[from] axum::Error),
 }
 
 /// Why a line isn't let in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Unadmitted {
-    /// Its first frame isn't the token, in a frame of its own and in size.
+    /// Its first frame isn't an opening, in a frame of its own and in size.
     Refused,
     /// Nothing came in time, or the connection broke first: the network's doing as likely as
     /// the window's.
     Silent,
 }
 
-/// Checks that the line's first frame proves `access`'s secret bound to `protocol` (or carries
-/// `protocol` on a demo server), in time and within its size.
-async fn let_in(socket: &mut WebSocket, protocol: u32, access: &Access) -> Result<(), Unadmitted> {
+/// Reads the line's first frame, its opening, in time and within its size.
+async fn opening(socket: &mut WebSocket) -> Result<Opening, Unadmitted> {
     let first = tokio::time::timeout(AUTH_WITHIN, socket.recv())
         .await
         .map_err(|_late| Unadmitted::Silent)?;
@@ -167,13 +273,19 @@ async fn let_in(socket: &mut WebSocket, protocol: u32, access: &Access) -> Resul
         }
         Some(Err(_)) | None => return Err(Unadmitted::Silent),
     };
-    let admitted = frame.len() <= MOST_AUTH
-        && ipc::deframe::<Auth>(&frame).is_ok_and(|auth| access.verifies(&auth, protocol));
-    if admitted {
-        Ok(())
-    } else {
-        Err(Unadmitted::Refused)
+    if frame.len() > MOST_AUTH {
+        return Err(Unadmitted::Refused);
     }
+    ipc::deframe::<Opening>(&frame).map_err(|_unreadable| Unadmitted::Refused)
+}
+
+/// Why a line that was let in ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cut {
+    /// The window or the daemon hung up, or the line went silent.
+    Ended,
+    /// Its device was forgotten.
+    Forgotten,
 }
 
 /// How long a line has been silent: since its last message or pong, or, where its connection
@@ -199,28 +311,31 @@ impl Silence {
 }
 
 /// Carries what the window says to the daemon, and what the daemon says to the window, until
-/// either ends, or the line goes silent (see [`Silence`]).
+/// either ends, the line goes silent (see [`Silence`]), or `admitted` is cut.
 async fn carry_on(
-    mut socket: WebSocket,
+    socket: &mut WebSocket,
     mut silence: Silence,
     asks: mpsc::Sender<ToDaemon>,
     mut says: mpsc::Receiver<FromDaemon>,
-) {
+    admitted: &mut Admitted,
+) -> Cut {
     let mut deframer = Deframer::<ToDaemon>::default();
     let mut ping = tokio::time::interval(PING);
     loop {
-        // A message already there is taken before the line is judged silent.
+        // A device forgotten is cut before anything else it says is taken; a message already
+        // there is taken before the line is judged silent.
         tokio::select! {
             biased;
+            () = admitted.cut() => return Cut::Forgotten,
             message = socket.recv() => match message {
                 Some(Ok(Message::Binary(bytes))) => {
                     if let Err(error) = deframer.push(&bytes) {
                         tracing::info!(%error, "a line sent what can't be read");
-                        return;
+                        return Cut::Ended;
                     }
                     while let Some(request) = deframer.take() {
                         if asks.send(request).await.is_err() {
-                            return;
+                            return Cut::Ended;
                         }
                     }
                     // A line is silent from when its last request was taken, not from before:
@@ -229,25 +344,24 @@ async fn carry_on(
                 }
                 Some(Ok(Message::Pong(_) | Message::Ping(_))) => silence.message = Instant::now(),
                 // Messages are binary; and a line closed, or broken, is done.
-                Some(Ok(Message::Text(_) | Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(Message::Text(_) | Message::Close(_)) | Err(_)) | None => return Cut::Ended,
             },
             answer = says.recv() => {
                 let Some(answer) = answer else {
                     // The daemon is done with this window.
-                    return;
+                    return Cut::Ended;
                 };
-                match ipc::frame(&answer) {
-                    Ok(frame) => {
-                        if socket.send(Message::Binary(frame.into())).await.is_err() {
-                            return;
-                        }
+                match send(socket, &answer).await {
+                    Ok(()) => {}
+                    Err(SendError::Frame(error)) => {
+                        tracing::warn!(%error, "a message too large to send");
                     }
-                    Err(error) => tracing::warn!(%error, "a message too large to send"),
+                    Err(SendError::Socket(_)) => return Cut::Ended,
                 }
             },
             _ = ping.tick() => {
                 if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
-                    return;
+                    return Cut::Ended;
                 }
             },
             () = tokio::time::sleep_until(silence.ends_at()) => {
@@ -256,31 +370,11 @@ async fn carry_on(
                     continue;
                 }
                 tracing::info!("a line let go of: it said nothing for a while");
-                return;
+                return Cut::Ended;
             },
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_line_is_silent_from_whatever_it_last_said() {
-        let message = Instant::now();
-        let alone = Silence {
-            heard: None,
-            message,
-        };
-        assert_eq!(alone.ends_at(), message + SILENT);
-        let read = tokio::sync::watch::Sender::new(message - PING);
-        let heard = Silence {
-            heard: Some(Hearing(read.subscribe())),
-            message,
-        };
-        assert_eq!(heard.ends_at(), message + SILENT);
-        read.send_replace(message + PING);
-        assert_eq!(heard.ends_at(), message + PING + SILENT);
-    }
-}
+mod tests;

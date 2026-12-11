@@ -1,4 +1,5 @@
-//! A native window's WebSocket to edualcd's `/api/line`, over TLS, its first frame the token.
+//! A native window's WebSocket to edualcd's `/api/line`, over TLS, its first frame the device's
+//! proof or a join code.
 
 use std::io;
 use std::net::SocketAddr;
@@ -13,8 +14,8 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
-use super::pairing::Server;
-use super::{Auth, Deframer, MAX_FRAME};
+use super::pairing::{self, Fingerprint, Server};
+use super::{Deframer, Join, Joined, MAX_FRAME, Opening};
 
 /// How long reaching edualcd may take: the connection, TLS and the WebSocket's handshake.
 const REACH: Duration = Duration::from_secs(10);
@@ -40,8 +41,10 @@ pub enum Error {
          pair again with the address `edualcd --pair` prints; if not, something stands between"
     )]
     Certificate(String),
-    #[error("edualcd refused the token: pair again with the address `edualcd --pair` prints")]
+    #[error("edualcd doesn't know this device any more: pair again")]
     Token,
+    #[error("edualcd refused the join code: it was used or it expired; pair with a new one")]
+    CodeRefused,
     #[error("edualcd runs another version of edualc ({0})")]
     Version(String),
     /// Something other than edualcd's line answered (a proxy in front of it, say, while it
@@ -74,10 +77,14 @@ fn config() -> WebSocketConfig {
 /// Looks up the addresses `server` names on the runtime's blocking threads, so that what else
 /// runs there goes on meanwhile.
 pub async fn lookup(server: &Server) -> Result<Vec<SocketAddr>, Error> {
-    let authority = server.authority();
     let (host, port) = server
         .network()
-        .ok_or_else(|| Error::NotNetwork(authority.clone()))?;
+        .ok_or_else(|| Error::NotNetwork(server.authority()))?;
+    lookup_host(host, port).await
+}
+
+async fn lookup_host(host: &str, port: u16) -> Result<Vec<SocketAddr>, Error> {
+    let authority = pairing::authority(host, port);
     let found = tokio::time::timeout(REACH, tokio::net::lookup_host((host, port)))
         .await
         .map_err(|_late| Error::Slow(authority.clone()))?
@@ -88,33 +95,81 @@ pub async fn lookup(server: &Server) -> Result<Vec<SocketAddr>, Error> {
     Ok(found.collect())
 }
 
-/// Opens the window's end of the line to `server` at one of `addresses`, and shows its token.
+/// Opens the window's end of the line to `server` at one of `addresses`, and shows the device's
+/// proof.
 pub async fn connect(server: &Server, addresses: &[SocketAddr]) -> Result<Line, Error> {
     let authority = server.authority();
-    tokio::time::timeout(REACH, reach(server, addresses))
+    let (line_url, tls) = match server {
+        Server::Paired(pairing) => (pairing.line_url(), Some(pairing.fingerprint)),
+        Server::Demo(_) => (
+            server
+                .line_url()
+                .ok_or_else(|| Error::NotNetwork(authority.clone()))?,
+            None,
+        ),
+        Server::Bluetooth(_) => return Err(Error::NotNetwork(authority)),
+    };
+    let opening = server.opening();
+    let reached = open(&authority, addresses, line_url, tls, &opening);
+    tokio::time::timeout(REACH, reached)
         .await
         .map_err(|_elapsed| Error::Slow(authority))?
 }
 
-async fn reach(server: &Server, addresses: &[SocketAddr]) -> Result<Line, Error> {
-    let authority = server.authority();
+/// Joins the edualcd at `host:port`, whose certificate is `fingerprint`, as a new device: shows
+/// it `join` and returns the device's id and token.
+///
+/// # Errors
+///
+/// [`Error::CodeRefused`] if edualcd didn't take the code, and as [`connect`] fails otherwise.
+pub async fn join(
+    host: &str,
+    port: u16,
+    fingerprint: Fingerprint,
+    join: Join,
+) -> Result<Joined, Error> {
+    let authority = pairing::authority(host, port);
+    let joined = async {
+        let addresses = lookup_host(host, port).await?;
+        let opening = Opening::Join(join);
+        let line_url = pairing::line_url(host, port);
+        let mut socket = open(
+            &authority,
+            &addresses,
+            line_url,
+            Some(fingerprint),
+            &opening,
+        )
+        .await?;
+        match recv(&mut socket, &mut Deframer::default()).await {
+            Err(Error::Token) => Err(Error::CodeRefused),
+            answered => answered,
+        }
+    };
+    tokio::time::timeout(REACH, joined)
+        .await
+        .map_err(|_elapsed| Error::Slow(authority))?
+}
+
+/// Opens a line at `line_url` on one of `addresses`: over TLS trusting the certificate whose
+/// SHA-256 is `pinned` alone, or, to a demo, in plain. Its first frame is `opening`.
+async fn open(
+    authority: &str,
+    addresses: &[SocketAddr],
+    line_url: String,
+    pinned: Option<Fingerprint>,
+    opening: &Opening,
+) -> Result<Line, Error> {
     let stream = tokio::net::TcpStream::connect(addresses)
         .await
         .map_err(|source| Error::Unreachable {
-            address: authority.clone(),
+            address: authority.to_owned(),
             source,
         })?;
     stream.set_nodelay(true).map_err(Error::Io)?;
-    let line_url = server
-        .line_url()
-        .ok_or_else(|| Error::NotNetwork(authority.clone()))?;
-    // TLS trusting the certificate paired with alone, by the name in the line's address.
-    let tls = match server {
-        Server::Paired(pairing) => {
-            Connector::Rustls(super::tls::client(pairing.fingerprint).into())
-        }
-        Server::Demo(_) => Connector::Plain,
-        Server::Bluetooth(_) => return Err(Error::NotNetwork(authority)),
+    let tls = match pinned {
+        Some(fingerprint) => Connector::Rustls(super::tls::client(fingerprint).into()),
+        None => Connector::Plain,
     };
     let opened = tokio_tungstenite::client_async_tls_with_config(
         line_url,
@@ -127,7 +182,7 @@ async fn reach(server: &Server, addresses: &[SocketAddr]) -> Result<Line, Error>
         Ok((socket, _response)) => socket,
         // The TLS handshake's, or the connection's.
         Err(tokio_tungstenite::tungstenite::Error::Io(error)) => {
-            return Err(refused_certificate(error, &authority));
+            return Err(refused_certificate(error, authority));
         }
         Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
             let said = response
@@ -139,7 +194,7 @@ async fn reach(server: &Server, addresses: &[SocketAddr]) -> Result<Line, Error>
             return Err(match response.status() {
                 StatusCode::CONFLICT => Error::Version(said),
                 status => Error::Answered {
-                    address: authority,
+                    address: authority.to_owned(),
                     status,
                     said,
                 },
@@ -147,16 +202,8 @@ async fn reach(server: &Server, addresses: &[SocketAddr]) -> Result<Line, Error>
         }
         Err(error) => return Err(error.into()),
     };
-    // The token never appears in the address or raw on the wire: the line's first frame carries an
-    // HMAC-SHA256 proof bound to the negotiated protocol and pinned certificate fingerprint.
-    let auth = match server {
-        Server::Paired(pairing) => {
-            Auth::bind(&pairing.token, super::PROTOCOL, Some(pairing.fingerprint))
-        }
-        Server::Demo(_) => Auth::demo(super::PROTOCOL),
-        Server::Bluetooth(_) => return Err(Error::NotNetwork(authority)),
-    };
-    send(&mut socket, &auth).await?;
+    // Neither token nor code is in the address: the line's first frame carries them.
+    send(&mut socket, opening).await?;
     Ok(socket)
 }
 
@@ -246,7 +293,7 @@ mod tests {
     use tokio::io::{AsyncRead, AsyncWrite};
 
     use super::*;
-    use crate::ipc::{FromDaemon, PROTOCOL, ToDaemon, Token};
+    use crate::ipc::{Auth, DeviceId, FromDaemon, PROTOCOL, ToDaemon, Token};
 
     /// The other end of a line, its handshake done: the tests' edualcd.
     async fn accept<S>(stream: S) -> WebSocketStream<S>
@@ -291,10 +338,10 @@ mod tests {
             )
             .await
             .expect("handshake");
-            let auth: Auth = recv(&mut socket, &mut Deframer::default())
+            let opening: Opening = recv(&mut socket, &mut Deframer::default())
                 .await
-                .expect("the auth frame");
-            (asked, auth == Auth::demo(PROTOCOL))
+                .expect("the opening");
+            (asked, opening == Opening::Demo { protocol: PROTOCOL })
         });
         let server = Server::Demo(Demo {
             host: "127.0.0.1".to_owned(),
@@ -335,9 +382,9 @@ mod tests {
         let (window_end, daemon_end) = tokio::io::duplex(PAIR_BUFFER);
         let daemon = tokio::spawn(async move {
             let mut socket = accept(daemon_end).await;
-            let _auth: Auth = recv(&mut socket, &mut Deframer::default())
+            let _opening: Opening = recv(&mut socket, &mut Deframer::default())
                 .await
-                .expect("the token");
+                .expect("the opening");
             socket
                 .close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
                     code: CloseCode::from(REFUSED),
@@ -347,12 +394,15 @@ mod tests {
                 .expect("closed");
         });
         let mut socket = client(window_end).await;
-        send(
-            &mut socket,
-            &Auth::bind(&Token::new("wrong".to_owned()), PROTOCOL, None),
-        )
-        .await
-        .expect("sent");
+        let wrong = Auth::bind(
+            DeviceId::default(),
+            &Token::new("wrong".to_owned()),
+            PROTOCOL,
+            Fingerprint::of(b"a certificate"),
+        );
+        send(&mut socket, &Opening::Device(wrong))
+            .await
+            .expect("sent");
         let said = recv::<_, FromDaemon>(&mut socket, &mut Deframer::default()).await;
         assert!(matches!(said, Err(Error::Token)), "{said:?}");
         daemon.await.expect("the daemon's end ran");

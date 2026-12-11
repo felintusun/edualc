@@ -1,11 +1,14 @@
-//! What a window needs to reach an edualcd and know it: its address, its certificate's
-//! fingerprint and its token, as `edualcd --pair` prints them.
+//! What a window needs to reach an edualcd and know it: the address it pairs with, which
+//! `edualcd --pair` prints, and what it keeps once it has joined: its certificate's fingerprint,
+//! and the device's id and token.
 
 use std::fmt;
 
+use secrecy::ExposeSecret as _;
 use sha2::Digest;
 
-use super::token::Token;
+use super::device::DeviceId;
+use super::token::{Auth, JoinCode, Joined, Opening, Token};
 
 /// The Bluetooth RFCOMM Service Class UUID advertised by `edualcd --bluetooth` via SDP.
 pub const RFCOMM_UUID: uuid::Uuid =
@@ -165,25 +168,141 @@ impl From<Fingerprint> for String {
     }
 }
 
-/// An edualcd, as a window reaches it.
-#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// An edualcd paired with over the network, as a window reaches it: where, and the id and token
+/// this device joined with.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pairing {
     /// A name or an address, as the URL had it (an IPv6 address without its brackets).
     pub host: String,
     pub port: u16,
     pub fingerprint: Fingerprint,
+    pub device: DeviceId,
     pub token: Token,
 }
 
-/// The token is left out: it lets whoever holds it run Claude Code as the user.
-impl fmt::Debug for Pairing {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Pairing")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("fingerprint", &self.fingerprint)
-            .finish_non_exhaustive()
+/// Where an edualcd is reached: over the network, or over Bluetooth.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Endpoint {
+    Network {
+        /// A name or an address, as the URL had it (an IPv6 address without its brackets).
+        host: String,
+        port: u16,
+    },
+    Bluetooth(BluetoothAddress),
+}
+
+/// An address to pair with, as edualcd shows it: where edualcd is, its certificate, and a join
+/// code that lets one device join, once, within minutes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invitation {
+    pub endpoint: Endpoint,
+    pub fingerprint: Fingerprint,
+    pub code: JoinCode,
+}
+
+impl Invitation {
+    /// Returns the address to pair with: `https://host:port/#join=…&fingerprint=…`, which is the
+    /// page's too, or `bt://AA:BB:CC:DD:EE:FF/#join=…&fingerprint=…`.
+    #[must_use]
+    pub fn url(&self) -> String {
+        let place = match &self.endpoint {
+            Endpoint::Network { host, port } => format!("https://{}", authority(host, *port)),
+            Endpoint::Bluetooth(address) => format!("bt://{address}"),
+        };
+        format!(
+            "{place}/#join={}&fingerprint={}",
+            encoded(self.code.expose_secret()),
+            self.fingerprint
+        )
+    }
+
+    /// Reads an address to pair with, passing over what else its fragment holds, such as `dir`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it starts with neither `https://` nor `bt://`, names no host and port or no
+    /// Bluetooth address, or lacks the join code or the certificate's fingerprint.
+    pub fn parse(url: &str) -> Result<Self, PairingError> {
+        let url = url.trim();
+        let (endpoint, fragment) = if let Some(rest) = url.strip_prefix("https://") {
+            let (host, port, fragment) = split_address(rest)?;
+            (Endpoint::Network { host, port }, fragment)
+        } else if let Some(rest) = url.strip_prefix("bt://") {
+            let (before, fragment) = rest.split_once('#').unwrap_or((rest, ""));
+            let address = before.split('/').next().unwrap_or_default().parse()?;
+            (Endpoint::Bluetooth(address), fragment)
+        } else {
+            return Err(PairingError::NotHttps);
+        };
+        let mut code = None;
+        let mut fingerprint = None;
+        for pair in fragment.split('&') {
+            match pair.split_once('=') {
+                Some(("join", value)) => code = Some(decoded(value)),
+                Some(("fingerprint", value)) => fingerprint = Some(decoded(value).parse()?),
+                Some(_) | None => {}
+            }
+        }
+        Ok(Self {
+            endpoint,
+            fingerprint: fingerprint.ok_or(PairingError::NoFingerprint)?,
+            code: code
+                .filter(|code| !code.is_empty())
+                .map(JoinCode::new)
+                .ok_or(PairingError::NoCode)?,
+        })
+    }
+
+    /// Returns the edualcd as this device reaches it once it has joined.
+    #[must_use]
+    pub fn joined(self, Joined { device, token }: Joined) -> Server {
+        let Self {
+            endpoint,
+            fingerprint,
+            code: _used,
+        } = self;
+        match endpoint {
+            Endpoint::Network { host, port } => Server::Paired(Pairing {
+                host,
+                port,
+                fingerprint,
+                device,
+                token,
+            }),
+            Endpoint::Bluetooth(address) => Server::Bluetooth(BluetoothPairing {
+                address,
+                fingerprint,
+                device,
+                token,
+            }),
+        }
+    }
+}
+
+/// What an address a window is given names: an edualcd to pair with, or the demo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Address {
+    Invitation(Invitation),
+    Demo(Demo),
+}
+
+impl Address {
+    /// Reads an address as edualcd prints it: `https://…#join=…&fingerprint=…` or
+    /// `bt://…#join=…&fingerprint=…` to pair, and the demo's `http://host:port/`.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Invitation::parse`] does, or if a demo's address names no host and port.
+    pub fn parse(url: &str) -> Result<Self, PairingError> {
+        match url.trim().strip_prefix("http://") {
+            Some(rest) => {
+                let (host, port, _fragment) = split_address(rest)?;
+                Ok(Self::Demo(Demo { host, port }))
+            }
+            None => Invitation::parse(url).map(Self::Invitation),
+        }
     }
 }
 
@@ -195,14 +314,12 @@ pub enum PairingError {
          demo's with http://"
     )]
     NotHttps,
-    #[error("a Bluetooth edualcd's address starts with bt://")]
-    NotBluetooth,
     #[error("the address names no host and port")]
     NoAddress,
     #[error("{0:?} isn't a port")]
     NotAPort(String),
-    #[error("the address has no token (#token=…)")]
-    NoToken,
+    #[error("the address has no join code (#join=…)")]
+    NoCode,
     #[error("the address has no fingerprint (…&fingerprint=…)")]
     NoFingerprint,
     #[error(transparent)]
@@ -211,125 +328,37 @@ pub enum PairingError {
     BluetoothAddress(#[from] NotABluetoothAddress),
 }
 
-/// An edualcd reached over Bluetooth Classic RFCOMM.
-#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// An edualcd paired with over Bluetooth Classic RFCOMM, as a window reaches it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BluetoothPairing {
     pub address: BluetoothAddress,
     pub fingerprint: Fingerprint,
+    pub device: DeviceId,
     pub token: Token,
 }
 
-/// The token is left out: it lets whoever holds it run agents as the user.
-impl fmt::Debug for BluetoothPairing {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("BluetoothPairing")
-            .field("address", &self.address)
-            .field("fingerprint", &self.fingerprint)
-            .finish_non_exhaustive()
-    }
-}
-
-impl BluetoothPairing {
-    /// Returns the address `edualcd --pair --bluetooth` prints.
-    #[must_use]
-    pub fn url(&self) -> String {
-        format!(
-            "bt://{}/#token={}&fingerprint={}",
-            self.address,
-            encoded(self.token.as_str()),
-            self.fingerprint
-        )
-    }
-
-    /// Reads a Bluetooth pairing address (`bt://AA:BB:CC:DD:EE:FF/#token=…&fingerprint=…`).
-    ///
-    /// # Errors
-    ///
-    /// Fails if the scheme isn't `bt://`, the Bluetooth address is malformed, or the token or
-    /// certificate fingerprint is missing or invalid.
-    pub fn parse(url: &str) -> Result<Self, PairingError> {
-        let rest = url
-            .trim()
-            .strip_prefix("bt://")
-            .ok_or(PairingError::NotBluetooth)?;
-        let (before, fragment) = match rest.split_once('#') {
-            Some((before, fragment)) => (before, fragment),
-            None => (rest, ""),
-        };
-        let raw_address = before.split('/').next().unwrap_or_default();
-        let address: BluetoothAddress = raw_address.parse()?;
-        let (token, fingerprint) = parse_credentials(fragment)?;
-        Ok(Self {
-            address,
-            token,
-            fingerprint,
-        })
-    }
-}
-
-/// Reads `token` and `fingerprint` from a pairing URL's fragment.
-fn parse_credentials(fragment: &str) -> Result<(Token, Fingerprint), PairingError> {
-    let mut token = None;
-    let mut fingerprint = None;
-    for pair in fragment.split('&') {
-        match pair.split_once('=') {
-            Some(("token", value)) => token = Some(decoded(value)),
-            Some(("fingerprint", value)) => fingerprint = Some(decoded(value).parse()?),
-            Some(_) | None => {}
-        }
-    }
-    Ok((
-        token
-            .filter(|token| !token.is_empty())
-            .map(Token::new)
-            .ok_or(PairingError::NoToken)?,
-        fingerprint.ok_or(PairingError::NoFingerprint)?,
-    ))
-}
-
 impl Pairing {
-    /// Returns the address edualcd prints: the page's, which a window pairs with too.
-    pub fn url(&self) -> String {
-        format!(
-            "https://{}/#token={}&fingerprint={}",
-            self.authority(),
-            encoded(self.token.as_str()),
-            self.fingerprint
-        )
-    }
-
     /// Returns `host:port`, with an IPv6 address in brackets.
     pub fn authority(&self) -> String {
         authority(&self.host, self.port)
     }
 
-    /// Returns the line's address: the WebSocket's, with the protocol in its query. The token
-    /// isn't in it but in the line's first frame (`Auth`).
+    /// Returns the line's address: the WebSocket's, with the protocol in its query. The proof
+    /// isn't in it but in the line's first frame ([`super::Opening`]).
     pub fn line_url(&self) -> String {
-        format!(
-            "wss://{}/api/line?protocol={}",
-            self.authority(),
-            super::PROTOCOL
-        )
+        line_url(&self.host, self.port)
     }
+}
 
-    /// Reads an address as edualcd prints it, passing over what else its fragment holds, such
-    /// as `dir`.
-    pub fn parse(url: &str) -> Result<Self, PairingError> {
-        let rest = url
-            .trim()
-            .strip_prefix("https://")
-            .ok_or(PairingError::NotHttps)?;
-        let (host, port, fragment) = split_address(rest)?;
-        let (token, fingerprint) = parse_credentials(fragment)?;
-        Ok(Self {
-            host,
-            port,
-            token,
-            fingerprint,
-        })
-    }
+/// Returns the WebSocket address of the line at `host:port`, over TLS.
+#[must_use]
+pub fn line_url(host: &str, port: u16) -> String {
+    format!(
+        "wss://{}/api/line?protocol={}",
+        authority(host, port),
+        super::PROTOCOL
+    )
 }
 
 /// Splits what follows an address's scheme (`host:port/…#…`) into host, port and fragment.
@@ -357,7 +386,8 @@ fn split_address(rest: &str) -> Result<(String, u16, &str), PairingError> {
     Ok((host.to_owned(), port, fragment))
 }
 
-fn authority(host: &str, port: u16) -> String {
+/// Returns `host:port`, with an IPv6 address in brackets.
+pub(crate) fn authority(host: &str, port: u16) -> String {
     if host.contains(':') {
         format!("[{host}]:{port}")
     } else {
@@ -386,20 +416,6 @@ pub enum Server {
 }
 
 impl Server {
-    /// Reads an address as edualcd prints it: `https://…#token=…&fingerprint=…` or
-    /// `bt://…#token=…&fingerprint=…` pairs, and the demo's `http://host:port/` reaches the demo.
-    pub fn parse(url: &str) -> Result<Self, PairingError> {
-        let trimmed = url.trim();
-        if let Some(rest) = trimmed.strip_prefix("http://") {
-            let (host, port, _fragment) = split_address(rest)?;
-            Ok(Self::Demo(Demo { host, port }))
-        } else if trimmed.starts_with("bt://") {
-            BluetoothPairing::parse(trimmed).map(Self::Bluetooth)
-        } else {
-            Pairing::parse(trimmed).map(Self::Paired)
-        }
-    }
-
     /// Returns the host and port when reached over TCP/IP; `None` for Bluetooth.
     #[must_use]
     pub fn network(&self) -> Option<(&str, u16)> {
@@ -446,14 +462,26 @@ impl Server {
         }
     }
 
-    /// Returns the token the line shows: a paired edualcd's, or an empty one for the demo,
-    /// which lets anyone in.
+    /// Returns what the line says first: the device's proof to a paired edualcd, or the demo's
+    /// opening, which shows no secret.
     #[must_use]
-    pub fn token(&self) -> Token {
+    pub fn opening(&self) -> Opening {
         match self {
-            Self::Paired(pairing) => pairing.token.clone(),
-            Self::Bluetooth(pairing) => pairing.token.clone(),
-            Self::Demo(_) => Token::new(String::new()),
+            Self::Paired(Pairing {
+                fingerprint,
+                device,
+                token,
+                ..
+            })
+            | Self::Bluetooth(BluetoothPairing {
+                fingerprint,
+                device,
+                token,
+                ..
+            }) => Opening::Device(Auth::bind(*device, token, super::PROTOCOL, *fingerprint)),
+            Self::Demo(_) => Opening::Demo {
+                protocol: super::PROTOCOL,
+            },
         }
     }
 
@@ -462,17 +490,69 @@ impl Server {
         matches!(self, Self::Demo(_))
     }
 
-    /// Returns whether `other` is reached the same way: at the same address, and with the same
-    /// transport and security kind.
+    /// Returns how it is reached, which tells it apart from another.
     #[must_use]
-    pub fn same_place(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Paired(a), Self::Paired(b)) => a.authority() == b.authority(),
-            (Self::Bluetooth(a), Self::Bluetooth(b)) => a.address == b.address,
-            (Self::Demo(a), Self::Demo(b)) => {
-                authority(&a.host, a.port) == authority(&b.host, b.port)
-            }
-            (Self::Paired(_) | Self::Bluetooth(_) | Self::Demo(_), _) => false,
+    pub fn place(&self) -> Place {
+        match self {
+            Self::Paired(Pairing { host, port, .. }) => Place::Network {
+                host: host.clone(),
+                port: *port,
+            },
+            Self::Bluetooth(BluetoothPairing { address, .. }) => Place::Bluetooth(*address),
+            Self::Demo(Demo { host, port }) => Place::Demo {
+                host: host.clone(),
+                port: *port,
+            },
+        }
+    }
+}
+
+/// How an edualcd is reached: at an address, by its transport and security kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// Over TLS at `host:port`.
+    Network {
+        host: String,
+        port: u16,
+    },
+    Bluetooth(BluetoothAddress),
+    /// A demo's, in plain at `host:port`.
+    Demo {
+        host: String,
+        port: u16,
+    },
+}
+
+impl Place {
+    /// Returns its short label: the host, or the Bluetooth address.
+    #[must_use]
+    pub fn label(&self) -> String {
+        match self {
+            Self::Network { host, .. } | Self::Demo { host, .. } => host.clone(),
+            Self::Bluetooth(address) => address.to_string(),
+        }
+    }
+
+    /// Returns `host:port` (with an IPv6 address in brackets), or the Bluetooth address.
+    #[must_use]
+    pub fn authority(&self) -> String {
+        match self {
+            Self::Network { host, port } | Self::Demo { host, port } => authority(host, *port),
+            Self::Bluetooth(address) => address.to_string(),
+        }
+    }
+}
+
+impl Invitation {
+    /// Returns where the edualcd that made it is reached.
+    #[must_use]
+    pub fn place(&self) -> Place {
+        match &self.endpoint {
+            Endpoint::Network { host, port } => Place::Network {
+                host: host.clone(),
+                port: *port,
+            },
+            Endpoint::Bluetooth(address) => Place::Bluetooth(*address),
         }
     }
 }
@@ -526,18 +606,76 @@ mod tests {
             host: host.to_owned(),
             port: 7878,
             fingerprint: Fingerprint::of(b"a certificate"),
+            device: DeviceId::default().next(),
             token: Token::new("to ken/&".to_owned()),
         }
     }
 
-    #[test]
-    fn a_printed_address_pairs_back() {
-        for host in ["box.local", "127.0.0.1", "::1"] {
-            let pairing = pairing(host);
-            let back = Pairing::parse(&pairing.url()).expect("the address pairs");
-            assert_eq!(back.url(), pairing.url(), "{host}");
+    fn invitation(endpoint: Endpoint) -> Invitation {
+        Invitation {
+            endpoint,
+            fingerprint: Fingerprint::of(b"a certificate"),
+            code: JoinCode::new("co de/&".to_owned()),
         }
-        assert!(pairing("::1").url().starts_with("https://[::1]:7878/#"));
+    }
+
+    fn network(host: &str) -> Endpoint {
+        Endpoint::Network {
+            host: host.to_owned(),
+            port: 7878,
+        }
+    }
+
+    #[test]
+    fn a_printed_address_reads_back() {
+        let bluetooth = Endpoint::Bluetooth(BluetoothAddress::new([0xAA, 0xBB, 0xCC, 0, 1, 2]));
+        for endpoint in [
+            network("box.local"),
+            network("127.0.0.1"),
+            network("::1"),
+            bluetooth,
+        ] {
+            let invitation = invitation(endpoint);
+            assert_eq!(Invitation::parse(&invitation.url()), Ok(invitation.clone()));
+            assert_eq!(
+                Address::parse(&invitation.url()),
+                Ok(Address::Invitation(invitation))
+            );
+        }
+        assert!(
+            invitation(network("::1"))
+                .url()
+                .starts_with("https://[::1]:7878/#join=")
+        );
+    }
+
+    #[test]
+    fn a_joined_device_keeps_where_it_joined_and_its_token() {
+        let token = Token::new("device token".to_owned());
+        let device = DeviceId::default().next();
+        let server = invitation(network("box")).joined(Joined {
+            device,
+            token: token.clone(),
+        });
+        assert_eq!(
+            server,
+            Server::Paired(Pairing {
+                host: "box".to_owned(),
+                port: 7878,
+                fingerprint: Fingerprint::of(b"a certificate"),
+                device,
+                token: token.clone(),
+            })
+        );
+        let Opening::Device(auth) = server.opening() else {
+            panic!("a paired edualcd is shown the device's proof");
+        };
+        assert_eq!(auth.device, device);
+        assert!(auth.verifies(
+            &token,
+            super::super::PROTOCOL,
+            Fingerprint::of(b"a certificate")
+        ));
     }
 
     #[test]
@@ -552,9 +690,9 @@ mod tests {
             .collect::<Vec<_>>()
             .join(":");
         assert_eq!(shown.parse(), Ok(fingerprint));
-        let url = format!("https://h:1/#dir=%2Ftmp&token=t&fingerprint={shown}");
+        let url = format!("https://h:1/#dir=%2Ftmp&join=c&fingerprint={shown}");
         assert_eq!(
-            Pairing::parse(&url).map(|pairing| pairing.fingerprint),
+            Invitation::parse(&url).map(|invitation| invitation.fingerprint),
             Ok(fingerprint)
         );
     }
@@ -562,51 +700,64 @@ mod tests {
     #[test]
     fn incomplete_addresses_are_refused() {
         let fingerprint = Fingerprint::of(b"x");
-        let refused = |url: &str| Pairing::parse(url).map(|_| ());
-        assert_eq!(refused("http://h:1/#token=t"), Err(PairingError::NotHttps));
+        let refused = |url: &str| Invitation::parse(url).map(|_| ());
+        assert_eq!(refused("http://h:1/#join=c"), Err(PairingError::NotHttps));
         assert_eq!(
-            refused(&format!("https://h/#token=t&fingerprint={fingerprint}")),
+            refused(&format!("https://h/#join=c&fingerprint={fingerprint}")),
             Err(PairingError::NoAddress)
         );
         assert_eq!(
             refused(&format!("https://h:1/#fingerprint={fingerprint}")),
-            Err(PairingError::NoToken)
+            Err(PairingError::NoCode)
         );
         assert_eq!(
-            refused("https://h:1/#token=t"),
+            refused(&format!("https://h:1/#token=t&fingerprint={fingerprint}")),
+            Err(PairingError::NoCode)
+        );
+        assert_eq!(
+            refused("https://h:1/#join=c"),
             Err(PairingError::NoFingerprint)
         );
         assert!(matches!(
-            refused("https://h:1/#token=t&fingerprint=abc"),
+            refused("https://h:1/#join=c&fingerprint=abc"),
             Err(PairingError::Fingerprint(_))
+        ));
+        assert!(matches!(
+            refused(&format!("bt://AA:BB/#join=c&fingerprint={fingerprint}")),
+            Err(PairingError::BluetoothAddress(_))
         ));
     }
 
     #[test]
-    fn the_token_is_in_no_address_a_line_goes_to() {
-        let pairing = pairing("box");
-        assert!(pairing.url().contains("token="));
-        assert!(!pairing.line_url().contains("token"));
-        assert!(!pairing.line_url().contains("to%20ken"));
+    fn neither_code_nor_token_is_in_an_address_a_line_goes_to() {
+        let line = pairing("box").line_url();
+        assert!(!line.contains("join"));
+        assert!(!line.contains("token"));
+        assert!(!line.contains("to%20ken"));
     }
 
     #[test]
     fn a_demo_is_reached_by_its_plain_address() {
-        let demo = Server::parse("http://10.0.2.2:7878/").expect("the demo's address");
+        let demo = Demo {
+            host: "10.0.2.2".to_owned(),
+            port: 7878,
+        };
         assert_eq!(
-            demo,
-            Server::Demo(Demo {
-                host: "10.0.2.2".to_owned(),
-                port: 7878
-            })
+            Address::parse("http://10.0.2.2:7878/"),
+            Ok(Address::Demo(demo.clone()))
         );
+        let demo = Server::Demo(demo);
         assert!(
             demo.line_url()
                 .is_some_and(|url| url.starts_with("ws://10.0.2.2:7878/api/line?"))
         );
-        assert_eq!(Server::parse(&url_of(&demo)), Ok(demo.clone()));
+        assert_eq!(
+            demo.opening(),
+            Opening::Demo {
+                protocol: super::super::PROTOCOL
+            }
+        );
         let paired = Server::Paired(pairing("box"));
-        assert_eq!(Server::parse(&url_of(&paired)), Ok(paired.clone()));
         assert!(
             paired
                 .line_url()
@@ -615,22 +766,13 @@ mod tests {
         let bluetooth = Server::Bluetooth(BluetoothPairing {
             address: BluetoothAddress::new([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]),
             fingerprint: Fingerprint::of(b"bt cert"),
+            device: DeviceId::default(),
             token: Token::new("bt tok".to_owned()),
         });
-        assert_eq!(Server::parse(&url_of(&bluetooth)), Ok(bluetooth.clone()));
         assert_eq!(bluetooth.line_url(), None);
         for server in [demo, paired, bluetooth] {
             let kept = serde_json::to_string(&server).expect("written");
             assert_eq!(serde_json::from_str::<Server>(&kept).ok(), Some(server));
-        }
-    }
-
-    /// The address `server` pairs by, as edualcd prints it.
-    fn url_of(server: &Server) -> String {
-        match server {
-            Server::Paired(pairing) => pairing.url(),
-            Server::Bluetooth(pairing) => pairing.url(),
-            Server::Demo(demo) => format!("http://{}/", authority(&demo.host, demo.port)),
         }
     }
 
@@ -646,24 +788,8 @@ mod tests {
     }
 
     #[test]
-    fn bluetooth_token_stays_out_of_debug() {
-        let bt = BluetoothPairing {
-            address: BluetoothAddress::new([1, 2, 3, 4, 5, 6]),
-            fingerprint: Fingerprint::of(b"bt"),
-            token: Token::new("secret-bt".to_owned()),
-        };
-        assert!(!format!("{bt:?}").contains("secret-bt"));
-    }
-
-    #[test]
     fn a_plus_in_a_fragment_stays_one() {
         assert_eq!(decoded("c++%20x"), "c++ x");
         assert_eq!(decoded(&encoded("a+b c")), "a+b c");
-    }
-
-    #[test]
-    fn the_token_stays_out_of_the_log() {
-        assert!(!format!("{:?}", pairing("h")).contains("to ken"));
-        assert!(!format!("{:?}", Server::Paired(pairing("h"))).contains("to ken"));
     }
 }

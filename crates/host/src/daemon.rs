@@ -43,16 +43,40 @@ const MAX_PENDING: usize = 64;
 pub struct Line {
     pub requests: mpsc::Receiver<ToDaemon>,
     pub outbox: mpsc::Sender<FromDaemon>,
+    caller: Caller,
+}
+
+/// Where a line's window is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Caller {
+    /// On edualcd's own machine: by its socket, or in its own process.
+    ThisMachine,
+    /// On a device that joined edualcd, over the network or Bluetooth.
+    Device(crate::ipc::DeviceId),
+    /// The demo's, which runs nothing.
+    Demo,
 }
 
 impl Line {
-    /// Makes a line and its other end: what a window asks goes in at the sender, and what the
-    /// daemon says comes out at the receiver.
+    /// Makes the line of a window on this machine, and its other end: what the window asks
+    /// goes in at the sender, and what the daemon says comes out at the receiver.
     #[must_use]
     pub fn pair() -> (Self, mpsc::Sender<ToDaemon>, mpsc::Receiver<FromDaemon>) {
+        Self::pair_for(Caller::ThisMachine)
+    }
+
+    /// Makes the line of a window at `caller`, and its other end, as [`Line::pair`] does.
+    pub(crate) fn pair_for(
+        caller: Caller,
+    ) -> (Self, mpsc::Sender<ToDaemon>, mpsc::Receiver<FromDaemon>) {
         let (asks, requests) = mpsc::channel(QUEUE);
         let (outbox, says) = mpsc::channel(QUEUE);
-        (Self { requests, outbox }, asks, says)
+        let line = Self {
+            requests,
+            outbox,
+            caller,
+        };
+        (line, asks, says)
     }
 }
 
@@ -143,7 +167,7 @@ pub fn run_within(line: Line, mut more: mpsc::Receiver<Line>) -> std::process::E
         }
     };
     runtime.block_on(async {
-        let actors = Actors::start(claude);
+        let actors = Actors::start(claude, Err(ipc::DevicesRefused::Within));
         let mut windows = JoinSet::new();
         let mut last_window = WindowId::default().next();
         windows.spawn(window_over(line, last_window, actors.shared.clone()));
@@ -179,8 +203,12 @@ struct Actors {
 }
 
 impl Actors {
-    /// Starts the hub and the keepers, on the runtime this is called in.
-    fn start(claude: ClaudeHome) -> Self {
+    /// Starts the hub and the keepers, on the runtime this is called in. `devices` are the
+    /// devices' keeper, or why this daemon has none.
+    fn start(
+        claude: ClaudeHome,
+        devices: Result<crate::net::Devices, ipc::DevicesRefused>,
+    ) -> Self {
         let (hub, requests) = mpsc::channel(QUEUE);
         let (running, sessions) = watch::channel(0usize);
         // With no state folder, nothing keeps the changes, and what is sent for them is dropped.
@@ -211,6 +239,7 @@ impl Actors {
                 defaults_keeper,
                 catalog,
                 claude,
+                devices,
             },
             sessions,
             hub_task,
@@ -252,11 +281,20 @@ async fn serve(
     let lingers = options.network.is_some() || options.bluetooth.is_some();
     #[cfg(not(target_os = "linux"))]
     let lingers = options.network.is_some();
+    // Without the devices, no line from elsewhere is let in.
+    let devices = match crate::net::state::devices() {
+        Ok(path) => Ok(crate::net::Devices::start(path, lingers)),
+        Err(error) => {
+            tracing::error!(%error, "no folder to keep the devices in: none is served");
+            Err(ipc::DevicesRefused::Unkept(ipc::Unkept(error.to_string())))
+        }
+    };
     let (remote_tx, remote_rx) = mpsc::channel(QUEUE);
     let mut remote_active = false;
-    if let Some(config) = options.network {
+    if let (Some(config), Ok(devices)) = (options.network, &devices) {
         remote_active = true;
-        let access = crate::net::Access::new(config.token, config.fingerprint, remote_tx.clone());
+        let access =
+            crate::net::Access::new(devices.clone(), config.fingerprint, remote_tx.clone());
         let line = crate::net::router(access);
         let app = match config.page {
             Some(page) => page.merge(line),
@@ -269,9 +307,10 @@ async fn serve(
         });
     }
     #[cfg(target_os = "linux")]
-    if let Some(config) = options.bluetooth {
+    if let (Some(config), Ok(devices)) = (options.bluetooth, &devices) {
         remote_active = true;
-        let access = crate::net::Access::new(config.token, config.fingerprint, remote_tx.clone());
+        let access =
+            crate::net::Access::new(devices.clone(), config.fingerprint, remote_tx.clone());
         tokio::spawn(async move {
             if let Err(error) = crate::net::bluetooth::serve(config.tls, access).await {
                 tracing::error!(%error, "the Bluetooth side failed");
@@ -281,7 +320,7 @@ async fn serve(
     drop(remote_tx);
     let mut network = remote_active.then_some(remote_rx);
     let (listener, _lock) = listener.into_tokio()?;
-    let actors = Actors::start(claude);
+    let actors = Actors::start(claude, devices);
     let shared = actors.shared.clone();
     let mut sessions = actors.sessions.clone();
     let mut windows = JoinSet::new();
@@ -369,7 +408,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::acts::create_project;
-    use super::connection::{Ask, Connection, Effect};
+    use super::connection::{Ask, Connection, DevicesAsk, Effect, manage};
     use super::hub::{Order, Step, ToHub};
     use super::pending::Pending;
     use super::pipes::{Input, QUEUED_BYTES, Unqueued};
@@ -436,6 +475,7 @@ mod tests {
             defaults_keeper,
             catalog,
             claude: ClaudeHome::moved_to(PathBuf::from("/nowhere")),
+            devices: Err(ipc::DevicesRefused::Within),
         };
         let window = tokio::spawn(window_over(line, WindowId(1), shared));
         asks.send(ToDaemon::Hello {
@@ -576,7 +616,7 @@ mod tests {
     fn a_connection_works_out_what_requests_come_to() {
         let key = Generation::default().next();
         let unused_key = key.next();
-        let mut connection = Connection::new(WindowId(1));
+        let mut connection = Connection::new(WindowId(1), Caller::ThisMachine);
         assert_eq!(
             connection.handle(ToDaemon::Start {
                 key,
@@ -1155,10 +1195,67 @@ mod tests {
 
     #[test]
     fn a_window_asks_the_hub_to_shut_down() {
-        let mut connection = Connection::new(WindowId(1));
+        let mut connection = Connection::new(WindowId(1), Caller::ThisMachine);
         assert_eq!(
             connection.handle(ToDaemon::ShutDown),
             [Effect::Hub(Ask::ShutDown)]
+        );
+    }
+
+    #[test]
+    fn only_a_window_on_this_machine_manages_the_devices() {
+        let request = ActId::default();
+        let device = ipc::DeviceId::default().next();
+        let asked = |ask| match ask {
+            DevicesAsk::List => ToDaemon::Read {
+                request,
+                read: ipc::Read::Devices,
+            },
+            DevicesAsk::Invite => ToDaemon::Act {
+                request,
+                act: ipc::Act::Invite,
+            },
+            DevicesAsk::Forget(device) => ToDaemon::Act {
+                request,
+                act: ipc::Act::ForgetDevice(device),
+            },
+        };
+        for ask in [
+            DevicesAsk::List,
+            DevicesAsk::Invite,
+            DevicesAsk::Forget(device),
+        ] {
+            let mut here = Connection::new(WindowId(1), Caller::ThisMachine);
+            let mut joined = Connection::new(WindowId(2), Caller::Device(device));
+            let mut demo = Connection::new(WindowId(3), Caller::Demo);
+            assert_eq!(here.handle(asked(ask)), [Effect::Devices { request, ask }]);
+            assert_eq!(
+                joined.handle(asked(ask)),
+                [Effect::DevicesNotHere { request, ask }]
+            );
+            assert_eq!(
+                demo.handle(asked(ask)),
+                [Effect::DevicesNotHere { request, ask }]
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_device_is_told_it_may_not_manage_the_devices() {
+        let (outbox, mut told) = mpsc::channel(4);
+        manage(
+            Err(ipc::DevicesRefused::NotThisMachine),
+            ActId::default(),
+            DevicesAsk::Invite,
+            outbox,
+        )
+        .await;
+        assert_eq!(
+            told.recv().await,
+            Some(FromDaemon::Invited {
+                request: ActId::default(),
+                result: Err(ipc::DevicesRefused::NotThisMachine),
+            })
         );
     }
 

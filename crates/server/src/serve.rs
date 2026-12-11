@@ -4,9 +4,7 @@ use std::net::{IpAddr, SocketAddr};
 
 use clap::Parser as _;
 use edualc_core::ipc;
-#[cfg(target_os = "linux")]
-use edualc_core::ipc::pairing::BluetoothPairing;
-use edualc_core::ipc::pairing::Pairing;
+use edualc_core::ipc::pairing::{self, Endpoint, Invitation, Place};
 use edualc_host::net::{self, state::Listening, state::State};
 
 /// Where windows are to reach edualcd unless told otherwise: this machine alone.
@@ -22,21 +20,22 @@ const DEFAULT_LISTEN: &str = "127.0.0.1:7878";
 )]
 struct Args {
     /// Also serve windows that aren't on this machine (a page, an app) and the page itself at
-    /// this address, over TLS, once they show the token. Without it, only windows on this
-    /// machine are served, by the Unix socket, and edualcd ends a few seconds after the last of
-    /// them and its sessions.
+    /// this address, over TLS, once they joined. Without it, only windows on this machine are
+    /// served, by the Unix socket, and edualcd ends a few seconds after the last of them and its
+    /// sessions.
     #[arg(long, value_name = "ADDRESS")]
     listen: Option<SocketAddr>,
     /// The name windows reach edualcd by, in the address it prints: the listening address, or
     /// this machine's name if it listens on all.
     #[arg(long, value_name = "HOST")]
     name: Option<String>,
-    /// Print the address a window pairs with, which holds the token, and end: that of the
-    /// edualcd that serves the network (its --listen and --name), unless given here.
+    /// Ask the edualcd that runs for a join code, print the address a window pairs with, which
+    /// holds it, and end: at the edualcd's --listen and --name, unless given here. The code is
+    /// good for one window, within minutes.
     #[arg(long, conflicts_with = "demo")]
     pair: bool,
     /// Also serve windows over Bluetooth Classic RFCOMM, over TLS with the same pinned
-    /// certificate and token. Combine with `--pair` to print the `bt://` pairing address.
+    /// certificate. With `--pair`, print the `bt://` address to pair over Bluetooth.
     #[cfg(target_os = "linux")]
     #[arg(long, conflicts_with = "demo")]
     bluetooth: bool,
@@ -47,11 +46,11 @@ struct Args {
     demo: bool,
 }
 
-const AFTER_HELP: &str = "edualcd makes its certificate and its token on its first start and \
-keeps them in $XDG_STATE_HOME/edualcd (~/.local/state/edualcd); remove that folder to make them \
-anew, or write a token of your own to its file `token`. The token is taken from there alone: not \
-on the command line, which every user of the machine can read, nor from the environment, which \
-every program edualcd runs inherits.";
+const AFTER_HELP: &str = "edualcd makes its certificate on its first start and keeps it in \
+$XDG_STATE_HOME/edualcd (~/.local/state/edualcd), with the devices that joined it, each with a \
+token of its own. A device joins with the join code in the address `edualcd --pair` prints, once; \
+forget it in the Settings of edualc's window on this machine. Remove the folder to make the \
+certificate anew: every device pairs again then.";
 
 pub fn main() -> std::process::ExitCode {
     tracing_subscriber::fmt()
@@ -87,30 +86,137 @@ pub fn main() -> std::process::ExitCode {
     if demo {
         return serve_demo(listen.unwrap_or_else(default_listen));
     }
-    if listen.is_none() && !pair && !bluetooth {
-        return edualc_host::run(edualc_host::Options::default());
-    }
-    let listen_addr = match (listen, pair, bluetooth) {
-        (Some(listen), _, _) => Some((listen, name)),
-        // Where the edualcd serving the network listens, which a service's --listen may have
-        // moved from the default.
-        (None, true, false) => match Listening::kept() {
-            Ok(Some(kept)) => Some((kept.address, name.or(kept.name))),
-            Ok(None) => Some((default_listen(), name)),
+    if pair {
+        return match invitations(listen, name, bluetooth) {
+            Ok((invitations, until)) => {
+                for invitation in invitations {
+                    println!("{}", invitation.url());
+                }
+                let minutes = until
+                    .duration_since(std::time::SystemTime::now())
+                    .unwrap_or_default()
+                    .as_secs()
+                    .div_ceil(60);
+                eprintln!("edualcd: the address pairs one window, within {minutes} minutes");
+                std::process::ExitCode::SUCCESS
+            }
             Err(error) => {
                 eprintln!("edualcd: {error}");
-                return std::process::ExitCode::FAILURE;
+                std::process::ExitCode::FAILURE
             }
-        },
-        (None, _, true) => None,
-        (None, false, false) => Some((default_listen(), name)),
-    };
-    match configure(listen_addr, pair, bluetooth) {
-        Ok(Some(options)) => edualc_host::run(options),
-        Ok(None) => std::process::ExitCode::SUCCESS,
+        };
+    }
+    if listen.is_none() && !bluetooth {
+        return edualc_host::run(edualc_host::Options::default());
+    }
+    match configure(listen.map(|listen| (listen, name)), bluetooth) {
+        Ok(options) => edualc_host::run(options),
         Err(message) => {
             eprintln!("edualcd: {message}");
             std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// Why `edualcd --pair` printed no address.
+#[derive(Debug, thiserror::Error)]
+enum NotInvited {
+    #[error(
+        "no edualcd runs here to make a join code: start it with --listen or --bluetooth \
+         (systemctl --user start edualcd), then pair: {0}"
+    )]
+    NotRunning(#[source] ipc::Error),
+    #[error("the line to edualcd broke: {0}")]
+    Line(#[source] ipc::Error),
+    #[error(
+        "the edualcd that runs is another version: restart it (systemctl --user restart edualcd)"
+    )]
+    Version,
+    #[error(transparent)]
+    Refused(#[from] ipc::DevicesRefused),
+    #[error(transparent)]
+    State(#[from] net::state::Error),
+    #[cfg(target_os = "linux")]
+    #[error(transparent)]
+    Bluetooth(#[from] net::bluetooth::Error),
+}
+
+/// Asks the edualcd that runs for a join code, and returns the addresses that hold it: at the
+/// network address `listen` (where edualcd listens, unless given), and over Bluetooth if asked;
+/// with when the code expires.
+fn invitations(
+    listen: Option<SocketAddr>,
+    name: Option<String>,
+    bluetooth: bool,
+) -> Result<(Vec<Invitation>, std::time::SystemTime), NotInvited> {
+    let ipc::Invited { code, until } = invite()?;
+    let network = match (listen, bluetooth) {
+        (Some(listen), _) => Some((listen, name)),
+        (None, true) => None,
+        // Where the edualcd serving the network listens, which a service's --listen may have
+        // moved from the default.
+        (None, false) => Some(match Listening::kept()? {
+            Some(kept) => (kept.address, name.or(kept.name)),
+            None => (default_listen(), name),
+        }),
+    };
+    let cert_names = match &network {
+        Some((addr, name)) => certificate_names(addr.ip(), name.clone()),
+        None => certificate_names(IpAddr::from([127, 0, 0, 1]), None),
+    };
+    let fingerprint = State::load(&cert_names)?.fingerprint();
+    let mut invitations = Vec::new();
+    if let Some((addr, name)) = network {
+        invitations.push(Invitation {
+            endpoint: Endpoint::Network {
+                host: name.unwrap_or_else(|| host_of(addr.ip())),
+                port: addr.port(),
+            },
+            fingerprint,
+            code: code.clone(),
+        });
+    }
+    #[cfg(target_os = "linux")]
+    if bluetooth {
+        invitations.push(Invitation {
+            endpoint: Endpoint::Bluetooth(bluetooth_address()?),
+            fingerprint,
+            code,
+        });
+    }
+    Ok((invitations, until))
+}
+
+/// Asks the edualcd that runs, over its socket, for a join code.
+fn invite() -> Result<ipc::Invited, NotInvited> {
+    use edualc_core::ipc::{Act, ActId, Channel, Deframer, FromDaemon, PROTOCOL, ToDaemon};
+    let folder = ipc::Folder::open().map_err(NotInvited::NotRunning)?;
+    let mut channel = Channel::connect(&folder).map_err(NotInvited::NotRunning)?;
+    channel
+        .send(&ToDaemon::Hello { protocol: PROTOCOL })
+        .map_err(NotInvited::Line)?;
+    let mut deframer = Deframer::default();
+    match channel.recv(&mut deframer) {
+        Ok(FromDaemon::Hello { protocol, .. }) if protocol == PROTOCOL => {}
+        // Another version's hello may not read as this one's.
+        Ok(_) | Err(ipc::Error::Unreadable(_)) => return Err(NotInvited::Version),
+        Err(error) => return Err(NotInvited::Line(error)),
+    }
+    let request = ActId::default();
+    channel
+        .send(&ToDaemon::Act {
+            request,
+            act: Act::Invite,
+        })
+        .map_err(NotInvited::Line)?;
+    loop {
+        if let FromDaemon::Invited {
+            request: answered,
+            result,
+        } = channel.recv(&mut deframer).map_err(NotInvited::Line)?
+            && answered == request
+        {
+            return Ok(result?);
         }
     }
 }
@@ -121,55 +227,22 @@ fn default_listen() -> SocketAddr {
         .unwrap_or_else(|_| SocketAddr::from(([127, 0, 0, 1], 7878)))
 }
 
-/// Readies the daemon's network and/or Bluetooth sides, or for `--pair` prints the address and
-/// returns nothing to run.
+/// Readies the daemon's network and Bluetooth sides, as asked.
 fn configure(
     listen: Option<(SocketAddr, Option<String>)>,
-    pair: bool,
     bluetooth: bool,
-) -> Result<Option<edualc_host::Options>, String> {
+) -> Result<edualc_host::Options, String> {
     let cert_names = match &listen {
         Some((addr, name)) => certificate_names(addr.ip(), name.clone()),
         None => certificate_names(IpAddr::from([127, 0, 0, 1]), None),
     };
     let state = State::load(&cert_names).map_err(|error| error.to_string())?;
     let fingerprint = state.fingerprint();
-    let token = state.token.clone();
-
-    #[cfg(target_os = "linux")]
-    let bt_pairing = if bluetooth {
-        let address = bluetooth_address()?;
-        Some(BluetoothPairing {
-            address,
-            fingerprint,
-            token: token.clone(),
-        })
-    } else {
-        None
-    };
-
-    let net_pairing = listen.as_ref().map(|(addr, name)| Pairing {
-        host: name.clone().unwrap_or_else(|| host_of(addr.ip())),
-        port: addr.port(),
-        fingerprint,
-        token: token.clone(),
-    });
-
-    if pair {
-        if let Some(pairing) = &net_pairing {
-            println!("{}", pairing.url());
-        }
-        #[cfg(target_os = "linux")]
-        if let Some(pairing) = &bt_pairing {
-            println!("{}", pairing.url());
-        }
-        return Ok(None);
-    }
-
     let mut options = edualc_host::Options::default();
 
-    if let (Some((addr, name)), Some(pairing)) = (listen, net_pairing) {
+    if let Some((addr, name)) = listen {
         page_files()?;
+        let host = name.clone().unwrap_or_else(|| host_of(addr.ip()));
         Listening {
             address: addr,
             name,
@@ -178,57 +251,47 @@ fn configure(
         .map_err(|error| error.to_string())?;
         let tls = ipc::tls::server(state.certificate.clone(), state.key.clone())
             .map_err(|error| format!("its certificate doesn't serve: {error}"))?;
-        tell_address(&pairing);
+        let place = Place::Network {
+            host,
+            port: addr.port(),
+        };
+        eprintln!(
+            "edualcd: listening at https://{}/, certificate {fingerprint}; `edualcd --pair` \
+             prints an address to pair a window with",
+            place.authority(),
+        );
         options.network = Some(net::Config {
             listen: addr,
             tls,
             fingerprint,
-            token: token.clone(),
             page: Some(dioxus::server::router(crate::web::App)),
         });
     }
 
     #[cfg(target_os = "linux")]
-    if let Some(pairing) = bt_pairing {
+    if bluetooth {
+        let address = bluetooth_address().map_err(|error| error.to_string())?;
         let tls = ipc::tls::server(state.certificate, state.key)
             .map_err(|error| format!("its certificate doesn't serve: {error}"))?;
-        tell_bluetooth(&pairing);
-        options.bluetooth = Some(net::BluetoothConfig {
-            tls,
-            fingerprint,
-            token,
-        });
+        eprintln!(
+            "edualcd: listening over Bluetooth at {address}, certificate {fingerprint}; \
+             `edualcd --pair --bluetooth` prints an address to pair a window with"
+        );
+        options.bluetooth = Some(net::BluetoothConfig { tls, fingerprint });
     }
+    #[cfg(not(target_os = "linux"))]
+    let _: bool = bluetooth;
 
-    Ok(Some(options))
+    Ok(options)
 }
 
 #[cfg(target_os = "linux")]
-fn bluetooth_address() -> Result<edualc_core::ipc::pairing::BluetoothAddress, String> {
+fn bluetooth_address() -> Result<pairing::BluetoothAddress, net::bluetooth::Error> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("no runtime: {error}"))?;
-    runtime
-        .block_on(net::bluetooth::local_address())
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(target_os = "linux")]
-fn tell_bluetooth(pairing: &BluetoothPairing) {
-    use std::io::IsTerminal as _;
-    if std::io::stderr().is_terminal() {
-        eprintln!(
-            "edualcd: pair a window over Bluetooth with: {}",
-            pairing.url()
-        );
-    } else {
-        eprintln!(
-            "edualcd: listening over Bluetooth at {}, certificate {}; `edualcd --pair --bluetooth` \
-             prints the address windows pair with",
-            pairing.address, pairing.fingerprint
-        );
-    }
+        .map_err(net::bluetooth::Error::Runtime)?;
+    runtime.block_on(net::bluetooth::local_address())
 }
 
 /// Returns the host windows are told to reach edualcd at: the address it listens at, or this
@@ -279,25 +342,6 @@ fn certificate_names(ip: IpAddr, name: Option<String>) -> Vec<String> {
     names.sort();
     names.dedup();
     names
-}
-
-/// Says where edualcd is. The address with its token only to a terminal: a service's log is
-/// read by more than its user.
-fn tell_address(pairing: &Pairing) {
-    use std::io::IsTerminal as _;
-    if std::io::stderr().is_terminal() {
-        eprintln!(
-            "edualcd: pair a window or open a page with: {}",
-            pairing.url()
-        );
-    } else {
-        eprintln!(
-            "edualcd: listening at https://{}/, certificate {}; `edualcd --pair` prints the \
-             address windows pair with",
-            pairing.authority(),
-            pairing.fingerprint
-        );
-    }
 }
 
 /// Checks the folder the page's files are served from: `DIOXUS_PUBLIC_PATH`'s, else `public`

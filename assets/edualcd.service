@@ -1,7 +1,7 @@
 # edualcd as a user service: it runs your sessions for windows that aren't on this machine (a page,
-# an app), reached over TLS with a token, besides the windows that are (they start edualcd
-# themselves, and need no service). Start it once: systemctl --user enable --now edualcd
-# Then print the address that pairs a window or opens a page: edualcd --pair
+# an app), reached over TLS by devices that joined it, besides the windows that are (they start
+# edualcd themselves, and need no service). Start it once: systemctl --user enable --now edualcd
+# Then print an address that pairs a window or opens a page, once: edualcd --pair
 #
 # It listens on the loopback (127.0.0.1:7878). To reach it from other machines, give it their
 # network's address: `systemctl --user edit edualcd`, and in the override

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
-use super::pairing::Server;
+use super::pairing::{Place, Server};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -59,23 +59,23 @@ impl Servers {
         }
     }
 
-    /// Checks that `server` may be paired as `name`. A name belongs to one edualcd, and pairing
-    /// over it would silently lose that one's token; what is reached the same way may take its
-    /// own name again, with a new token.
+    /// Checks that the edualcd at `place` may be paired as `name`. A name belongs to one
+    /// edualcd, and pairing over it would silently lose that one's token; what is reached the
+    /// same way may take its own name again, with a new token.
     ///
     /// # Errors
     ///
     /// Fails if another edualcd is paired as `name`.
-    pub fn free(&self, name: &str, server: &Server) -> Result<(), Error> {
+    pub fn free(&self, name: &str, place: &Place) -> Result<(), Error> {
         match self.servers.get(name) {
-            Some(paired) if !paired.same_place(server) => Err(Error::Taken(name.to_owned())),
+            Some(paired) if paired.place() != *place => Err(Error::Taken(name.to_owned())),
             Some(_) | None => Ok(()),
         }
     }
 
     /// Pairs with `server` as `name`, which becomes the one reached unless another is named.
     pub fn pair(&mut self, name: String, server: Server) -> Result<(), Error> {
-        self.free(&name, &server)?;
+        self.free(&name, &server.place())?;
         self.servers.insert(name.clone(), server);
         self.default = Some(name);
         Ok(())
@@ -94,10 +94,10 @@ impl Servers {
     ///
     /// Pairing again with what is reached the same way takes its name: a new token replaces the
     /// old, and a demo never replaces an edualcd's token.
-    pub fn name_for(&self, server: &Server) -> String {
-        let authority = server.authority();
+    pub fn name_for(&self, place: &Place) -> String {
+        let authority = place.authority();
         let names = [
-            server.label(),
+            place.label(),
             authority.clone(),
             format!("{authority} demo"),
             format!("{authority} paired"),
@@ -105,7 +105,7 @@ impl Servers {
         let free = names.iter().find(|name| {
             self.servers
                 .get(name.as_str())
-                .is_none_or(|paired| paired.same_place(server))
+                .is_none_or(|paired| paired.place() == *place)
         });
         free.cloned().unwrap_or(authority)
     }
@@ -178,6 +178,7 @@ mod tests {
             host: host.to_owned(),
             port: 7878,
             fingerprint: Fingerprint::of(host.as_bytes()),
+            device: crate::ipc::DeviceId::default(),
             token: crate::ipc::Token::new("t".to_owned()),
         })
     }
@@ -216,12 +217,12 @@ mod tests {
             host: "box".to_owned(),
             port: 7979,
         });
-        assert_eq!(servers.name_for(&demo), "box");
+        assert_eq!(servers.name_for(&demo.place()), "box");
         servers
-            .pair(servers.name_for(&demo), demo.clone())
+            .pair(servers.name_for(&demo.place()), demo.clone())
             .expect("a free name");
-        assert_eq!(servers.name_for(&pairing("box")), "box:7878");
-        assert_eq!(servers.name_for(&demo), "box");
+        assert_eq!(servers.name_for(&pairing("box").place()), "box:7878");
+        assert_eq!(servers.name_for(&demo.place()), "box");
         // A demo where an edualcd was paired doesn't take its name, nor its token's place.
         let mut servers = Servers::default();
         servers
@@ -231,12 +232,12 @@ mod tests {
             host: "box".to_owned(),
             port: 7878,
         });
-        assert_eq!(servers.name_for(&there), "box:7878");
+        assert_eq!(servers.name_for(&there.place()), "box:7878");
         servers
-            .pair(servers.name_for(&there), there.clone())
+            .pair(servers.name_for(&there.place()), there.clone())
             .expect("a free name");
-        assert_eq!(servers.name_for(&pairing("box")), "box");
-        assert_eq!(servers.name_for(&there), "box:7878");
+        assert_eq!(servers.name_for(&pairing("box").place()), "box");
+        assert_eq!(servers.name_for(&there.place()), "box:7878");
     }
 
     #[test]

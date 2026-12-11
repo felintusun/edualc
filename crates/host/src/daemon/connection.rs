@@ -8,8 +8,10 @@ use tokio::sync::mpsc;
 
 use crate::ids::SessionId;
 use crate::ipc::{
-    self, Act, ActId, Deframer, FromDaemon, Generation, HostedId, StartFailure, ToDaemon,
+    self, Act, ActId, Deframer, DeviceId, DevicesRefused, FromDaemon, Generation, HostedId,
+    StartFailure, ToDaemon,
 };
+use crate::net::Devices;
 use crate::provider::Launch;
 use crate::sessions::ClaudeHome;
 use crate::{files, sessions, settings, snapshots};
@@ -26,8 +28,10 @@ pub(super) struct Shared {
     pub(super) defaults_keeper: mpsc::Sender<files::DefaultChange>,
     pub(super) catalog: files::Catalog,
     pub(super) claude: ClaudeHome,
+    /// The keeper of the devices that joined, or why this daemon has none.
+    pub(super) devices: Result<Devices, DevicesRefused>,
 }
-use super::{HELLO, Line, QUEUE, keep, tell};
+use super::{Caller, HELLO, Line, QUEUE, keep, tell};
 
 /// Serves a window's connection by the socket, pumping its two directions into a [`Line`].
 pub(super) async fn window(channel: ipc::AsyncChannel, id: WindowId, shared: Shared) {
@@ -65,6 +69,7 @@ pub(super) async fn window_over(line: Line, id: WindowId, shared: Shared) {
     let Line {
         mut requests,
         outbox,
+        caller,
     } = line;
     match tokio::time::timeout(HELLO, requests.recv()).await {
         Ok(Some(ToDaemon::Hello { protocol })) => {
@@ -99,10 +104,50 @@ pub(super) async fn window_over(line: Line, id: WindowId, shared: Shared) {
             return;
         }
     }
-    let connection = Connection::new(id)
+    let connection = Connection::new(id, caller)
         .event_loop(requests, outbox, shared)
         .await;
     tracing::info!(window = ?connection.id, "a window's connection ended");
+}
+
+/// Asks the devices' keeper what a window asked of it, or tells why there is none to ask, and
+/// answers the window.
+pub(super) async fn manage(
+    devices: Result<Devices, DevicesRefused>,
+    request: ActId,
+    ask: DevicesAsk,
+    outbox: mpsc::Sender<FromDaemon>,
+) {
+    let answer = match ask {
+        DevicesAsk::List => {
+            let listed = match &devices {
+                Ok(devices) => devices.list().await,
+                Err(refused) => Err(refused.clone()),
+            };
+            FromDaemon::Answer {
+                request,
+                answer: ipc::Answer::Devices(listed),
+            }
+        }
+        DevicesAsk::Invite => {
+            let result = match &devices {
+                Ok(devices) => devices.invite().await,
+                Err(refused) => Err(refused.clone()),
+            };
+            FromDaemon::Invited { request, result }
+        }
+        DevicesAsk::Forget(device) => {
+            let forgotten = match &devices {
+                Ok(devices) => devices.forget(device).await,
+                Err(refused) => Err(refused.clone()),
+            };
+            FromDaemon::Done {
+                request,
+                result: forgotten.map_err(ipc::ActFailure::from),
+            }
+        }
+    };
+    tell(&outbox, answer).await;
 }
 
 /// Writes what is queued for a window, until everything that could queue more is gone.
@@ -146,6 +191,18 @@ pub(super) enum Effect {
         path: PathBuf,
         mark: snapshots::Mark,
     },
+    /// For the devices' keeper, answered to the window.
+    Devices { request: ActId, ask: DevicesAsk },
+    /// Refused: only a window on this machine manages the devices.
+    DevicesNotHere { request: ActId, ask: DevicesAsk },
+}
+
+/// What a window asks of the devices' keeper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DevicesAsk {
+    List,
+    Invite,
+    Forget(DeviceId),
 }
 
 /// What a window asks of the hub, by its keys.
@@ -215,18 +272,29 @@ impl WindowId {
     }
 }
 
-/// A window: the keys it shows sessions under, and the line it is sending each in pieces.
+/// A window: where it is, the keys it shows sessions under, and the line it is sending each in
+/// pieces.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Connection {
     pub(super) id: WindowId,
+    caller: Caller,
     pub(super) keys: BTreeMap<Generation, String>,
 }
 
 impl Connection {
-    pub(super) fn new(id: WindowId) -> Self {
+    pub(super) fn new(id: WindowId, caller: Caller) -> Self {
         Self {
             id,
+            caller,
             keys: BTreeMap::new(),
+        }
+    }
+
+    /// Returns what an ask of the devices comes to from this window.
+    fn devices(&self, request: ActId, ask: DevicesAsk) -> Vec<Effect> {
+        match self.caller {
+            Caller::ThisMachine => vec![Effect::Devices { request, ask }],
+            Caller::Device(_) | Caller::Demo => vec![Effect::DevicesNotHere { request, ask }],
         }
     }
 
@@ -243,6 +311,7 @@ impl Connection {
             defaults_keeper,
             catalog,
             claude,
+            devices,
         } = shared;
         let window = self.id;
         if hub
@@ -325,6 +394,13 @@ impl Connection {
                     }
                     Effect::Refuse { key, failure } => {
                         tell(&outbox, FromDaemon::Failed { key, failure }).await;
+                    }
+                    Effect::Devices { request, ask } => {
+                        tokio::spawn(manage(devices.clone(), request, ask, outbox.clone()));
+                    }
+                    Effect::DevicesNotHere { request, ask } => {
+                        let refused = Err(DevicesRefused::NotThisMachine);
+                        manage(refused, request, ask, outbox.clone()).await;
                     }
                     Effect::Looked { session } => {
                         keep(&keeper, snapshots::Job::Looked { session }).await;
@@ -470,8 +546,20 @@ impl Connection {
                 backend,
                 change,
             }],
+            ToDaemon::Act {
+                request,
+                act: Act::Invite,
+            } => self.devices(request, DevicesAsk::Invite),
+            ToDaemon::Act {
+                request,
+                act: Act::ForgetDevice(device),
+            } => self.devices(request, DevicesAsk::Forget(device)),
             ToDaemon::Act { request, act } => vec![Effect::Act { request, act }],
             ToDaemon::ShutDown => vec![Effect::Hub(Ask::ShutDown)],
+            ToDaemon::Read {
+                request,
+                read: ipc::Read::Devices,
+            } => self.devices(request, DevicesAsk::List),
             ToDaemon::Read { request, read } => vec![Effect::Read { request, read }],
             ToDaemon::ChangeSettings(change) => vec![Effect::ChangeSettings(change)],
             ToDaemon::Watch { watched, target } => {

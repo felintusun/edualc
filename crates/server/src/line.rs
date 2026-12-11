@@ -1,12 +1,12 @@
-//! The page's line to edualcd: a WebSocket at `/api/line`, its first frame the token.
+//! The page's line to edualcd: a WebSocket at `/api/line`, its first frame the page's opening
+//! (its proof as a device, or a join code).
 
 #[cfg(feature = "web")]
-pub use web::open;
+pub use web::{join, open};
 
 #[cfg(feature = "web")]
 mod web {
-    use edualc_core::ipc::pairing::Fingerprint;
-    use edualc_core::ipc::{self, Auth, Deframer, FromDaemon, ToDaemon, Token};
+    use edualc_core::ipc::{self, Deframer, FromDaemon, Join, Joined, Opening, ToDaemon};
     use futures_util::stream::{SplitSink, SplitStream};
     use futures_util::{SinkExt, StreamExt};
     use gloo_net::websocket::Message;
@@ -21,12 +21,21 @@ mod web {
         deframer: Deframer<FromDaemon>,
     }
 
-    /// Opens the line on the page's own server, and proves its token bound to protocol and
-    /// certificate fingerprint.
-    pub async fn open(
-        token: &str,
-        fingerprint: Option<Fingerprint>,
-    ) -> Result<(Sender, Receiver), String> {
+    /// Joins the page's own server as a new device with `join`, and returns its id and token.
+    pub async fn join(join: Join) -> Result<Joined, String> {
+        let (_sender, mut receiver) = open(&Opening::Join(join)).await?;
+        match receiver.stream.next().await {
+            Some(Ok(Message::Bytes(bytes))) => {
+                ipc::deframe::<Joined>(&bytes).map_err(|error| error.to_string())
+            }
+            Some(Ok(Message::Text(_))) | Some(Err(_)) | None => {
+                Err("edualcd refused the join code: it was used or it expired".to_owned())
+            }
+        }
+    }
+
+    /// Opens the line on the page's own server, and says `opening` first.
+    pub async fn open(opening: &Opening) -> Result<(Sender, Receiver), String> {
         let location = web_sys::window().ok_or("no window")?.location();
         let host = location
             .host()
@@ -39,15 +48,10 @@ mod web {
         let socket = WebSocket::open(&url).map_err(|error| error.to_string())?;
         let (sink, stream) = socket.split();
         let mut sender = Sender(sink);
-        let auth = ipc::frame(&Auth::bind(
-            &Token::new(token.to_owned()),
-            ipc::PROTOCOL,
-            fingerprint,
-        ))
-        .map_err(|error| error.to_string())?;
+        let opening = ipc::frame(opening).map_err(|error| error.to_string())?;
         sender
             .0
-            .send(Message::Bytes(auth))
+            .send(Message::Bytes(opening))
             .await
             .map_err(|error| error.to_string())?;
         Ok((

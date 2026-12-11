@@ -30,6 +30,8 @@ pub enum Error {
     BadAddress(#[from] crate::ipc::pairing::NotABluetoothAddress),
     #[error("couldn't register edualcd's Bluetooth RFCOMM profile with BlueZ: {0}")]
     Register(#[source] zbus::Error),
+    #[error("no runtime to ask BlueZ with: {0}")]
+    Runtime(#[source] std::io::Error),
 }
 
 type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>>;

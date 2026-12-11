@@ -3,27 +3,29 @@
 
 #[cfg(target_os = "linux")]
 pub mod bluetooth;
+mod devices;
 mod line;
 mod listener;
 pub mod state;
 #[cfg(target_os = "linux")]
 mod stream;
 
+pub use devices::Devices;
+pub(crate) use devices::Kept;
 pub use line::{Access, router};
 pub use listener::{serve, serve_plain};
 
-/// What the daemon's network side is told: where to listen, with what TLS, its certificate
-/// fingerprint, and the token a line must prove knowledge of.
+/// What the daemon's network side is told: where to listen, with what TLS, and its
+/// certificate's fingerprint, which a device's proof covers.
 pub struct Config {
     pub listen: std::net::SocketAddr,
     pub tls: rustls::ServerConfig,
     pub fingerprint: crate::ipc::pairing::Fingerprint,
-    pub token: crate::ipc::Token,
     /// What else is served over the same connections: a page and its files.
     pub page: Option<axum::Router>,
 }
 
-/// Where it listens; neither the TLS nor the token.
+/// Where it listens; not the TLS.
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Config")
@@ -32,15 +34,14 @@ impl std::fmt::Debug for Config {
     }
 }
 
-/// What the daemon's Bluetooth RFCOMM side is told: its TLS configuration, certificate
-/// fingerprint, and the token a line must prove knowledge of.
+/// What the daemon's Bluetooth RFCOMM side is told: its TLS configuration and its
+/// certificate's fingerprint.
 pub struct BluetoothConfig {
     pub tls: rustls::ServerConfig,
     pub fingerprint: crate::ipc::pairing::Fingerprint,
-    pub token: crate::ipc::Token,
 }
 
-/// Neither the TLS key nor the token.
+/// Not the TLS key.
 impl std::fmt::Debug for BluetoothConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("BluetoothConfig")

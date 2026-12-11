@@ -12,9 +12,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::app::Event;
 use crate::ids::SessionId;
-use crate::ipc::pairing::Server;
+use crate::ipc::pairing::{Endpoint, Invitation, Server};
 use crate::ipc::{
-    self, ActId, Answer, Deframer, FromDaemon, PROTOCOL, Read, ToDaemon, bluetooth, stream, ws,
+    self, ActId, Answer, Deframer, DeviceName, FromDaemon, Join, PROTOCOL, Read, ToDaemon,
+    bluetooth, stream, ws,
 };
 use crate::link::{self, Greeting, Inbox, Link, NotGreeted, QUEUE};
 use crate::sessions::Saved;
@@ -43,6 +44,8 @@ pub enum Error {
     Ungreeted(#[from] NotGreeted),
     #[error("edualcd answered another question")]
     Unanswered,
+    #[error("this machine has no name to join edualcd by")]
+    Unnamed,
 }
 
 impl Error {
@@ -50,9 +53,20 @@ impl Error {
     /// window's token or version, or shows another certificate.
     fn passes(&self) -> bool {
         match self {
-            Self::Line(ws::Error::Token | ws::Error::Version(_) | ws::Error::Certificate(_))
-            | Self::Stream(stream::Error::Certificate(_) | stream::Error::Unsupported)
-            | Self::Ungreeted(_) => false,
+            Self::Line(
+                ws::Error::Token
+                | ws::Error::CodeRefused
+                | ws::Error::Version(_)
+                | ws::Error::Certificate(_),
+            )
+            | Self::Stream(
+                stream::Error::Certificate(_)
+                | stream::Error::Unsupported
+                | stream::Error::CodeRefused
+                | stream::Error::Refused,
+            )
+            | Self::Ungreeted(_)
+            | Self::Unnamed => false,
             Self::Line(_) | Self::Stream(_) | Self::Runtime(_) | Self::Unanswered => true,
         }
     }
@@ -201,7 +215,8 @@ impl Connected {
                     | FromDaemon::Spawned { .. }
                     | FromDaemon::HostedPeek { .. }
                     | FromDaemon::Waking { .. }
-                    | FromDaemon::Woke { .. }) => early.push(message),
+                    | FromDaemon::Woke { .. }
+                    | FromDaemon::Invited { .. }) => early.push(message),
                 }
             }
         };
@@ -236,6 +251,39 @@ pub fn connect(server: &Server) -> Result<Connected, Error> {
         server: server.clone(),
         early: Vec::new(),
     })
+}
+
+/// Joins edualcd, by this machine's name, with the code `invitation` holds, and returns the
+/// server to reach it by from then on. Blocking: on a thread of the window's own.
+///
+/// # Errors
+///
+/// `CodeRefused` of [`ws::Error`] or [`stream::Error`] if edualcd didn't take the code,
+/// [`Error::Unnamed`] if this machine has no name to join by, and as [`connect`] fails
+/// otherwise.
+pub fn join(invitation: Invitation) -> Result<Server, Error> {
+    let name = DeviceName::of_this_machine().ok_or(Error::Unnamed)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(Error::Runtime)?;
+    let join = Join {
+        protocol: PROTOCOL,
+        code: invitation.code.clone(),
+        name,
+    };
+    let joined = runtime.block_on(async {
+        match &invitation.endpoint {
+            Endpoint::Network { host, port } => {
+                Ok::<_, Error>(ws::join(host, *port, invitation.fingerprint, join).await?)
+            }
+            Endpoint::Bluetooth(address) => {
+                let rfcomm = bluetooth::connect(*address).await?;
+                Ok(stream::join(rfcomm, *address, invitation.fingerprint, join).await?)
+            }
+        }
+    })?;
+    Ok(invitation.joined(joined))
 }
 
 /// Goes through the handshakes and the token, then takes the hello and the sessions edualcd

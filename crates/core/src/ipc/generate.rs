@@ -32,6 +32,23 @@ pub(crate) fn system_time() -> impl ValueGenerator<Output = SystemTime> {
     produce::<u64>().map_gen(|seconds| UNIX_EPOCH + Duration::from_secs(seconds % LATEST_SECONDS))
 }
 
+/// Returns a generator of names a device may join by.
+pub(crate) fn device_name() -> impl ValueGenerator<Output = String> {
+    produce::<String>().map_gen(|text| {
+        let body: String = text
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .take(crate::ipc::DeviceName::LONGEST - 1)
+            .collect();
+        format!("d{body}")
+    })
+}
+
+/// Returns a generator of tokens and join codes.
+pub(crate) fn secret() -> impl ValueGenerator<Output = secrecy::SecretString> {
+    produce::<String>().map_gen(secrecy::SecretString::from)
+}
+
 /// Returns a generator of a path or the reason it wasn't read.
 pub(crate) fn path_result() -> impl ValueGenerator<Output = Result<PathBuf, String>> {
     produce::<Result<String, String>>().map_gen(|result| result.map(PathBuf::from))

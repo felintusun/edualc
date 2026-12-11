@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use dioxus::prelude::*;
 use edualc_core::ids::SessionId;
-use edualc_core::ipc::pairing::Server;
+use edualc_core::ipc::pairing::{Address, Invitation, Server};
 use edualc_core::ipc::servers::Servers;
 use edualc_core::line;
 use edualc_core::link::{Greeting, Link};
@@ -62,7 +62,9 @@ struct Kept {
 }
 
 impl Kept {
-    const SERVERS: &str = "servers.json";
+    /// Pairings made with join codes. Those kept before in `servers.json` hold no device and a
+    /// token no edualcd takes now: that file is left as it is, unread.
+    const SERVERS: &str = "pairings.json";
     const LAST: &str = "last-shown.json";
 
     /// Reads what was kept, asking Android beside the window; with why nothing was, if nothing
@@ -142,13 +144,22 @@ impl Kept {
     }
 }
 
-/// What the app asks to reach an edualcd.
+/// What the app asks to reach an edualcd, by the name it is kept as.
 #[derive(Debug, Clone, PartialEq)]
 struct Reach {
     name: String,
-    server: Server,
-    /// Paired anew: kept once reached.
-    keep: bool,
+    way: Way,
+}
+
+/// How an edualcd is reached.
+#[derive(Debug, Clone, PartialEq)]
+enum Way {
+    /// Paired before.
+    Listed(Server),
+    /// A demo's address, new: kept once reached.
+    Demo(Server),
+    /// Joined first with an invitation's code, once: kept once reached.
+    Invited(Invitation),
 }
 
 /// The app.
@@ -187,8 +198,7 @@ pub fn App() -> Element {
             match default {
                 Some((name, server)) => reaching(Reach {
                     name,
-                    server,
-                    keep: false,
+                    way: Way::Listed(server),
                 }),
                 None => stage.set(Stage::Choosing(problem)),
             }
@@ -266,25 +276,30 @@ fn Start(
     };
     let mut pair = move || {
         let Form { address, name } = form.peek().clone();
-        let server = match Server::parse(&address) {
-            Ok(server) => server,
+        let (way, place) = match Address::parse(&address) {
+            Ok(Address::Demo(demo)) => {
+                let server = Server::Demo(demo);
+                let place = server.place();
+                (Way::Demo(server), place)
+            }
+            Ok(Address::Invitation(invitation)) => {
+                let place = invitation.place();
+                (Way::Invited(invitation), place)
+            }
             Err(error) => return problem.set(Some(error.to_string())),
         };
         let named = name.trim().to_owned();
         let name = if named.is_empty() {
-            kept.peek().servers.name_for(&server)
+            kept.peek().servers.name_for(&place)
         } else {
             named
         };
-        if let Err(taken) = kept.peek().servers.free(&name, &server) {
+        // Checked before the join code is spent.
+        if let Err(taken) = kept.peek().servers.free(&name, &place) {
             return problem.set(Some(taken.to_string()));
         }
         problem.set(None);
-        reaching(Reach {
-            name,
-            server,
-            keep: true,
-        });
+        reaching(Reach { name, way });
     };
     let shown_problem = problem().or(said);
     let typed = form.read().clone();
@@ -314,7 +329,7 @@ fn Start(
                                         if server.is_demo() {
                                             "Its address goes."
                                         } else {
-                                            "Its token goes with it: pairing again takes edualcd --pair on its machine."
+                                            "Its token goes with it: pairing again takes edualcd --pair on its machine. Forget the phone in edualc's Settings there too."
                                         }
                                     }
                                 }
@@ -339,8 +354,7 @@ fn Start(
                                     onclick: move |_| {
                                         reaching(Reach {
                                             name: named.clone(),
-                                            server: server.clone(),
-                                            keep: false,
+                                            way: Way::Listed(server.clone()),
                                         })
                                     },
                                     Icon { icon: if server.is_demo() { Lucide::Sparkle } else { Lucide::SquareTerminal } }
@@ -369,7 +383,7 @@ fn Start(
             section { class: "start-section",
                 h2 { "Pair with an edualcd" }
                 p { class: "caption",
-                    "Start edualcd where Claude Code is to run (systemctl --user enable --now edualcd), and paste the address it prints there: edualcd --pair. It starts https:// and holds its token, which lets whoever has it run Claude Code as you: keep it as a password. A demo's address (edualcd --demo) starts http://; its line isn't encrypted."
+                    "Start edualcd where Claude Code is to run (systemctl --user enable --now edualcd), and paste the address it prints there: edualcd --pair. It starts https:// and holds a join code, good for one pairing within minutes. A demo's address (edualcd --demo) starts http://; its line isn't encrypted."
                 }
                 label { class: "start-label", r#for: "start-address", "Address" }
                 textarea {
@@ -381,7 +395,7 @@ fn Start(
                     autocomplete: "off",
                     "autocorrect": "off",
                     inputmode: "url",
-                    placeholder: "https://…:7878/#token=…&fingerprint=…",
+                    placeholder: "https://…:7878/#join=…&fingerprint=…",
                     // Set as it is drawn, not from here after: the WebView's text is the one
                     // typed, however fast.
                     initial_value: "{typed.address}",
@@ -423,15 +437,36 @@ struct Reached {
     cwd: Option<PathBuf>,
 }
 
-/// Reaches `server`, opens its line, and finds where the window opens: the session shown last
-/// there, if edualcd still keeps it, in the folder it was started in; else the projects.
+/// Why an edualcd wasn't reached, with the pairing a join made before, if one did: its code is
+/// spent, so it is kept all the same.
+struct Unreached {
+    joined: Option<Server>,
+    error: line::Error,
+}
+
+/// Reaches the edualcd `way` names, joining it first with an invitation, opens its line, and
+/// finds where the window opens: the session shown last there, if edualcd still keeps it, in
+/// the folder it was started in; else the projects. Returns the server reached with the line.
 /// Blocking: on a thread of its own.
 fn reached(
-    server: &Server,
+    way: Way,
     last: Option<SessionId>,
     events: async_channel::Sender<edualc_core::app::Event>,
-) -> Result<Reached, line::Error> {
-    let mut connected = line::connect(server)?;
+) -> Result<(Server, Reached), Unreached> {
+    let (server, joined) = match way {
+        Way::Listed(server) | Way::Demo(server) => (server, false),
+        Way::Invited(invitation) => {
+            let server = line::join(invitation).map_err(|error| Unreached {
+                joined: None,
+                error,
+            })?;
+            (server, true)
+        }
+    };
+    let mut connected = line::connect(&server).map_err(|error| Unreached {
+        joined: joined.then(|| server.clone()),
+        error,
+    })?;
     let home = connected.greeting.home.clone();
     let (resume, cwd) = match last {
         Some(id) => match connected.saved(&id) {
@@ -447,12 +482,13 @@ fn reached(
         None => (None, None),
     };
     let (link, greeting) = line::run(connected, events);
-    Ok(Reached {
+    let reached = Reached {
         link,
         greeting,
         resume,
         cwd,
-    })
+    };
+    Ok((server, reached))
 }
 
 /// Reaches the edualcd `asked` names on a thread (it blocks), and runs the window on its line
@@ -467,18 +503,22 @@ fn reach(
     mut attempt: Signal<u32>,
     asked: Reach,
 ) {
-    let Reach { name, server, keep } = asked;
+    let Reach { name, way } = asked;
+    let keep = match way {
+        Way::Listed(_) => false,
+        Way::Demo(_) | Way::Invited(_) => true,
+    };
     attempt += 1;
     let this = *attempt.peek();
     stage.set(Stage::Reaching(name.clone()));
     spawn(async move {
         let (events, received) = async_channel::unbounded();
         let (answer, answered) = async_channel::bounded(1);
-        let (to, last, line_events) = (server.clone(), kept.peek().last_on(&name), events.clone());
+        let (last, line_events) = (kept.peek().last_on(&name), events.clone());
         // The line's runtime is made and ended on threads of its own, never in this task.
         std::thread::spawn(move || {
             if answer
-                .send_blocking(reached(&to, last, line_events))
+                .send_blocking(reached(way, last, line_events))
                 .is_err()
             {
                 tracing::debug!("the app ended as edualcd answered");
@@ -486,17 +526,42 @@ fn reach(
         });
         let answer = answered.recv().await;
         if *attempt.peek() != this {
-            // Given up on: dropped, its line ends.
+            // Given up on: dropped, its line ends. A device that joined meanwhile is left for
+            // you to forget in edualc's Settings on edualcd's machine.
             return;
         }
-        let Reached {
-            link,
-            greeting,
-            resume,
-            cwd,
-        } = match answer {
+        let (
+            server,
+            Reached {
+                link,
+                greeting,
+                resume,
+                cwd,
+            },
+        ) = match answer {
             Ok(Ok(reached)) => reached,
-            Ok(Err(error)) => {
+            Ok(Err(Unreached {
+                joined: Some(server),
+                error,
+            })) => {
+                let paired = kept.write().servers.pair(name.clone(), server);
+                let said = match paired {
+                    Ok(()) => {
+                        form.set(Form::default());
+                        if let Some(problem) = kept.peek().save() {
+                            tracing::warn!(%problem, "the paired edualcds weren't kept");
+                        }
+                        format!("{name} is paired, but wasn't reached: {error}")
+                    }
+                    Err(taken) => taken.to_string(),
+                };
+                stage.set(Stage::Choosing(Some(said)));
+                return;
+            }
+            Ok(Err(Unreached {
+                joined: None,
+                error,
+            })) => {
                 stage.set(Stage::Choosing(Some(format!("{name}: {error}"))));
                 return;
             }

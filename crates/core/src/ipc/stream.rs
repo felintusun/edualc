@@ -13,8 +13,8 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
 use super::frame::HEARTBEAT;
-use super::pairing::BluetoothPairing;
-use super::{Auth, Deframer};
+use super::pairing::{BluetoothAddress, BluetoothPairing, Fingerprint};
+use super::{Admission, Auth, Deframer, Join, Joined, Opening};
 
 /// How long the TLS handshake and auth send may take once the underlying byte stream is open.
 const HANDSHAKE: Duration = Duration::from_secs(15);
@@ -33,8 +33,7 @@ pub enum Error {
     Slow(String),
     #[error(
         "edualcd at {0} shows another certificate than the one paired with: if it was made anew, \
-         pair again with the address `edualcd --pair --bluetooth` prints; if not, something \
-         stands between"
+         pair again with the address `edualcd --pair` prints; if not, something stands between"
     )]
     Certificate(String),
     #[error("the line: {0}")]
@@ -45,6 +44,13 @@ pub enum Error {
     Closed,
     #[error("Bluetooth connections aren't supported on this platform yet")]
     Unsupported,
+    #[error("edualcd refused the join code: it was used or it expired; pair with a new one")]
+    CodeRefused,
+    #[error(
+        "edualcd doesn't know this device any more: pair again with the address `edualcd \
+         --pair` prints"
+    )]
+    Refused,
     #[error(
         "{0} doesn't offer edualcd's Bluetooth service: is `edualcd --bluetooth` running there, \
          and are the two machines paired?"
@@ -65,18 +71,89 @@ fn server_name() -> ServerName<'static> {
     ServerName::try_from("edualcd").expect("edualcd is a DNS name")
 }
 
-/// Wraps an already-connected byte stream in TLS pinned to `pairing.fingerprint`, and sends the
-/// HMAC [`Auth`] frame.
+/// Wraps an already-connected byte stream in TLS pinned to `pairing.fingerprint`, shows the
+/// device's proof, and returns the line once edualcd let it in.
 ///
 /// # Errors
 ///
-/// Fails on TLS handshake failure, certificate mismatch, timeout, or I/O error.
+/// [`Error::Refused`] if edualcd doesn't take the device's proof; fails as well on TLS handshake
+/// failure, certificate mismatch, timeout, or I/O error.
 pub async fn connect<S>(stream: S, pairing: &BluetoothPairing) -> Result<TlsStream<S>, Error>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let authority = pairing.address.to_string();
-    tokio::time::timeout(HANDSHAKE, handshake(stream, pairing, &authority))
+    let opening = Opening::Device(Auth::bind(
+        pairing.device,
+        &pairing.token,
+        super::PROTOCOL,
+        pairing.fingerprint,
+    ));
+    let opened = async {
+        let mut tls = handshake(stream, pairing.fingerprint, &opening, &authority).await?;
+        match admission(&mut tls).await? {
+            Admission::In => Ok(tls),
+            Admission::Refused => Err(Error::Refused),
+        }
+    };
+    tokio::time::timeout(HANDSHAKE, opened)
+        .await
+        .map_err(|_late| Error::Slow(authority))?
+}
+
+/// Reads the frame edualcd answers a device's proof with, a byte at a time, so that nothing
+/// after it is taken from the line: what edualcd says next may follow at once. Heartbeats
+/// before it are passed over.
+async fn admission<S>(stream: &mut S) -> Result<Admission, Error>
+where
+    S: AsyncRead + Unpin,
+{
+    // The frame of either answer is a few bytes.
+    const LONGEST: usize = 16;
+    let mut frame = Vec::new();
+    loop {
+        let byte = stream.read_u8().await.map_err(|error| {
+            if error.kind() == io::ErrorKind::UnexpectedEof {
+                Error::Closed
+            } else {
+                Error::Io(error)
+            }
+        })?;
+        match byte {
+            0 if frame.is_empty() => {}
+            0 => return Ok(super::deframe(&frame)?),
+            _ if frame.len() >= LONGEST => return Err(super::Error::Oversized.into()),
+            _ => frame.push(byte),
+        }
+    }
+}
+
+/// Joins edualcd as a new device over an already-connected byte stream to `address`, in TLS
+/// pinned to `fingerprint`: shows it `join` and returns the device's id and token.
+///
+/// # Errors
+///
+/// [`Error::CodeRefused`] if edualcd hung up rather than take the code, and as [`connect`]
+/// fails otherwise.
+pub async fn join<S>(
+    stream: S,
+    address: BluetoothAddress,
+    fingerprint: Fingerprint,
+    join: Join,
+) -> Result<Joined, Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let authority = address.to_string();
+    let joined = async {
+        let mut tls = handshake(stream, fingerprint, &Opening::Join(join), &authority).await?;
+        let mut buffer = vec![0; READ_BUFFER];
+        match recv(&mut tls, &mut Deframer::default(), &mut buffer).await {
+            Err(Error::Closed) => Err(Error::CodeRefused),
+            answered => answered,
+        }
+    };
+    tokio::time::timeout(HANDSHAKE, joined)
         .await
         .map_err(|_late| Error::Slow(authority))?
 }
@@ -89,21 +166,23 @@ fn connector(config: rustls::ClientConfig) -> TlsConnector {
     TlsConnector::from(std::sync::Arc::new(config))
 }
 
+/// Wraps `stream` in TLS trusting the certificate whose SHA-256 is `pinned` alone, and says
+/// `opening` first.
 async fn handshake<S>(
     stream: S,
-    pairing: &BluetoothPairing,
+    pinned: Fingerprint,
+    opening: &Opening,
     authority: &str,
 ) -> Result<TlsStream<S>, Error>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let connector = connector(super::tls::client(pairing.fingerprint));
+    let connector = connector(super::tls::client(pinned));
     let mut tls = connector
         .connect(server_name(), stream)
         .await
         .map_err(|error| refused_certificate(error, authority))?;
-    let auth = Auth::bind(&pairing.token, super::PROTOCOL, Some(pairing.fingerprint));
-    send(&mut tls, &auth).await?;
+    send(&mut tls, opening).await?;
     Ok(tls)
 }
 
@@ -195,8 +274,7 @@ mod tests {
     use tokio_rustls::TlsAcceptor;
 
     use super::*;
-    use crate::ipc::pairing::{BluetoothAddress, Fingerprint};
-    use crate::ipc::{FromDaemon, PROTOCOL, ToDaemon, Token};
+    use crate::ipc::{DeviceId, DeviceName, FromDaemon, JoinCode, PROTOCOL, ToDaemon, Token};
 
     fn self_signed() -> (Vec<u8>, Vec<u8>, Fingerprint) {
         let cert = rcgen::generate_simple_self_signed(vec!["edualcd".to_owned()])
@@ -219,9 +297,11 @@ mod tests {
     async fn tls_stream_authenticates_and_ignores_heartbeats() {
         let (cert, key, fingerprint) = self_signed();
         let token = Token::new("bt-secret-token".to_owned());
+        let device = DeviceId::default().next();
         let pairing = BluetoothPairing {
             address: BluetoothAddress::new([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]),
             fingerprint,
+            device,
             token: token.clone(),
         };
         let server_tls = crate::ipc::tls::server(cert, key).expect("server tls");
@@ -230,12 +310,17 @@ mod tests {
 
         let server = tokio::spawn(async move {
             let mut tls = acceptor.accept(server_io).await.expect("tls accept");
-            let mut deframer = Deframer::<Auth>::default();
+            let mut deframer = Deframer::<Opening>::default();
             let mut buf = [0u8; 1024];
-            let auth = recv(&mut tls, &mut deframer, &mut buf)
+            let opening = recv(&mut tls, &mut deframer, &mut buf)
                 .await
-                .expect("auth frame");
-            assert!(auth.verifies(&token, PROTOCOL, Some(fingerprint)));
+                .expect("opening frame");
+            let Opening::Device(auth) = opening else {
+                panic!("the device didn't show its proof: {opening:?}");
+            };
+            assert_eq!(auth.device, device);
+            assert!(auth.verifies(&token, PROTOCOL, fingerprint));
+            send(&mut tls, &Admission::In).await.expect("let in");
 
             send_heartbeat(&mut tls).await.expect("heartbeat");
             send(&mut tls, &FromDaemon::Hosted(Vec::new()))
@@ -271,6 +356,7 @@ mod tests {
         let pairing = BluetoothPairing {
             address: BluetoothAddress::new([1, 2, 3, 4, 5, 6]),
             fingerprint: Fingerprint::of(b"wrong-certificate"),
+            device: DeviceId::default(),
             token: Token::new("t".to_owned()),
         };
         let server_tls = crate::ipc::tls::server(cert, key).expect("server tls");
@@ -283,5 +369,94 @@ mod tests {
             server.await.expect("server ended"),
             "the handshake went through"
         );
+    }
+
+    fn joining() -> Join {
+        Join {
+            protocol: PROTOCOL,
+            code: JoinCode::new("a join code".to_owned()),
+            name: DeviceName::parse("phone").expect("a device name"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_join_code_is_traded_for_the_device_and_its_token() {
+        let (cert, key, fingerprint) = self_signed();
+        let acceptor = acceptor(crate::ipc::tls::server(cert, key).expect("server tls"));
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let joined = Joined {
+            device: DeviceId::default().next(),
+            token: Token::new("the device's own token".to_owned()),
+        };
+        let answer = joined.clone();
+        let server = tokio::spawn(async move {
+            let mut tls = acceptor.accept(server_io).await.expect("tls accept");
+            let mut buffer = [0u8; 1024];
+            let opening: Opening = recv(&mut tls, &mut Deframer::default(), &mut buffer)
+                .await
+                .expect("opening frame");
+            send(&mut tls, &answer).await.expect("joined");
+            opening
+        });
+
+        let address = BluetoothAddress::new([1, 2, 3, 4, 5, 6]);
+        let got = join(client_io, address, fingerprint, joining())
+            .await
+            .expect("joined");
+        assert_eq!(got, joined);
+        assert_eq!(
+            server.await.expect("server ended"),
+            Opening::Join(joining())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_code_is_told_apart_from_a_lost_line() {
+        let (cert, key, fingerprint) = self_signed();
+        let acceptor = acceptor(crate::ipc::tls::server(cert, key).expect("server tls"));
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let server = tokio::spawn(async move {
+            let mut tls = acceptor.accept(server_io).await.expect("tls accept");
+            let mut buffer = [0u8; 1024];
+            let _opening: Opening = recv(&mut tls, &mut Deframer::default(), &mut buffer)
+                .await
+                .expect("opening frame");
+            tls.shutdown().await.expect("hung up");
+        });
+
+        let address = BluetoothAddress::new([1, 2, 3, 4, 5, 6]);
+        let err = join(client_io, address, fingerprint, joining())
+            .await
+            .expect_err("the code was refused");
+        assert!(matches!(err, Error::CodeRefused), "{err:?}");
+        server.await.expect("server ended");
+    }
+
+    #[tokio::test]
+    async fn a_refused_device_is_told_apart_from_a_lost_line() {
+        let (cert, key, fingerprint) = self_signed();
+        let acceptor = acceptor(crate::ipc::tls::server(cert, key).expect("server tls"));
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let server = tokio::spawn(async move {
+            let mut tls = acceptor.accept(server_io).await.expect("tls accept");
+            let mut buffer = [0u8; 1024];
+            let _opening: Opening = recv(&mut tls, &mut Deframer::default(), &mut buffer)
+                .await
+                .expect("opening frame");
+            send(&mut tls, &Admission::Refused).await.expect("refused");
+            tls.shutdown().await.expect("hung up");
+        });
+
+        let pairing = BluetoothPairing {
+            address: BluetoothAddress::new([1, 2, 3, 4, 5, 6]),
+            fingerprint,
+            device: DeviceId::default().next(),
+            token: Token::new("forgotten".to_owned()),
+        };
+        let err = connect(client_io, &pairing)
+            .await
+            .expect_err("the device was refused");
+        assert!(matches!(err, Error::Refused), "{err:?}");
+        server.await.expect("server ended");
     }
 }

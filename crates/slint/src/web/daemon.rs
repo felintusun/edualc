@@ -13,7 +13,9 @@ use crate::demo::script::{Session, Sink};
 use crate::demo::world as demo;
 use crate::external::wire::ControlRequest;
 use crate::ids::SessionId;
-use crate::ipc::{Act, ActFailure, ActId, Answer, Assembler, Generation, Place, Read, ToDaemon};
+use crate::ipc::{
+    Act, ActFailure, ActId, Answer, Assembler, DevicesRefused, Generation, Place, Read, ToDaemon,
+};
 
 /// Maximum chat turns retained in memory per browser session (system message + 24 turns).
 const MAX_HISTORY_MESSAGES: usize = 25;
@@ -214,6 +216,8 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
             state: Err("The browser demo keeps nothing.".to_owned()),
         }),
         Read::MarkdownFile { path, .. } => Answer::MarkdownFile(demo::markdown_file(&path)),
+        // No device joins the browser demo.
+        Read::Devices => Answer::Devices(Err(DevicesRefused::NotThisMachine)),
     };
     let event = Event::Answered {
         request,
@@ -273,13 +277,20 @@ fn acted(events: &Sender<Event>, request: ActId, act: Act) {
                 "the browser demo deletes no sessions".to_owned(),
             )),
         },
-        // Not answered.
-        Act::ChangesLooked { .. } | Act::MarkReviewed { .. } | Act::UnmarkReviewed { .. } => {
+        // Not answered; and a window asks for no join code, nor does the page.
+        Act::ChangesLooked { .. }
+        | Act::MarkReviewed { .. }
+        | Act::UnmarkReviewed { .. }
+        | Act::Invite => {
             return;
         }
         Act::TrustForClaudeCode { .. } => Event::Acted {
             request,
             result: Ok(()),
+        },
+        Act::ForgetDevice(_) => Event::Acted {
+            request,
+            result: Err(DevicesRefused::NotThisMachine.into()),
         },
     };
     if events.try_send(event).is_err() {

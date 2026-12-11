@@ -100,7 +100,9 @@ pub(super) async fn act_for(
         | Act::MarkReviewed { .. }
         | Act::UnmarkReviewed { .. }
         | Act::SetProgramDefault { .. }
-        | Act::DeleteSession { .. } => {}
+        | Act::DeleteSession { .. }
+        | Act::Invite
+        | Act::ForgetDevice(_) => {}
     }
 }
 

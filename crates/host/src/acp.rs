@@ -919,7 +919,8 @@ fn spawn_in_daemon(
             | FromDaemon::TurnChanged { .. }
             | FromDaemon::Spawned { .. }
             | FromDaemon::Waking { .. }
-            | FromDaemon::Woke { .. } => {}
+            | FromDaemon::Woke { .. }
+            | FromDaemon::Invited { .. } => {}
         }
     }
 }
