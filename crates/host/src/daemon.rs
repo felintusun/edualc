@@ -286,7 +286,8 @@ async fn serve(
     let mut sessions = actors.sessions.clone();
     let mut windows = JoinSet::new();
     let mut last_window = WindowId::default();
-    let mut quiet_since = Some(Instant::now());
+    // One that serves the network or Bluetooth waits for its windows, however long.
+    let mut quiet_since = (!lingers).then(Instant::now);
     loop {
         let idle = async {
             match quiet_since {
