@@ -30,6 +30,7 @@ pub(super) struct Shared {
     pub(super) claude: ClaudeHome,
     /// The keeper of the devices that joined, or why this daemon has none.
     pub(super) devices: Result<Devices, DevicesRefused>,
+    pub(super) serving: ipc::Serving,
 }
 use super::{Caller, HELLO, Line, QUEUE, keep, tell};
 
@@ -195,6 +196,8 @@ pub(super) enum Effect {
     Devices { request: ActId, ask: DevicesAsk },
     /// Refused: only a window on this machine manages the devices.
     DevicesNotHere { request: ActId, ask: DevicesAsk },
+    /// Answered to the window: what this daemon serves.
+    Serving { request: ActId },
 }
 
 /// What a window asks of the devices' keeper.
@@ -312,6 +315,7 @@ impl Connection {
             catalog,
             claude,
             devices,
+            serving,
         } = shared;
         let window = self.id;
         if hub
@@ -401,6 +405,10 @@ impl Connection {
                     Effect::DevicesNotHere { request, ask } => {
                         let refused = Err(DevicesRefused::NotThisMachine);
                         manage(refused, request, ask, outbox.clone()).await;
+                    }
+                    Effect::Serving { request } => {
+                        let answer = ipc::Answer::Serving(serving);
+                        tell(&outbox, FromDaemon::Answer { request, answer }).await;
                     }
                     Effect::Looked { session } => {
                         keep(&keeper, snapshots::Job::Looked { session }).await;
@@ -560,6 +568,10 @@ impl Connection {
                 request,
                 read: ipc::Read::Devices,
             } => self.devices(request, DevicesAsk::List),
+            ToDaemon::Read {
+                request,
+                read: ipc::Read::Serving,
+            } => vec![Effect::Serving { request }],
             ToDaemon::Read { request, read } => vec![Effect::Read { request, read }],
             ToDaemon::ChangeSettings(change) => vec![Effect::ChangeSettings(change)],
             ToDaemon::Watch { watched, target } => {

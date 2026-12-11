@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::daemon::Line;
 use crate::ipc::{
     Act, ActFailure, ActId, Answer, DevicesRefused, FromDaemon, Generation, PROTOCOL, Place, Read,
-    StartFailure, ToDaemon,
+    Serving, StartFailure, ToDaemon,
 };
 use crate::settings::Settings;
 use edualc_core::demo::script::{Session, Sink};
@@ -167,6 +167,7 @@ fn read_for(outbox: &Sender<FromDaemon>, request: ActId, read: Read) {
         Read::Doctor => Answer::Doctor(demo_doctor()),
         Read::MarkdownFile { path, .. } => Answer::MarkdownFile(demo::markdown_file(&path)),
         Read::Devices => Answer::Devices(Err(DevicesRefused::NotThisMachine)),
+        Read::Serving => Answer::Serving(Serving::default()),
     };
     tell(outbox, FromDaemon::Answer { request, answer });
 }

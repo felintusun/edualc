@@ -156,7 +156,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 73;
+pub const PROTOCOL: u32 = 74;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -459,6 +459,8 @@ pub enum Read {
     /// The devices that joined edualcd: `Answer::Devices`. Only a window on edualcd's own
     /// machine is told.
     Devices,
+    /// What edualcd serves besides the windows on its machine: `Answer::Serving`.
+    Serving,
 }
 
 /// What edualcd finds on its machine: itself, the programs, and where the settings are kept.
@@ -586,6 +588,18 @@ pub enum Answer {
     Doctor(Doctor),
     MarkdownFile(Result<String, String>),
     Devices(Result<Vec<Device>, DevicesRefused>),
+    Serving(Serving),
+}
+
+/// What edualcd was started to serve besides the windows on its machine.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Serving {
+    /// Where it listens for the windows of devices that joined it, and serves its page.
+    pub network: Option<std::net::SocketAddr>,
+    /// Whether it serves the windows of devices that joined it over Bluetooth.
+    pub bluetooth: bool,
 }
 
 /// A choice offered for a program's default model or mode.

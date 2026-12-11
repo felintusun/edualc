@@ -218,6 +218,7 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
         Read::MarkdownFile { path, .. } => Answer::MarkdownFile(demo::markdown_file(&path)),
         // No device joins the browser demo.
         Read::Devices => Answer::Devices(Err(DevicesRefused::NotThisMachine)),
+        Read::Serving => Answer::Serving(crate::ipc::Serving::default()),
     };
     let event = Event::Answered {
         request,

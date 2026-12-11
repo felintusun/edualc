@@ -83,11 +83,11 @@ impl Line {
 /// Where the daemon takes windows from besides its socket.
 #[derive(Debug, Default)]
 pub struct Options {
-    /// The network side, if there is one: lines that show the token are windows too. The daemon
-    /// does not end while it serves them, as a service doesn't.
+    /// The network side, if there is one: the lines of devices that joined are windows too. The
+    /// daemon does not end while it serves them, as a service doesn't.
     pub network: Option<crate::net::Config>,
-    /// The Bluetooth RFCOMM side, if enabled: lines over Bluetooth that show the token are
-    /// windows too.
+    /// The Bluetooth RFCOMM side, if enabled: the lines of devices that joined over Bluetooth
+    /// are windows too.
     #[cfg(target_os = "linux")]
     pub bluetooth: Option<crate::net::BluetoothConfig>,
 }
@@ -167,7 +167,11 @@ pub fn run_within(line: Line, mut more: mpsc::Receiver<Line>) -> std::process::E
         }
     };
     runtime.block_on(async {
-        let actors = Actors::start(claude, Err(ipc::DevicesRefused::Within));
+        let actors = Actors::start(
+            claude,
+            Err(ipc::DevicesRefused::Within),
+            ipc::Serving::default(),
+        );
         let mut windows = JoinSet::new();
         let mut last_window = WindowId::default().next();
         windows.spawn(window_over(line, last_window, actors.shared.clone()));
@@ -208,6 +212,7 @@ impl Actors {
     fn start(
         claude: ClaudeHome,
         devices: Result<crate::net::Devices, ipc::DevicesRefused>,
+        serving: ipc::Serving,
     ) -> Self {
         let (hub, requests) = mpsc::channel(QUEUE);
         let (running, sessions) = watch::channel(0usize);
@@ -240,6 +245,7 @@ impl Actors {
                 catalog,
                 claude,
                 devices,
+                serving,
             },
             sessions,
             hub_task,
@@ -289,6 +295,17 @@ async fn serve(
             Err(ipc::DevicesRefused::Unkept(ipc::Unkept(error.to_string())))
         }
     };
+    let serving = ipc::Serving {
+        network: options
+            .network
+            .as_ref()
+            .filter(|_| devices.is_ok())
+            .map(|config| config.listen),
+        #[cfg(target_os = "linux")]
+        bluetooth: options.bluetooth.is_some() && devices.is_ok(),
+        #[cfg(not(target_os = "linux"))]
+        bluetooth: false,
+    };
     let (remote_tx, remote_rx) = mpsc::channel(QUEUE);
     let mut remote_active = false;
     if let (Some(config), Ok(devices)) = (options.network, &devices) {
@@ -320,7 +337,7 @@ async fn serve(
     drop(remote_tx);
     let mut network = remote_active.then_some(remote_rx);
     let (listener, _lock) = listener.into_tokio()?;
-    let actors = Actors::start(claude, devices);
+    let actors = Actors::start(claude, devices, serving);
     let shared = actors.shared.clone();
     let mut sessions = actors.sessions.clone();
     let mut windows = JoinSet::new();
@@ -462,7 +479,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_line_over_the_network_is_greeted() {
+    async fn a_line_over_the_network_is_greeted_and_told_what_edualcd_serves() {
+        let serving = ipc::Serving {
+            network: Some(std::net::SocketAddr::from(([192, 0, 2, 1], 7878))),
+            bluetooth: true,
+        };
         let (line, asks, mut says) = Line::pair();
         let (hub, _hub_requests) = mpsc::channel(8);
         let (settings_keeper, _settings_changes) = mpsc::channel(8);
@@ -476,6 +497,7 @@ mod tests {
             catalog,
             claude: ClaudeHome::moved_to(PathBuf::from("/nowhere")),
             devices: Err(ipc::DevicesRefused::Within),
+            serving,
         };
         let window = tokio::spawn(window_over(line, WindowId(1), shared));
         asks.send(ToDaemon::Hello {
@@ -487,6 +509,20 @@ mod tests {
             says.recv().await,
             Some(FromDaemon::Hello { protocol, .. }) if protocol == ipc::PROTOCOL
         ));
+        let request = ActId::default().next();
+        asks.send(ToDaemon::Read {
+            request,
+            read: ipc::Read::Serving,
+        })
+        .await
+        .expect("sent");
+        assert_eq!(
+            says.recv().await,
+            Some(FromDaemon::Answer {
+                request,
+                answer: ipc::Answer::Serving(serving),
+            })
+        );
         drop(asks);
         window
             .await

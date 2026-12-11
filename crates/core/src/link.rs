@@ -203,7 +203,8 @@ impl Inbox {
                     | ipc::Answer::Saved(_)
                     | ipc::Answer::Doctor(_)
                     | ipc::Answer::MarkdownFile(_)
-                    | ipc::Answer::Devices(_)) => other,
+                    | ipc::Answer::Devices(_)
+                    | ipc::Answer::Serving(_)) => other,
                 };
                 Some(Event::Answered {
                     request,

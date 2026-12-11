@@ -162,7 +162,8 @@ pub async fn answer(
         | Read::ProgramDefaults { .. }
         | Read::Doctor
         | Read::MarkdownFile { .. }
-        | Read::Devices => Vec::new(),
+        | Read::Devices
+        | Read::Serving => Vec::new(),
     };
     let pieces = outbox.clone();
     let answered =
@@ -281,6 +282,7 @@ fn read_for(
         Read::Devices => {
             unreachable!("a window's connection asks the devices' keeper for the Devices")
         }
+        Read::Serving => unreachable!("a window's connection answers what edualcd serves"),
         Read::Saved(id) => {
             let saved = sessions::saved(home, &id);
             let saved = if saved == sessions::Saved::Nowhere {
