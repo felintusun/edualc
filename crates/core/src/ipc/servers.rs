@@ -97,7 +97,7 @@ impl Servers {
     pub fn name_for(&self, server: &Server) -> String {
         let authority = server.authority();
         let names = [
-            server.host().to_owned(),
+            server.label(),
             authority.clone(),
             format!("{authority} demo"),
             format!("{authority} paired"),
@@ -199,7 +199,7 @@ mod tests {
         assert_eq!(
             servers
                 .chosen(Some("here"))
-                .map(|(_, server)| server.host().to_owned())
+                .map(|(_, server)| server.label())
                 .ok(),
             Some("127.0.0.1".to_owned())
         );
@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(
             servers
                 .chosen(Some("home"))
-                .map(|(_, server)| server.host().to_owned())
+                .map(|(_, server)| server.label())
                 .ok(),
             Some("a".to_owned())
         );

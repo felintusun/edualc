@@ -95,9 +95,21 @@ impl<Message> std::fmt::Debug for Deframer<Message> {
     }
 }
 
+/// A single zero byte sent between COBS frames as a keepalive on raw byte streams.
+pub const HEARTBEAT: &[u8] = &[0];
+
 impl<Message: DeserializeOwned> Deframer<Message> {
     /// Bytes read; an empty read is the other side hanging up.
     pub fn push(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        self.push_inner(bytes, false)
+    }
+
+    /// Like [`Self::push`], ignoring lone `0` keepalive bytes between frames.
+    pub fn push_with_heartbeats(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        self.push_inner(bytes, true)
+    }
+
+    fn push_inner(&mut self, bytes: &[u8], ignore_heartbeats: bool) -> Result<(), Error> {
         if bytes.is_empty() {
             return Err(Error::Closed);
         }
@@ -105,10 +117,12 @@ impl<Message: DeserializeOwned> Deframer<Message> {
         while let Some(end) = rest.iter().position(|&byte| byte == 0) {
             let (last, after) = rest.split_at(end);
             self.add(last)?;
-            let message =
-                postcard::from_bytes_cobs::<Message>(&mut self.frame).map_err(Error::Unreadable)?;
-            self.frame.clear();
-            self.ready.push_back(message);
+            if !(ignore_heartbeats && self.frame.is_empty()) {
+                let message = postcard::from_bytes_cobs::<Message>(&mut self.frame)
+                    .map_err(Error::Unreadable)?;
+                self.frame.clear();
+                self.ready.push_back(message);
+            }
             rest = after.get(1..).unwrap_or_default();
         }
         self.add(rest)

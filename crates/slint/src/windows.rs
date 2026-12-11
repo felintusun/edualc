@@ -7,6 +7,7 @@ use slint::ComponentHandle;
 
 use crate::appearance::Fonts;
 use crate::ids::SessionId;
+use crate::ipc::pairing::Server;
 use crate::link::Link;
 use crate::provider::Backend;
 use crate::sessions::ClaudeHome;
@@ -67,6 +68,8 @@ pub(crate) enum Lines {
     Daemon,
     /// The daemon on a thread of this process.
     Within(tokio::sync::mpsc::Sender<edualc_host::Line>),
+    /// A remote `edualcd`, over HTTPS or Bluetooth RFCOMM.
+    Remote(Server),
 }
 
 impl Lines {
@@ -74,6 +77,7 @@ impl Lines {
         match self {
             Self::Daemon => connect::connect(),
             Self::Within(more) => connect::within_again(more),
+            Self::Remote(server) => connect::remote(server),
         }
     }
 }
@@ -240,8 +244,11 @@ fn open(
             recorder: crate::stt::Recorder::first_on_path(),
         },
     );
-    let (events, received) = async_channel::unbounded();
-    let link = connect::run(line, events.clone())?;
+    let connect::Started {
+        link,
+        events,
+        received,
+    } = connect::run(line)?;
     let window = generated::AppWindow::new()?;
     ui::wire(&window, &events);
     let key = windows.key;

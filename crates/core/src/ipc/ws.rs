@@ -60,6 +60,8 @@ pub enum Error {
     Frame(#[from] super::Error),
     #[error("the other side hung up")]
     Closed,
+    #[error("{0} is reached over Bluetooth, not TCP/IP")]
+    NotNetwork(String),
 }
 
 /// Returns how big a message and a frame may be; a peer sending more is broken or hostile.
@@ -73,16 +75,16 @@ fn config() -> WebSocketConfig {
 /// runs there goes on meanwhile.
 pub async fn lookup(server: &Server) -> Result<Vec<SocketAddr>, Error> {
     let authority = server.authority();
-    let found = tokio::time::timeout(
-        REACH,
-        tokio::net::lookup_host((server.host(), server.port())),
-    )
-    .await
-    .map_err(|_late| Error::Slow(authority.clone()))?
-    .map_err(|source| Error::Unreachable {
-        address: authority,
-        source,
-    })?;
+    let (host, port) = server
+        .network()
+        .ok_or_else(|| Error::NotNetwork(authority.clone()))?;
+    let found = tokio::time::timeout(REACH, tokio::net::lookup_host((host, port)))
+        .await
+        .map_err(|_late| Error::Slow(authority.clone()))?
+        .map_err(|source| Error::Unreachable {
+            address: authority,
+            source,
+        })?;
     Ok(found.collect())
 }
 
@@ -103,15 +105,19 @@ async fn reach(server: &Server, addresses: &[SocketAddr]) -> Result<Line, Error>
             source,
         })?;
     stream.set_nodelay(true).map_err(Error::Io)?;
+    let line_url = server
+        .line_url()
+        .ok_or_else(|| Error::NotNetwork(authority.clone()))?;
     // TLS trusting the certificate paired with alone, by the name in the line's address.
     let tls = match server {
         Server::Paired(pairing) => {
             Connector::Rustls(super::tls::client(pairing.fingerprint).into())
         }
         Server::Demo(_) => Connector::Plain,
+        Server::Bluetooth(_) => return Err(Error::NotNetwork(authority)),
     };
     let opened = tokio_tungstenite::client_async_tls_with_config(
-        server.line_url(),
+        line_url,
         stream,
         Some(config()),
         Some(tls),
@@ -148,6 +154,7 @@ async fn reach(server: &Server, addresses: &[SocketAddr]) -> Result<Line, Error>
             Auth::bind(&pairing.token, super::PROTOCOL, Some(pairing.fingerprint))
         }
         Server::Demo(_) => Auth::demo(super::PROTOCOL),
+        Server::Bluetooth(_) => return Err(Error::NotNetwork(authority)),
     };
     send(&mut socket, &auth).await?;
     Ok(socket)

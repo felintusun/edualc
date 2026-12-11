@@ -153,7 +153,10 @@ impl State {
 /// looser permissions is closed to others first.
 #[cfg(unix)]
 fn folder() -> Result<PathBuf, Error> {
-    let state = dirs::state_dir().ok_or(Error::NoHome)?;
+    // macOS has no state folder: its local data folder, as for edualc's state.
+    let state = dirs::state_dir()
+        .or_else(dirs::data_local_dir)
+        .ok_or(Error::NoHome)?;
     let folder = state.join(FOLDER);
     let io = |source| Error::Io {
         path: folder.clone(),

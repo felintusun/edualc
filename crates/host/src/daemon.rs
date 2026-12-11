@@ -62,6 +62,10 @@ pub struct Options {
     /// The network side, if there is one: lines that show the token are windows too. The daemon
     /// does not end while it serves them, as a service doesn't.
     pub network: Option<crate::net::Config>,
+    /// The Bluetooth RFCOMM side, if enabled: lines over Bluetooth that show the token are
+    /// windows too.
+    #[cfg(target_os = "linux")]
+    pub bluetooth: Option<crate::net::BluetoothConfig>,
 }
 
 /// Runs the daemon; it returns as it ends.
@@ -244,10 +248,15 @@ async fn serve(
     options: Options,
     claude: ClaudeHome,
 ) -> Result<(), ipc::Error> {
+    #[cfg(target_os = "linux")]
+    let lingers = options.network.is_some() || options.bluetooth.is_some();
+    #[cfg(not(target_os = "linux"))]
     let lingers = options.network.is_some();
-    let mut network = options.network.map(|config| {
-        let (lines, taken) = mpsc::channel(QUEUE);
-        let access = crate::net::Access::new(config.token, config.fingerprint, lines);
+    let (remote_tx, remote_rx) = mpsc::channel(QUEUE);
+    let mut remote_active = false;
+    if let Some(config) = options.network {
+        remote_active = true;
+        let access = crate::net::Access::new(config.token, config.fingerprint, remote_tx.clone());
         let line = crate::net::router(access);
         let app = match config.page {
             Some(page) => page.merge(line),
@@ -258,8 +267,19 @@ async fn serve(
                 tracing::error!(%error, "the network side failed");
             }
         });
-        taken
-    });
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(config) = options.bluetooth {
+        remote_active = true;
+        let access = crate::net::Access::new(config.token, config.fingerprint, remote_tx.clone());
+        tokio::spawn(async move {
+            if let Err(error) = crate::net::bluetooth::serve(config.tls, access).await {
+                tracing::error!(%error, "the Bluetooth side failed");
+            }
+        });
+    }
+    drop(remote_tx);
+    let mut network = remote_active.then_some(remote_rx);
     let (listener, _lock) = listener.into_tokio()?;
     let actors = Actors::start(claude);
     let shared = actors.shared.clone();

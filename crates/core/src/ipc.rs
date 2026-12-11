@@ -10,7 +10,7 @@ use web_time::SystemTime;
 mod frame;
 #[cfg(test)]
 pub(crate) mod generate;
-pub use frame::{Deframer, Error, MAX_FRAME, deframe, frame};
+pub use frame::{Deframer, Error, HEARTBEAT, MAX_FRAME, deframe, frame};
 #[cfg(windows)]
 mod pipe;
 #[cfg(unix)]
@@ -20,9 +20,13 @@ pub use pipe::{AsyncChannel, Channel, Folder, Listener, Writing, recv, send};
 #[cfg(unix)]
 pub use socket::{AsyncChannel, Channel, Folder, Listener, Writing, recv, runtime_dir, send};
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod bluetooth;
 pub mod pairing;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod servers;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod stream;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tls;
 mod token;

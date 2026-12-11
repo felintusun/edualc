@@ -50,6 +50,8 @@ rustix.workspace = true
 # The Anthropic API key, kept in the desktop's keyring (the Secret Service) rather than a file;
 # its D-Bus (zbus) is already built for a dependency.
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
+# BlueZ RFCOMM profile registration over D-Bus (`net::bluetooth`), pure Rust with no libdbus.
+zbus = { version = "6", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 # The Anthropic API key, kept in Windows' Credential Manager.

@@ -7,6 +7,96 @@ use sha2::Digest;
 
 use super::token::Token;
 
+/// The Bluetooth RFCOMM Service Class UUID advertised by `edualcd --bluetooth` via SDP.
+pub const RFCOMM_UUID: uuid::Uuid =
+    uuid::Uuid::from_u128(0xe7a1_c000_4b2d_4f1a_9c8e_0e5d_1a1c_0001);
+
+/// A 48-bit Bluetooth device address (`AA:BB:CC:DD:EE:FF`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct BluetoothAddress([u8; 6]);
+
+impl BluetoothAddress {
+    /// Creates an address from its six bytes in display order (`AA:BB:CC:DD:EE:FF`).
+    #[must_use]
+    pub const fn new(bytes: [u8; 6]) -> Self {
+        Self(bytes)
+    }
+
+    /// Returns the six address bytes in display order.
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; 6] {
+        &self.0
+    }
+
+    /// Returns the 48-bit address packed into the low six bytes of a `u64` (big-endian), as
+    /// Windows' `BluetoothDevice::FromBluetoothAddressAsync` takes it.
+    #[must_use]
+    pub const fn to_u64(self) -> u64 {
+        let [a, b, c, d, e, f] = self.0;
+        u64::from_be_bytes([0, 0, a, b, c, d, e, f])
+    }
+}
+
+impl fmt::Display for BluetoothAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [a, b, c, d, e, g] = self.0;
+        write!(f, "{a:02X}:{b:02X}:{c:02X}:{d:02X}:{e:02X}:{g:02X}")
+    }
+}
+
+impl fmt::Debug for BluetoothAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "BluetoothAddress({self})")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} isn't a Bluetooth address (six hex byte pairs, as AA:BB:CC:DD:EE:FF)")]
+pub struct NotABluetoothAddress(String);
+
+impl std::str::FromStr for BluetoothAddress {
+    type Err = NotABluetoothAddress;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let wrong = || NotABluetoothAddress(text.to_owned());
+        let sep = if text.contains(':') {
+            ':'
+        } else if text.contains('-') {
+            '-'
+        } else {
+            return Err(wrong());
+        };
+        let mut bytes = [0u8; 6];
+        let mut parts = text.split(sep);
+        for slot in &mut bytes {
+            let part = parts.next().ok_or_else(wrong)?;
+            if part.len() != 2 {
+                return Err(wrong());
+            }
+            *slot = u8::from_str_radix(part, 16).map_err(|_not_hex| wrong())?;
+        }
+        if parts.next().is_some() {
+            return Err(wrong());
+        }
+        Ok(Self(bytes))
+    }
+}
+
+impl TryFrom<String> for BluetoothAddress {
+    type Error = NotABluetoothAddress;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl From<BluetoothAddress> for String {
+    fn from(address: BluetoothAddress) -> Self {
+        address.to_string()
+    }
+}
+
 /// The SHA-256 of a certificate (DER), as a browser shows it too.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -101,10 +191,12 @@ impl fmt::Debug for Pairing {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PairingError {
     #[error(
-        "an edualcd's address starts with https:// (edualcd prints it as it starts), a demo's \
-         with http://"
+        "an edualcd's address starts with https:// or bt:// (edualcd prints it as it starts), a \
+         demo's with http://"
     )]
     NotHttps,
+    #[error("a Bluetooth edualcd's address starts with bt://")]
+    NotBluetooth,
     #[error("the address names no host and port")]
     NoAddress,
     #[error("{0:?} isn't a port")]
@@ -115,6 +207,85 @@ pub enum PairingError {
     NoFingerprint,
     #[error(transparent)]
     Fingerprint(#[from] NotAFingerprint),
+    #[error(transparent)]
+    BluetoothAddress(#[from] NotABluetoothAddress),
+}
+
+/// An edualcd reached over Bluetooth Classic RFCOMM.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BluetoothPairing {
+    pub address: BluetoothAddress,
+    pub fingerprint: Fingerprint,
+    pub token: Token,
+}
+
+/// The token is left out: it lets whoever holds it run agents as the user.
+impl fmt::Debug for BluetoothPairing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BluetoothPairing")
+            .field("address", &self.address)
+            .field("fingerprint", &self.fingerprint)
+            .finish_non_exhaustive()
+    }
+}
+
+impl BluetoothPairing {
+    /// Returns the address `edualcd --pair --bluetooth` prints.
+    #[must_use]
+    pub fn url(&self) -> String {
+        format!(
+            "bt://{}/#token={}&fingerprint={}",
+            self.address,
+            encoded(self.token.as_str()),
+            self.fingerprint
+        )
+    }
+
+    /// Reads a Bluetooth pairing address (`bt://AA:BB:CC:DD:EE:FF/#token=…&fingerprint=…`).
+    ///
+    /// # Errors
+    ///
+    /// Fails if the scheme isn't `bt://`, the Bluetooth address is malformed, or the token or
+    /// certificate fingerprint is missing or invalid.
+    pub fn parse(url: &str) -> Result<Self, PairingError> {
+        let rest = url
+            .trim()
+            .strip_prefix("bt://")
+            .ok_or(PairingError::NotBluetooth)?;
+        let (before, fragment) = match rest.split_once('#') {
+            Some((before, fragment)) => (before, fragment),
+            None => (rest, ""),
+        };
+        let raw_address = before.split('/').next().unwrap_or_default();
+        let address: BluetoothAddress = raw_address.parse()?;
+        let (token, fingerprint) = parse_credentials(fragment)?;
+        Ok(Self {
+            address,
+            token,
+            fingerprint,
+        })
+    }
+}
+
+/// Reads `token` and `fingerprint` from a pairing URL's fragment.
+fn parse_credentials(fragment: &str) -> Result<(Token, Fingerprint), PairingError> {
+    let mut token = None;
+    let mut fingerprint = None;
+    for pair in fragment.split('&') {
+        match pair.split_once('=') {
+            Some(("token", value)) => token = Some(decoded(value)),
+            Some(("fingerprint", value)) => fingerprint = Some(decoded(value).parse()?),
+            Some(_) | None => {}
+        }
+    }
+    Ok((
+        token
+            .filter(|token| !token.is_empty())
+            .map(Token::new)
+            .ok_or(PairingError::NoToken)?,
+        fingerprint.ok_or(PairingError::NoFingerprint)?,
+    ))
 }
 
 impl Pairing {
@@ -151,23 +322,12 @@ impl Pairing {
             .strip_prefix("https://")
             .ok_or(PairingError::NotHttps)?;
         let (host, port, fragment) = split_address(rest)?;
-        let mut token = None;
-        let mut fingerprint = None;
-        for pair in fragment.split('&') {
-            match pair.split_once('=') {
-                Some(("token", value)) => token = Some(decoded(value)),
-                Some(("fingerprint", value)) => fingerprint = Some(decoded(value).parse()?),
-                Some(_) | None => {}
-            }
-        }
+        let (token, fingerprint) = parse_credentials(fragment)?;
         Ok(Self {
             host,
             port,
-            token: token
-                .filter(|token| !token.is_empty())
-                .map(Token::new)
-                .ok_or(PairingError::NoToken)?,
-            fingerprint: fingerprint.ok_or(PairingError::NoFingerprint)?,
+            token,
+            fingerprint,
         })
     }
 }
@@ -216,58 +376,73 @@ pub struct Demo {
     pub port: u16,
 }
 
-/// An edualcd a window reaches: one paired with, or a demo.
+/// An edualcd a window reaches: one paired with over HTTPS or Bluetooth, or a demo.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub enum Server {
     Paired(Pairing),
+    Bluetooth(BluetoothPairing),
     Demo(Demo),
 }
 
 impl Server {
-    /// Reads an address as edualcd prints it: `https://…#token=…&fingerprint=…` pairs, and the
-    /// demo's `http://host:port/` reaches the demo.
+    /// Reads an address as edualcd prints it: `https://…#token=…&fingerprint=…` or
+    /// `bt://…#token=…&fingerprint=…` pairs, and the demo's `http://host:port/` reaches the demo.
     pub fn parse(url: &str) -> Result<Self, PairingError> {
-        match url.trim().strip_prefix("http://") {
-            Some(rest) => {
-                let (host, port, _fragment) = split_address(rest)?;
-                Ok(Self::Demo(Demo { host, port }))
+        let trimmed = url.trim();
+        if let Some(rest) = trimmed.strip_prefix("http://") {
+            let (host, port, _fragment) = split_address(rest)?;
+            Ok(Self::Demo(Demo { host, port }))
+        } else if trimmed.starts_with("bt://") {
+            BluetoothPairing::parse(trimmed).map(Self::Bluetooth)
+        } else {
+            Pairing::parse(trimmed).map(Self::Paired)
+        }
+    }
+
+    /// Returns the host and port when reached over TCP/IP; `None` for Bluetooth.
+    #[must_use]
+    pub fn network(&self) -> Option<(&str, u16)> {
+        match self {
+            Self::Paired(Pairing { host, port, .. }) | Self::Demo(Demo { host, port }) => {
+                Some((host, *port))
             }
-            None => Pairing::parse(url).map(Self::Paired),
+            Self::Bluetooth(_) => None,
         }
     }
 
+    /// Returns the default short label for this server: its host name for TCP/IP, or its
+    /// Bluetooth address.
     #[must_use]
-    pub fn host(&self) -> &str {
+    pub fn label(&self) -> String {
         match self {
-            Self::Paired(Pairing { host, .. }) | Self::Demo(Demo { host, .. }) => host,
+            Self::Paired(Pairing { host, .. }) | Self::Demo(Demo { host, .. }) => host.clone(),
+            Self::Bluetooth(BluetoothPairing { address, .. }) => address.to_string(),
         }
     }
 
-    #[must_use]
-    pub fn port(&self) -> u16 {
-        match self {
-            Self::Paired(Pairing { port, .. }) | Self::Demo(Demo { port, .. }) => *port,
-        }
-    }
-
-    /// Returns `host:port`, with an IPv6 address in brackets.
+    /// Returns `host:port` (with an IPv6 address in brackets), or the Bluetooth address.
     #[must_use]
     pub fn authority(&self) -> String {
-        authority(self.host(), self.port())
+        match self {
+            Self::Paired(Pairing { host, port, .. }) | Self::Demo(Demo { host, port }) => {
+                authority(host, *port)
+            }
+            Self::Bluetooth(BluetoothPairing { address, .. }) => address.to_string(),
+        }
     }
 
-    /// Returns the window's line: a paired edualcd's over TLS, the demo's in plain. Either way
-    /// the token goes in the line's first frame (`Auth`), empty for the demo.
+    /// Returns the window's WebSocket line URL for TCP/IP servers; `None` for Bluetooth.
     #[must_use]
-    pub fn line_url(&self) -> String {
+    pub fn line_url(&self) -> Option<String> {
         match self {
-            Self::Paired(pairing) => pairing.line_url(),
-            Self::Demo(_) => format!(
+            Self::Paired(pairing) => Some(pairing.line_url()),
+            Self::Demo(Demo { host, port }) => Some(format!(
                 "ws://{}/api/line?protocol={}",
-                self.authority(),
+                authority(host, *port),
                 super::PROTOCOL
-            ),
+            )),
+            Self::Bluetooth(_) => None,
         }
     }
 
@@ -277,6 +452,7 @@ impl Server {
     pub fn token(&self) -> Token {
         match self {
             Self::Paired(pairing) => pairing.token.clone(),
+            Self::Bluetooth(pairing) => pairing.token.clone(),
             Self::Demo(_) => Token::new(String::new()),
         }
     }
@@ -286,11 +462,18 @@ impl Server {
         matches!(self, Self::Demo(_))
     }
 
-    /// Returns whether `other` is reached the same way: at the same address, and both a demo or
-    /// both paired. A demo can listen where an edualcd did, and must not take its place.
+    /// Returns whether `other` is reached the same way: at the same address, and with the same
+    /// transport and security kind.
     #[must_use]
     pub fn same_place(&self, other: &Self) -> bool {
-        self.authority() == other.authority() && self.is_demo() == other.is_demo()
+        match (self, other) {
+            (Self::Paired(a), Self::Paired(b)) => a.authority() == b.authority(),
+            (Self::Bluetooth(a), Self::Bluetooth(b)) => a.address == b.address,
+            (Self::Demo(a), Self::Demo(b)) => {
+                authority(&a.host, a.port) == authority(&b.host, b.port)
+            }
+            (Self::Paired(_) | Self::Bluetooth(_) | Self::Demo(_), _) => false,
+        }
     }
 }
 
@@ -417,12 +600,26 @@ mod tests {
                 port: 7878
             })
         );
-        assert!(demo.line_url().starts_with("ws://10.0.2.2:7878/api/line?"));
+        assert!(
+            demo.line_url()
+                .is_some_and(|url| url.starts_with("ws://10.0.2.2:7878/api/line?"))
+        );
         assert_eq!(Server::parse(&url_of(&demo)), Ok(demo.clone()));
         let paired = Server::Paired(pairing("box"));
         assert_eq!(Server::parse(&url_of(&paired)), Ok(paired.clone()));
-        assert!(paired.line_url().starts_with("wss://box:7878/"));
-        for server in [demo, paired] {
+        assert!(
+            paired
+                .line_url()
+                .is_some_and(|url| url.starts_with("wss://box:7878/"))
+        );
+        let bluetooth = Server::Bluetooth(BluetoothPairing {
+            address: BluetoothAddress::new([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]),
+            fingerprint: Fingerprint::of(b"bt cert"),
+            token: Token::new("bt tok".to_owned()),
+        });
+        assert_eq!(Server::parse(&url_of(&bluetooth)), Ok(bluetooth.clone()));
+        assert_eq!(bluetooth.line_url(), None);
+        for server in [demo, paired, bluetooth] {
             let kept = serde_json::to_string(&server).expect("written");
             assert_eq!(serde_json::from_str::<Server>(&kept).ok(), Some(server));
         }
@@ -432,8 +629,30 @@ mod tests {
     fn url_of(server: &Server) -> String {
         match server {
             Server::Paired(pairing) => pairing.url(),
+            Server::Bluetooth(pairing) => pairing.url(),
             Server::Demo(demo) => format!("http://{}/", authority(&demo.host, demo.port)),
         }
+    }
+
+    #[test]
+    fn bluetooth_address_parses_and_packs() {
+        let addr: BluetoothAddress = "aa:bb:cc:dd:ee:ff".parse().expect("valid MAC");
+        assert_eq!(addr.to_string(), "AA:BB:CC:DD:EE:FF");
+        assert_eq!(addr.to_u64(), 0x0000_AABB_CCDD_EEFF);
+        assert_eq!("AA-BB-CC-DD-EE-FF".parse(), Ok(addr));
+        assert!("not-a-mac".parse::<BluetoothAddress>().is_err());
+        assert!("AA:BB:CC:DD:EE".parse::<BluetoothAddress>().is_err());
+        assert!("AA:BB:CC:DD:EE:FF:00".parse::<BluetoothAddress>().is_err());
+    }
+
+    #[test]
+    fn bluetooth_token_stays_out_of_debug() {
+        let bt = BluetoothPairing {
+            address: BluetoothAddress::new([1, 2, 3, 4, 5, 6]),
+            fingerprint: Fingerprint::of(b"bt"),
+            token: Token::new("secret-bt".to_owned()),
+        };
+        assert!(!format!("{bt:?}").contains("secret-bt"));
     }
 
     #[test]

@@ -8,9 +8,10 @@ use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use async_channel::Sender;
+use async_channel::{Receiver, Sender};
 
 use crate::app::Event;
+use crate::ipc::pairing::Server;
 use crate::ipc::{self, Channel, Deframer, Folder, FromDaemon, PROTOCOL, ToDaemon};
 use crate::link::Greeting;
 use crate::link::{Inbox, Link, NotGreeted, QUEUE, greeted};
@@ -27,6 +28,8 @@ const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 pub(crate) enum Error {
     #[error(transparent)]
     Ipc(#[from] ipc::Error),
+    #[error(transparent)]
+    Remote(#[from] edualc_core::line::Error),
     #[error("couldn't start the edualc daemon: {0}")]
     Start(#[source] std::io::Error),
     #[error("the edualc daemon didn't come up")]
@@ -60,6 +63,33 @@ pub(crate) enum Line {
         asks: tokio::sync::mpsc::Sender<ToDaemon>,
         says: tokio::sync::mpsc::Receiver<FromDaemon>,
     },
+    /// To a remote `edualcd`, over HTTPS or Bluetooth RFCOMM. Its thread runs from the start:
+    /// the line it would carry until then is large.
+    Remote(Started),
+}
+
+/// A line whose threads carry it: where the window asks, and where what the daemon says comes
+/// to the app.
+#[derive(Debug)]
+pub(crate) struct Started {
+    pub(crate) link: Link,
+    pub(crate) events: Sender<Event>,
+    pub(crate) received: Receiver<Event>,
+}
+
+/// Connects to a remote `edualcd` (over HTTPS or Bluetooth RFCOMM).
+pub(crate) fn remote(server: &Server) -> Result<Connected, Error> {
+    let (ready, greeting) = edualc_core::line::connect(server)?.into_ready();
+    let (events, received) = async_channel::unbounded();
+    let link = ready.run(events.clone());
+    Ok(Connected {
+        line: Line::Remote(Started {
+            link,
+            events,
+            received,
+        }),
+        greeting,
+    })
 }
 
 /// The daemon on a thread of this process, which serves this process's windows alone.
@@ -169,11 +199,11 @@ pub(crate) fn connect() -> Result<Connected, Error> {
     })
 }
 
-/// Starts the threads that carry the line, and returns where the window asks; what the daemon
-/// says comes to the app as `events`. Closing the link hangs up.
-pub(crate) fn run(line: Line, events: Sender<Event>) -> Result<Link, Error> {
+/// Starts the threads that carry the line, unless they run already. Closing the link hangs up.
+pub(crate) fn run(line: Line) -> Result<Started, Error> {
+    let (events, received) = async_channel::unbounded();
     let (link, queue) = async_channel::bounded(QUEUE);
-    match line {
+    let link = match line {
         Line::Daemon {
             mut channel,
             deframer,
@@ -192,8 +222,9 @@ pub(crate) fn run(line: Line, events: Sender<Event>) -> Result<Link, Error> {
                     tracing::debug!(%error, "the line was closed already");
                 }
             });
-            std::thread::spawn(move || read(reading, deframer, &events));
-            Ok(link)
+            let sending = events.clone();
+            std::thread::spawn(move || read(reading, deframer, &sending));
+            link
         }
         Line::Within { asks, mut says } => {
             std::thread::spawn(move || {
@@ -204,22 +235,29 @@ pub(crate) fn run(line: Line, events: Sender<Event>) -> Result<Link, Error> {
                     }
                 }
             });
+            let sending = events.clone();
             std::thread::spawn(move || {
                 let mut inbox = Inbox::default();
                 while let Some(message) = says.blocking_recv() {
                     if let Some(event) = inbox.take(message)
-                        && events.send_blocking(event).is_err()
+                        && sending.send_blocking(event).is_err()
                     {
                         return;
                     }
                 }
-                if events.send_blocking(Event::DaemonLost).is_err() {
+                if sending.send_blocking(Event::DaemonLost).is_err() {
                     tracing::debug!("the window closed with its daemon");
                 }
             });
-            Ok(link)
+            link
         }
-    }
+        Line::Remote(started) => return Ok(started),
+    };
+    Ok(Started {
+        link,
+        events,
+        received,
+    })
 }
 
 /// Starts this program as the local daemon (`edualc --daemon`), in a process group of its own

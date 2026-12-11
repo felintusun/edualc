@@ -13,6 +13,21 @@ page that is the same window, and an Android app. How it does that safely is
 To reach edualcd from other machines, see the comments in `edualcd.service`. `edualcd --demo`
 serves the page to anyone, with a script in place of Claude Code, on a demo project.
 
+## Over Bluetooth (Linux host, Windows window)
+
+When two machines aren't on the same Wi-Fi, `edualcd` on Linux can also accept windows over
+Bluetooth Classic RFCOMM, using the same pinned TLS certificate and HMAC token proof inside the
+Bluetooth stream:
+
+1. Pair the Linux and Windows machines once in your OS Bluetooth settings. (Note: if a machine
+   dual-boots Linux and Windows on the same Bluetooth adapter, re-pairing in one OS invalidates
+   the link key in the other.)
+2. On Linux, run `edualcd --bluetooth` (alone, or alongside `--listen`).
+3. Print the pairing address with `edualcd --pair --bluetooth` (`bt://AA:BB:CC:DD:EE:FF/#token=…&fingerprint=…`).
+4. On Windows, pair and connect with `edualc --pair "bt://…"` and `edualc --server <name>` (or
+   pass the `bt://…` URL directly to `edualc --server`). `https://…` URLs work with `--pair` and
+   `--server` too.
+
 ## On Android
 
 The app lists the edualcds it's paired with, and pairs with another by the address

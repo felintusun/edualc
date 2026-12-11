@@ -3281,6 +3281,7 @@ dependencies = [
  "postcard",
  "proptest",
  "pulldown-cmark",
+ "rcgen",
  "rustix 1.1.6",
  "rustls",
  "seccompiler",
@@ -3294,11 +3295,13 @@ dependencies = [
  "sysinfo",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite 0.28.0",
  "toml_edit 0.25.21+spec-1.1.0",
  "tracing",
  "uuid",
  "web-time",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
  "zeroize",
 ]
@@ -3336,6 +3339,7 @@ dependencies = [
  "tokio-tungstenite 0.28.0",
  "tracing",
  "uuid",
+ "zbus 6.6.0",
  "zeroize",
 ]
 

@@ -62,6 +62,19 @@ impl Access {
             lines,
         }
     }
+
+    /// Returns whether `auth` proves the expected secret for `protocol`.
+    pub(super) fn verifies(&self, auth: &Auth, protocol: u32) -> bool {
+        match &self.secret {
+            Some(secret) => auth.verifies(&secret.token, protocol, Some(secret.fingerprint)),
+            None => auth.protocol == protocol,
+        }
+    }
+
+    /// Hands an authenticated window line to the daemon.
+    pub(super) async fn admit(&self, line: Line) -> bool {
+        self.lines.send(line).await.is_ok()
+    }
 }
 
 /// Returns the line's route.
@@ -104,7 +117,7 @@ async fn line(
 
 /// Lets a line in or closes it, then carries it.
 async fn carry(mut socket: WebSocket, heard: Option<Hearing>, protocol: u32, access: Access) {
-    match let_in(&mut socket, protocol, access.secret.as_ref()).await {
+    match let_in(&mut socket, protocol, &access).await {
         Ok(()) => {}
         Err(Unadmitted::Refused) => {
             tracing::info!("a line refused: it didn't show the token");
@@ -124,7 +137,7 @@ async fn carry(mut socket: WebSocket, heard: Option<Hearing>, protocol: u32, acc
         }
     }
     let (line, asks, says) = Line::pair();
-    if access.lines.send(line).await.is_err() {
+    if !access.admit(line).await {
         tracing::debug!("the daemon takes no lines");
         return;
     }
@@ -141,13 +154,9 @@ enum Unadmitted {
     Silent,
 }
 
-/// Checks that the line's first frame proves `secret` bound to `protocol` (or carries `protocol`
-/// on a demo server), in time and within its size.
-async fn let_in(
-    socket: &mut WebSocket,
-    protocol: u32,
-    secret: Option<&Secret>,
-) -> Result<(), Unadmitted> {
+/// Checks that the line's first frame proves `access`'s secret bound to `protocol` (or carries
+/// `protocol` on a demo server), in time and within its size.
+async fn let_in(socket: &mut WebSocket, protocol: u32, access: &Access) -> Result<(), Unadmitted> {
     let first = tokio::time::timeout(AUTH_WITHIN, socket.recv())
         .await
         .map_err(|_late| Unadmitted::Silent)?;
@@ -159,10 +168,7 @@ async fn let_in(
         Some(Err(_)) | None => return Err(Unadmitted::Silent),
     };
     let admitted = frame.len() <= MOST_AUTH
-        && ipc::deframe::<Auth>(&frame).is_ok_and(|auth| match secret {
-            Some(secret) => auth.verifies(&secret.token, protocol, Some(secret.fingerprint)),
-            None => auth.protocol == protocol,
-        });
+        && ipc::deframe::<Auth>(&frame).is_ok_and(|auth| access.verifies(&auth, protocol));
     if admitted {
         Ok(())
     } else {

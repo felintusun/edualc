@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use crate::folder::{Folder, FolderError};
 use crate::ids::SessionId;
+use crate::ipc::pairing::Server;
+use crate::ipc::servers::Servers;
 use crate::provider::Backend;
 use crate::sessions::ClaudeHome;
 use crate::{app, connect, decode, desktop, sessions, windows};
@@ -40,11 +42,19 @@ struct Args {
     #[arg(long)]
     daemon: bool,
     /// Open the window with a scripted demo project instead of real sessions.
-    #[arg(long, conflicts_with_all = ["daemon", "standalone"])]
+    #[arg(long, conflicts_with_all = ["daemon", "standalone", "server", "pair"])]
     demo: bool,
+    /// Pair with a remote edualcd by the address `edualcd --pair` prints (`https://…` or
+    /// `bt://…`), keep it for `--server`, and exit.
+    #[arg(long, value_name = "URL", conflicts_with_all = ["daemon", "standalone", "demo", "server"])]
+    pair: Option<String>,
+    /// Connect to a remote edualcd instead of the local daemon: a name paired with `--pair`, or a
+    /// pairing URL (`https://…`, `bt://…`, or `http://…`).
+    #[arg(long, value_name = "SERVER", conflicts_with_all = ["daemon", "standalone", "demo", "pair"])]
+    server: Option<String>,
     /// The folder to work in. Without one or `--resume`, opens the start page.
-    #[arg(value_parser = folder)]
-    dir: Option<Folder>,
+    // Text, checked once it is known where it is: with `--server`, a folder of that machine's.
+    dir: Option<String>,
     /// A first prompt.
     prompt: Option<String>,
 }
@@ -112,6 +122,8 @@ fn here() -> Result<Folder, FolderError> {
 enum WhereError {
     #[error(transparent)]
     Folder(#[from] FolderError),
+    #[error(transparent)]
+    Dir(#[from] DirError),
     #[error("There is no session {0}")]
     NoSession(SessionId),
     #[error(
@@ -133,15 +145,14 @@ impl Args {
     /// Refuses a session to continue that no transcript in `claude` has, or that can't be
     /// looked for without a `claude`.
     fn working_folder(&self, claude: Option<&ClaudeHome>) -> Result<Option<Folder>, WhereError> {
+        let dir = self.dir.as_deref().map(folder).transpose()?;
         let Some(id) = &self.resume else {
-            return Ok(self.dir.clone());
+            return Ok(dir);
         };
         let claude = claude.ok_or(WhereError::NoClaudeHome)?;
         match sessions::saved(claude, id) {
             sessions::Saved::Nowhere => Err(WhereError::NoSession(id.clone())),
-            sessions::Saved::StartedIn(_) | sessions::Saved::Unplaced if self.dir.is_some() => {
-                Ok(self.dir.clone())
-            }
+            sessions::Saved::StartedIn(_) | sessions::Saved::Unplaced if dir.is_some() => Ok(dir),
             sessions::Saved::StartedIn(started) => Ok(Some(Folder::at(started)?)),
             sessions::Saved::Unplaced => Ok(Some(here()?)),
         }
@@ -184,12 +195,29 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
     if args.daemon {
         return Ok(edualc_host::run(edualc_host::Options::default()));
     }
+    if let Some(url) = &args.pair {
+        return Ok(pair_remote(url));
+    }
+    let remote_server = match &args.server {
+        Some(spec) => match resolve_remote(spec) {
+            Ok(server) => Some(server),
+            Err(message) => {
+                eprintln!("edualc: {message}");
+                return Ok(std::process::ExitCode::from(2));
+            }
+        },
+        None => None,
+    };
     let claude = ClaudeHome::of_user();
-    let cwd = match args.working_folder(claude.as_ref()) {
-        Ok(folder) => folder.map(Folder::into_path),
-        Err(error) => {
-            eprintln!("edualc: {error}");
-            return Ok(std::process::ExitCode::from(2));
+    let cwd = if remote_server.is_some() {
+        args.dir.clone().map(PathBuf::from)
+    } else {
+        match args.working_folder(claude.as_ref()) {
+            Ok(folder) => folder.map(Folder::into_path),
+            Err(error) => {
+                eprintln!("edualc: {error}");
+                return Ok(std::process::ExitCode::from(2));
+            }
         }
     };
     let Args {
@@ -203,7 +231,9 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
         ..
     } = args;
 
-    let connected = if demo {
+    let connected = if let Some(server) = &remote_server {
+        connect::remote(server).map(|connected| (connected, None))
+    } else if demo {
         connect::demo().map(|(connected, within)| (connected, Some(within)))
     } else if standalone {
         connect::within().map(|(connected, within)| (connected, Some(within)))
@@ -229,9 +259,12 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
     });
     // Before the windows are made: the compositor is told the id once, as each is made.
     slint::set_xdg_app_id(desktop::APP_ID)?;
-    let (lines, daemon) = match within {
-        Some(connect::Within { daemon, more }) => (windows::Lines::Within(more), Some(daemon)),
-        None => (windows::Lines::Daemon, None),
+    let (lines, daemon) = match (remote_server, within) {
+        (Some(server), _) => (windows::Lines::Remote(server), None),
+        (None, Some(connect::Within { daemon, more })) => {
+            (windows::Lines::Within(more), Some(daemon))
+        }
+        (None, None) => (windows::Lines::Daemon, None),
     };
     let opener = windows::Opener {
         fonts,
@@ -261,6 +294,65 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
         tracing::warn!("the daemon in this window failed as it ended");
     }
     Ok(std::process::ExitCode::SUCCESS)
+}
+
+/// Returns where desktop `edualc` keeps its paired remote `edualcd`s.
+fn servers_path() -> Result<PathBuf, String> {
+    // macOS and Windows have no state folder: the local data folder, as for edualc's state.
+    dirs::state_dir()
+        .or_else(dirs::data_local_dir)
+        .map(|dir| dir.join("edualc").join("servers.json"))
+        .ok_or_else(|| "no state folder to keep paired edualcd servers in".to_owned())
+}
+
+/// Pairs with the remote `edualcd` named by `url` and saves it to `servers.json`.
+fn pair_remote(url: &str) -> std::process::ExitCode {
+    let server = match Server::parse(url) {
+        Ok(server) => server,
+        Err(error) => {
+            eprintln!("edualc: {error}");
+            return std::process::ExitCode::from(2);
+        }
+    };
+    let path = match servers_path() {
+        Ok(path) => path,
+        Err(message) => {
+            eprintln!("edualc: {message}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    let mut servers = match Servers::load(&path) {
+        Ok(servers) => servers,
+        Err(error) => {
+            eprintln!("edualc: {error}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    let name = servers.name_for(&server);
+    let authority = server.authority();
+    if let Err(error) = servers.pair(name.clone(), server) {
+        eprintln!("edualc: {error}");
+        return std::process::ExitCode::FAILURE;
+    }
+    if let Err(error) = servers.save(&path) {
+        eprintln!("edualc: {error}");
+        return std::process::ExitCode::FAILURE;
+    }
+    println!("edualc: paired as {name:?} ({authority}); connect with `edualc --server {name}`");
+    std::process::ExitCode::SUCCESS
+}
+
+/// Resolves `--server <spec>` as either a pairing URL or a name kept in `servers.json`.
+fn resolve_remote(spec: &str) -> Result<Server, String> {
+    if spec.starts_with("https://") || spec.starts_with("http://") || spec.starts_with("bt://") {
+        return Server::parse(spec).map_err(|error| error.to_string());
+    }
+    let path = servers_path()?;
+    let servers = Servers::load(&path).map_err(|error| error.to_string())?;
+    let (_name, server) = servers
+        .chosen(Some(spec))
+        .map_err(|error| error.to_string())?;
+    Ok(server)
 }
 
 #[cfg(test)]
@@ -310,10 +402,7 @@ mod tests {
         assert_eq!(parsed.mode, Some(app::PermissionMode::Plan));
         assert_eq!(parsed.model.as_deref(), Some("haiku"));
         assert_eq!(parsed.resume, SessionId::try_from(id.to_owned()).ok());
-        assert_eq!(
-            parsed.dir.map(Folder::into_path),
-            dunce::canonicalize(&folder).ok()
-        );
+        assert_eq!(parsed.dir.as_deref(), Some(folder.as_str()));
         assert_eq!(parsed.prompt.as_deref(), Some("hello"));
         assert!(args("--resume").is_err());
         // Ids end up on claude's command line: one that reads as an option is refused.
@@ -330,9 +419,17 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_of_a_remote_edualcds_machine_is_taken_as_named() {
+        let remote = args("--server box /home/me/project").expect("valid arguments");
+        assert_eq!(remote.dir.as_deref(), Some("/home/me/project"));
+    }
+
+    #[test]
     fn a_wrong_folder_is_said_before_anything_starts() {
         let said = |argument: &str| {
             Args::try_parse_from(["edualc", argument])
+                .expect("the arguments read")
+                .working_folder(None)
                 .map(|_| ())
                 .map_err(|error| error.to_string())
                 .expect_err(argument)

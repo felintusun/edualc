@@ -6,12 +6,16 @@ use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
 use futures_util::SinkExt as _;
+use futures_util::stream::{SplitSink, SplitStream};
+use tokio::io::{ReadHalf, WriteHalf};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::app::Event;
 use crate::ids::SessionId;
 use crate::ipc::pairing::Server;
-use crate::ipc::{self, ActId, Answer, Deframer, FromDaemon, PROTOCOL, Read, ToDaemon, ws};
+use crate::ipc::{
+    self, ActId, Answer, Deframer, FromDaemon, PROTOCOL, Read, ToDaemon, bluetooth, stream, ws,
+};
 use crate::link::{self, Greeting, Inbox, Link, NotGreeted, QUEUE};
 use crate::sessions::Saved;
 
@@ -31,6 +35,8 @@ const LAST_RETRY: Duration = Duration::from_secs(30);
 pub enum Error {
     #[error(transparent)]
     Line(#[from] ws::Error),
+    #[error(transparent)]
+    Stream(#[from] stream::Error),
     #[error("couldn't start the window's line to edualcd: {0}")]
     Runtime(#[source] std::io::Error),
     #[error(transparent)]
@@ -45,8 +51,59 @@ impl Error {
     fn passes(&self) -> bool {
         match self {
             Self::Line(ws::Error::Token | ws::Error::Version(_) | ws::Error::Certificate(_))
+            | Self::Stream(stream::Error::Certificate(_) | stream::Error::Unsupported)
             | Self::Ungreeted(_) => false,
-            Self::Line(_) | Self::Runtime(_) | Self::Unanswered => true,
+            Self::Line(_) | Self::Stream(_) | Self::Runtime(_) | Self::Unanswered => true,
+        }
+    }
+}
+
+/// TLS over Bluetooth RFCOMM.
+type BluetoothLine = tokio_rustls::client::TlsStream<bluetooth::RfcommStream>;
+
+/// An open line to edualcd: a WebSocket over TLS, or TLS over Bluetooth RFCOMM. Each is held
+/// split, as it is carried: the window reads while it writes.
+#[derive(Debug)]
+enum Transport {
+    Ws {
+        writing: SplitSink<ws::Line, Message>,
+        reading: SplitStream<ws::Line>,
+    },
+    Stream {
+        writing: WriteHalf<BluetoothLine>,
+        reading: ReadHalf<BluetoothLine>,
+        buffer: Vec<u8>,
+    },
+}
+
+impl Transport {
+    fn ws(line: ws::Line) -> Self {
+        let (writing, reading) = futures_util::StreamExt::split(line);
+        Self::Ws { writing, reading }
+    }
+
+    fn stream(line: BluetoothLine) -> Self {
+        let (reading, writing) = tokio::io::split(line);
+        Self::Stream {
+            writing,
+            reading,
+            buffer: vec![0; stream::READ_BUFFER],
+        }
+    }
+
+    async fn send(&mut self, message: &ToDaemon) -> Result<(), Error> {
+        match self {
+            Self::Ws { writing, .. } => Ok(ws::send(writing, message).await?),
+            Self::Stream { writing, .. } => Ok(stream::send(writing, message).await?),
+        }
+    }
+
+    async fn recv(&mut self, deframer: &mut Deframer<FromDaemon>) -> Result<FromDaemon, Error> {
+        match self {
+            Self::Ws { reading, .. } => Ok(ws::recv(reading, deframer).await?),
+            Self::Stream {
+                reading, buffer, ..
+            } => Ok(stream::recv(reading, deframer, buffer).await?),
         }
     }
 }
@@ -55,7 +112,7 @@ impl Error {
 #[derive(Debug)]
 pub struct Connected {
     runtime: tokio::runtime::Runtime,
-    socket: ws::Line,
+    socket: Transport,
     deframer: Deframer<FromDaemon>,
     /// What edualcd tells as the window connects.
     pub greeting: Greeting,
@@ -65,7 +122,34 @@ pub struct Connected {
     early: Vec<FromDaemon>,
 }
 
+/// A greeted line ready to be started with [`Ready::run`], its [`Greeting`] already taken.
+#[derive(Debug)]
+pub struct Ready {
+    runtime: tokio::runtime::Runtime,
+    socket: Transport,
+    deframer: Deframer<FromDaemon>,
+    addresses: Vec<SocketAddr>,
+    server: Server,
+    early: Vec<FromDaemon>,
+}
+
 impl Connected {
+    /// Splits off the [`Greeting`] so the caller can inspect it before starting the line thread.
+    #[must_use]
+    pub fn into_ready(self) -> (Ready, Greeting) {
+        (
+            Ready {
+                runtime: self.runtime,
+                socket: self.socket,
+                deframer: self.deframer,
+                addresses: self.addresses,
+                server: self.server,
+                early: self.early,
+            },
+            self.greeting,
+        )
+    }
+
     /// Asks edualcd where it keeps session `id`'s transcript, and the folder the session was
     /// started in if that is known, for a window that goes on with it.
     pub fn saved(&mut self, id: &SessionId) -> Result<Saved, Error> {
@@ -89,9 +173,9 @@ impl Connected {
             ..
         } = self;
         let asked = async {
-            ws::send(socket, &ToDaemon::Read { request, read }).await?;
+            socket.send(&ToDaemon::Read { request, read }).await?;
             loop {
-                match ws::recv(socket, deframer).await? {
+                match socket.recv(deframer).await? {
                     FromDaemon::Answer {
                         request: answered,
                         answer,
@@ -136,7 +220,10 @@ pub fn connect(server: &Server) -> Result<Connected, Error> {
         .build()
         .map_err(Error::Runtime)?;
     let (addresses, socket, deframer, greeting) = runtime.block_on(async {
-        let addresses = ws::lookup(server).await?;
+        let addresses = match server {
+            Server::Paired(_) | Server::Demo(_) => ws::lookup(server).await?,
+            Server::Bluetooth(_) => Vec::new(),
+        };
         let (socket, deframer, greeting) = greet(server, &addresses).await?;
         Ok::<_, Error>((addresses, socket, deframer, greeting))
     })?;
@@ -157,22 +244,31 @@ pub fn connect(server: &Server) -> Result<Connected, Error> {
 async fn greet(
     server: &Server,
     addresses: &[SocketAddr],
-) -> Result<(ws::Line, Deframer<FromDaemon>, Greeting), Error> {
-    let mut socket = ws::connect(server, addresses).await?;
+) -> Result<(Transport, Deframer<FromDaemon>, Greeting), Error> {
+    let mut socket = match server {
+        Server::Paired(_) | Server::Demo(_) => Transport::ws(ws::connect(server, addresses).await?),
+        Server::Bluetooth(pairing) => {
+            let rfcomm = bluetooth::connect(pairing.address).await?;
+            Transport::stream(stream::connect(rfcomm, pairing).await?)
+        }
+    };
     let mut deframer = Deframer::default();
     let greeted = async {
-        ws::send(&mut socket, &ToDaemon::Hello { protocol: PROTOCOL }).await?;
-        let hello = match ws::recv(&mut socket, &mut deframer).await {
+        socket.send(&ToDaemon::Hello { protocol: PROTOCOL }).await?;
+        let hello = match socket.recv(&mut deframer).await {
             Ok(hello) => hello,
             // An edualcd of another version may speak otherwise. One that only hangs up, or a
             // line that breaks, is the network's doing (edualcd refuses another version before
             // the line opens, HTTP 409): reached again, not given up on for good.
-            Err(ws::Error::Frame(ipc::Error::Unreadable(_))) => {
+            Err(
+                Error::Line(ws::Error::Frame(ipc::Error::Unreadable(_)))
+                | Error::Stream(stream::Error::Frame(ipc::Error::Unreadable(_))),
+            ) => {
                 return Err(NotGreeted::Version.into());
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
-        let hosted = ws::recv(&mut socket, &mut deframer).await?;
+        let hosted = socket.recv(&mut deframer).await?;
         Ok::<_, Error>(link::greeted(hello, hosted)?)
     };
     let greeting = tokio::time::timeout(GREETING, greeted)
@@ -183,47 +279,54 @@ async fn greet(
 
 /// Starts the thread that carries the line; what edualcd says comes to the app as `events`.
 pub fn run(connected: Connected, events: Sender<Event>) -> (Link, Greeting) {
-    let Connected {
-        runtime,
-        socket,
-        deframer,
-        greeting,
-        mut addresses,
-        server,
-        early,
-    } = connected;
-    let (link, queue) = async_channel::bounded(QUEUE);
-    std::thread::spawn(move || {
-        runtime.block_on(async {
-            let mut socket = socket;
-            let mut deframer = deframer;
-            let mut early = early;
-            loop {
-                if !carry(socket, deframer, early, &queue, &events).await {
-                    return;
+    let (ready, greeting) = connected.into_ready();
+    (ready.run(events), greeting)
+}
+
+impl Ready {
+    /// Starts the thread that carries the line; what edualcd says comes to the app as `events`.
+    pub fn run(self, events: Sender<Event>) -> Link {
+        let Self {
+            runtime,
+            socket,
+            deframer,
+            mut addresses,
+            server,
+            early,
+        } = self;
+        let (link, queue) = async_channel::bounded(QUEUE);
+        std::thread::spawn(move || {
+            runtime.block_on(async {
+                let mut socket = socket;
+                let mut deframer = deframer;
+                let mut early = early;
+                loop {
+                    if !carry(socket, deframer, early, &queue, &events).await {
+                        return;
+                    }
+                    if events.send(Event::LineLost).await.is_err() {
+                        return;
+                    }
+                    let Some((again, deframed, greeting)) =
+                        reach_again(&server, &mut addresses, &queue, &events).await
+                    else {
+                        return;
+                    };
+                    let reconnected = Event::Reconnected {
+                        hosted: greeting.hosted,
+                        live: greeting.live,
+                    };
+                    if events.send(reconnected).await.is_err() {
+                        return;
+                    }
+                    socket = again;
+                    deframer = deframed;
+                    early = Vec::new();
                 }
-                if events.send(Event::LineLost).await.is_err() {
-                    return;
-                }
-                let Some((again, deframed, greeting)) =
-                    reach_again(&server, &mut addresses, &queue, &events).await
-                else {
-                    return;
-                };
-                let reconnected = Event::Reconnected {
-                    hosted: greeting.hosted,
-                    live: greeting.live,
-                };
-                if events.send(reconnected).await.is_err() {
-                    return;
-                }
-                socket = again;
-                deframer = deframed;
-                early = Vec::new();
-            }
+            });
         });
-    });
-    (link, greeting)
+        link
+    }
 }
 
 /// Reaches edualcd again, waiting longer after each failure, and dropping what the window asks
@@ -234,7 +337,7 @@ async fn reach_again(
     addresses: &mut Vec<SocketAddr>,
     queue: &Receiver<ToDaemon>,
     events: &Sender<Event>,
-) -> Option<(ws::Line, Deframer<FromDaemon>, Greeting)> {
+) -> Option<(Transport, Deframer<FromDaemon>, Greeting)> {
     let mut wait = FIRST_RETRY;
     loop {
         let waited = tokio::time::sleep(wait);
@@ -249,10 +352,12 @@ async fn reach_again(
             }
         }
         // Its name looked up anew: the phone may be on another network now.
-        match ws::lookup(server).await {
-            Ok(found) if !found.is_empty() => *addresses = found,
-            Ok(_) => {}
-            Err(error) => tracing::info!(%error, "edualcd's name wasn't found again"),
+        if matches!(server, Server::Paired(_) | Server::Demo(_)) {
+            match ws::lookup(server).await {
+                Ok(found) if !found.is_empty() => *addresses = found,
+                Ok(_) => {}
+                Err(error) => tracing::info!(%error, "edualcd's name wasn't found again"),
+            }
         }
         match greet(server, addresses).await {
             Ok(reached) => {
@@ -285,13 +390,100 @@ async fn reach_again(
 /// for edualcd to read doesn't stop the window reading, which would leave both ends writing and
 /// neither reading. The window pings edualcd, and takes a line silent for [`SILENT`] as lost.
 async fn carry(
-    socket: ws::Line,
+    transport: Transport,
+    deframer: Deframer<FromDaemon>,
+    early: Vec<FromDaemon>,
+    queue: &Receiver<ToDaemon>,
+    events: &Sender<Event>,
+) -> bool {
+    match transport {
+        Transport::Ws { writing, reading } => {
+            carry_ws(writing, reading, deframer, early, queue, events).await
+        }
+        Transport::Stream {
+            writing,
+            reading,
+            buffer,
+        } => carry_stream(writing, reading, buffer, deframer, early, queue, events).await,
+    }
+}
+
+async fn carry_stream(
+    mut writing: WriteHalf<BluetoothLine>,
+    mut reading: ReadHalf<BluetoothLine>,
+    mut buffer: Vec<u8>,
     mut deframer: Deframer<FromDaemon>,
     early: Vec<FromDaemon>,
     queue: &Receiver<ToDaemon>,
     events: &Sender<Event>,
 ) -> bool {
-    let (mut writing, mut reading) = futures_util::StreamExt::split(socket);
+    let write = async {
+        let mut ping = tokio::time::interval(PING);
+        loop {
+            let sent = tokio::select! {
+                message = queue.recv() => match message {
+                    Ok(message) => stream::send(&mut writing, &message).await,
+                    Err(_closed) => return false,
+                },
+                _ = ping.tick() => stream::send_heartbeat(&mut writing).await,
+            };
+            if let Err(error) = sent {
+                tracing::warn!(%error, "lost edualcd");
+                return true;
+            }
+        }
+    };
+    let read = async {
+        let mut inbox = Inbox::default();
+        for message in early {
+            if let Some(event) = inbox.take(message)
+                && events.send(event).await.is_err()
+            {
+                return false;
+            }
+        }
+        loop {
+            // Each chunk, a heartbeat or part of a message, says the line is alive: a large
+            // message takes a while over Bluetooth.
+            match tokio::time::timeout(
+                SILENT,
+                stream::next(&mut reading, &mut deframer, &mut buffer),
+            )
+            .await
+            {
+                Ok(Ok(Some(message))) => {
+                    if let Some(event) = inbox.take(message)
+                        && events.send(event).await.is_err()
+                    {
+                        return false;
+                    }
+                }
+                Ok(Ok(None)) => {}
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "lost edualcd");
+                    return true;
+                }
+                Err(_silent) => {
+                    tracing::warn!("edualcd went silent: the line is taken as lost");
+                    return true;
+                }
+            }
+        }
+    };
+    tokio::select! {
+        lost = write => lost,
+        lost = read => lost,
+    }
+}
+
+async fn carry_ws(
+    mut writing: SplitSink<ws::Line, Message>,
+    mut reading: SplitStream<ws::Line>,
+    mut deframer: Deframer<FromDaemon>,
+    early: Vec<FromDaemon>,
+    queue: &Receiver<ToDaemon>,
+    events: &Sender<Event>,
+) -> bool {
     let write = async {
         let mut ping = tokio::time::interval(PING);
         loop {
