@@ -368,10 +368,16 @@ fn called(socket: &std::path::Path, params: Value, allow_spawn: bool) -> Answer 
                     prompt,
                 },
                 Err(_) => {
+                    let backends = Backend::ALL
+                        .iter()
+                        .map(|&backend| <&'static str>::from(backend))
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     return Answer {
-                        text: "start_session takes `backend` (claude, agy or opencode), and \
-                               optional `cwd`, `model` and `prompt`."
-                            .to_owned(),
+                        text: format!(
+                            "start_session takes `backend` (one of {backends}), and optional \
+                             `cwd`, `model` and `prompt`."
+                        ),
                         error: true,
                     };
                 }
