@@ -97,6 +97,15 @@ enum ProbeError {
         #[source]
         source: serde_json::Error,
     },
+    #[error("There's no home folder to ask {} in.", backend.program())]
+    NoHome { backend: Backend },
+}
+
+/// Returns the folder a program is asked in: your home, which only you write to. A shared
+/// folder such as `/tmp` could hold a project's configuration someone else put there, which
+/// the program would load.
+fn probe_folder(backend: Backend) -> Result<std::path::PathBuf, ProbeError> {
+    dirs::home_dir().ok_or(ProbeError::NoHome { backend })
 }
 
 /// A program's own settings file, where it keeps its default model and mode, and how the
@@ -592,7 +601,7 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, ProbeError> {
         command.env_remove(name);
     }
     command
-        .current_dir(std::env::temp_dir())
+        .current_dir(probe_folder(BACKEND)?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -709,9 +718,17 @@ async fn run_cli(backend: Backend, args: &[&str]) -> Result<String, ProbeError> 
         }
     };
     let mut command = crate::spawn::command(program);
+    // Only your own configuration answers, not a project's that the folder may hold.
+    match backend {
+        Backend::Opencode => {
+            command.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+        }
+        // They have no option to leave it out.
+        Backend::Claude | Backend::Agy | Backend::Cursor => {}
+    }
     command
         .args(args)
-        .current_dir(std::env::temp_dir())
+        .current_dir(probe_folder(backend)?)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
