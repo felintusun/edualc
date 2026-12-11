@@ -2,39 +2,37 @@
 //! which trusts only the certificate it was paired with.
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms};
+use rustls::crypto::WebPkiSupportedAlgorithms;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::{CertificateError, DigitallySignedStruct, SignatureScheme};
 
 use super::pairing::Fingerprint;
 
-/// ring's, the one rustls is built with here.
-fn provider() -> CryptoProvider {
-    rustls::crypto::ring::default_provider()
-}
+// rustls is built with its `ring` feature alone, so `builder()` takes ring's provider. rustls
+// 0.23.48 deprecates naming it (`crypto::ring::default_provider`); rustls 0.24 moves it to the
+// `rustls-ring` crate, which tokio-rustls 0.26 can't take yet.
 
 /// A window's TLS, trusting only the certificate whose SHA-256 is `pinned`.
 #[expect(
     clippy::disallowed_types,
     reason = "rustls takes a verifier of one's own only as an Arc<dyn ServerCertVerifier>"
 )]
-pub fn client(pinned: Fingerprint) -> Result<rustls::ClientConfig, rustls::Error> {
-    let provider = provider();
+#[must_use]
+pub fn client(pinned: Fingerprint) -> rustls::ClientConfig {
+    let builder = rustls::ClientConfig::builder();
     let verifier = Pinned {
         fingerprint: pinned,
-        algorithms: provider.signature_verification_algorithms,
+        algorithms: builder.crypto_provider().signature_verification_algorithms,
     };
-    Ok(rustls::ClientConfig::builder_with_provider(provider.into())
-        .with_safe_default_protocol_versions()?
+    builder
         .dangerous()
         .with_custom_certificate_verifier(std::sync::Arc::new(verifier))
-        .with_no_client_auth())
+        .with_no_client_auth()
 }
 
 /// edualcd's TLS, with its certificate (DER) and that certificate's key (PKCS #8 DER).
 pub fn server(certificate: Vec<u8>, key: Vec<u8>) -> Result<rustls::ServerConfig, rustls::Error> {
-    rustls::ServerConfig::builder_with_provider(provider().into())
-        .with_safe_default_protocol_versions()?
+    rustls::ServerConfig::builder()
         .with_no_client_auth()
         .with_single_cert(
             vec![CertificateDer::from(certificate)],

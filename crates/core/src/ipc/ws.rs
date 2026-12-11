@@ -52,8 +52,6 @@ pub enum Error {
         status: StatusCode,
         said: String,
     },
-    #[error("the line's TLS: {0}")]
-    Tls(#[from] rustls::Error),
     #[error("the line: {0}")]
     Io(#[source] std::io::Error),
     #[error(transparent)]
@@ -108,7 +106,7 @@ async fn reach(server: &Server, addresses: &[SocketAddr]) -> Result<Line, Error>
     // TLS trusting the certificate paired with alone, by the name in the line's address.
     let tls = match server {
         Server::Paired(pairing) => {
-            Connector::Rustls(super::tls::client(pairing.fingerprint)?.into())
+            Connector::Rustls(super::tls::client(pairing.fingerprint).into())
         }
         Server::Demo(_) => Connector::Plain,
     };

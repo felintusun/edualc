@@ -57,7 +57,7 @@ async fn connect(served: &Served, protocol: u32) -> Result<Client, tungstenite::
     let tcp = TcpStream::connect(("127.0.0.1", served.port))
         .await
         .expect("connects");
-    let tls = ipc::tls::client(served.fingerprint).expect("a configuration");
+    let tls = ipc::tls::client(served.fingerprint);
     let url = format!(
         "wss://localhost:{}/api/line?protocol={protocol}",
         served.port
