@@ -5,7 +5,6 @@ use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
 
 use crate::app::Event;
 use crate::ids::DictationId;
@@ -542,6 +541,7 @@ fn wrap_pcm16_wav(pcm: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
 fn finish_recorder(child: &mut Child) {
     #[cfg(unix)]
     {
+        use std::time::{Duration, Instant};
         let pid = child.id().to_string();
         let _signal = Command::new("kill")
             .args(["-INT", &pid])
@@ -616,9 +616,14 @@ impl PrivateTempDir {
             .filter(|dir| dir.is_dir())
             .unwrap_or_else(std::env::temp_dir);
         let path = base.join(format!("edualc-stt-{}-{id}-{nonce:x}", std::process::id()));
-        let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let builder = {
+            let mut builder = std::fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = std::fs::DirBuilder::new();
         builder
             .create(&path)
             .map_err(|error| format!("couldn't create private audio folder: {error}"))?;
