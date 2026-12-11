@@ -33,7 +33,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # The daemon and the server: Linux only.
 edualc-host = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
-# The Android app's errors (`android::java`), and `edualcd --pair`'s.
+# The Android app's errors (`android::java`), `edualcd --pair`'s, and the page's join's.
 thiserror = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
@@ -66,7 +66,7 @@ mobile = [
     "dep:serde_json",
     "dep:webbrowser",
 ]
-web = ["dioxus/web", "dioxus/fullstack", "dep:web-sys", "dep:wasm-bindgen-futures", "dep:gloo-timers", "dep:gloo-net", "dep:js-sys", "dep:serde_json"]
+web = ["dioxus/web", "dioxus/fullstack", "dep:web-sys", "dep:wasm-bindgen-futures", "dep:gloo-timers", "dep:gloo-net", "dep:js-sys", "dep:serde_json", "dep:thiserror"]
 server = [
     "dioxus/server",
     "dioxus/fullstack",

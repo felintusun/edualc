@@ -31,8 +31,7 @@ const MOST_AUTH: usize = 1024;
 /// comes again.
 const PING: Duration = Duration::from_secs(15);
 const SILENT: Duration = Duration::from_secs(45);
-/// The close code of a line that shows a wrong token (an application's, in 4000–4999).
-const REFUSED: CloseCode = 4401;
+const REFUSED: CloseCode = edualc_core::ipc::OPENING_REFUSED;
 
 /// Who a line is let in as.
 #[derive(Debug, Clone)]

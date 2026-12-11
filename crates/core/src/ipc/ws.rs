@@ -15,12 +15,10 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
 use super::pairing::{self, Fingerprint, Server};
-use super::{Deframer, Join, Joined, MAX_FRAME, Opening};
+use super::{Deframer, Join, Joined, MAX_FRAME, OPENING_REFUSED as REFUSED, Opening};
 
 /// How long reaching edualcd may take: the connection, TLS and the WebSocket's handshake.
 const REACH: Duration = Duration::from_secs(10);
-/// The close code edualcd ends a line with that showed a wrong token.
-const REFUSED: u16 = 4401;
 
 /// A window's line to edualcd, its handshakes done: over TLS, or, to a demo, over the
 /// connection itself.

@@ -168,15 +168,18 @@ pub enum Opening {
     Demo { protocol: u32 },
 }
 
+/// The WebSocket close code edualcd ends a line with whose opening it refused: a proof or a join
+/// code it doesn't take (an application's code, in 4000–4999).
+pub const OPENING_REFUSED: u16 = 4401;
+
 /// edualcd's answer to a device's proof over a stream (TCP or Bluetooth), which has no close
-/// code to refuse with, as a WebSocket has. A refused device is told, so that it pairs again
+/// code to refuse with ([`OPENING_REFUSED`]). A refused device is told, so that it pairs again
 /// rather than trying the line again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Admission {
     In,
     Refused,
 }
-
 
 impl Opening {
     #[must_use]

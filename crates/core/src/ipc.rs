@@ -34,7 +34,7 @@ mod token;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ws;
 pub use device::{Device, DeviceId, DeviceName, DevicesRefused, Invited, NotADeviceName};
-pub use token::{Admission, Auth, Join, JoinCode, Joined, Opening, Token};
+pub use token::{Admission, Auth, Join, JoinCode, Joined, OPENING_REFUSED, Opening, Token};
 
 use crate::decode::{Picture, Refusal};
 use crate::external::wire::TaskId;

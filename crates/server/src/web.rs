@@ -11,6 +11,9 @@ pub mod widgets;
 
 pub use view::View;
 
+#[cfg(feature = "web")]
+use crate::line::Error as LineError;
+
 const STYLE: Asset = asset!("/assets/edualc.css");
 /// Fira Sans and Fira Code, as the native window draws its text (SIL Open Font License).
 const SANS: Asset = asset!("/assets/fonts/FiraSans-Regular.ttf");
@@ -195,16 +198,40 @@ fn page_device() -> Option<PageDevice> {
     serde_json::from_str(&kept).ok()
 }
 
-/// Joins edualcd with the address's join code, keeps the device in the browser's storage, and
-/// takes the used code out of the address.
+/// Why the page didn't join.
 #[cfg(feature = "web")]
-async fn join_page(invitation: PageInvitation) -> Result<PageDevice, String> {
+#[derive(Debug, thiserror::Error)]
+enum JoinError {
+    #[error(transparent)]
+    Line(#[from] LineError),
+    #[error("the page has no window")]
+    NoWindow,
+    #[error("this browser keeps nothing for the page")]
+    NoStorage,
+    #[error(transparent)]
+    Name(#[from] edualc_core::ipc::NotADeviceName),
+    #[error("the page's device doesn't write: {0}")]
+    Unwritten(#[source] serde_json::Error),
+    /// What the browser said, in its words.
+    #[error("the browser didn't keep the page's device: {0}")]
+    NotKept(String),
+}
+
+/// Joins edualcd with the address's join code, keeps the device in the browser's storage, and
+/// takes the used code out of the address. The storage is found first: a code is spent only
+/// where the device it makes can be kept.
+#[cfg(feature = "web")]
+async fn join_page(invitation: PageInvitation) -> Result<PageDevice, JoinError> {
     use edualc_core::ipc::{DeviceName, Join, PROTOCOL};
-    let window = web_sys::window().ok_or("no window")?;
+    let window = web_sys::window().ok_or(JoinError::NoWindow)?;
+    let storage = window
+        .local_storage()
+        .ok()
+        .flatten()
+        .ok_or(JoinError::NoStorage)?;
     let platform = window.navigator().platform().unwrap_or_default();
     let name = DeviceName::parse(&format!("A browser on {platform}"))
-        .or_else(|_too_long| DeviceName::parse("A browser"))
-        .map_err(|error| error.to_string())?;
+        .or_else(|_too_long| DeviceName::parse("A browser"))?;
     let join = Join {
         protocol: PROTOCOL,
         code: invitation.code,
@@ -216,14 +243,10 @@ async fn join_page(invitation: PageInvitation) -> Result<PageDevice, String> {
         token: joined.token,
         fingerprint: invitation.fingerprint,
     };
-    let kept = serde_json::to_string(&device).map_err(|error| error.to_string())?;
-    window
-        .local_storage()
-        .ok()
-        .flatten()
-        .ok_or("this browser keeps nothing for the page")?
+    let kept = serde_json::to_string(&device).map_err(JoinError::Unwritten)?;
+    storage
         .set_item(PAGE_DEVICE, &kept)
-        .map_err(|error| format!("the browser didn't keep the page's device: {error:?}"))?;
+        .map_err(|error| JoinError::NotKept(format!("{error:?}")))?;
     forget_code(&window);
     Ok(device)
 }
@@ -310,12 +333,33 @@ async fn run(view: View) {
         page.write().lost = Some(why);
     };
     let PageAddress { invitation, dir } = address();
-    // A new join code is a new pairing: it takes the place of a device the page kept.
+    // A new join code is a new pairing: it takes the place of a device the page kept. A code
+    // edualcd refuses, one the page used already say, leaves the page the device it is, of that
+    // edualcd.
     let device = match invitation {
-        Some(invitation) => match join_page(invitation).await {
-            Ok(device) => device,
-            Err(error) => return lost(format!("The page didn't join edualcd: {error}")),
-        },
+        Some(invitation) => {
+            let fingerprint = invitation.fingerprint;
+            match join_page(invitation).await {
+                Ok(device) => device,
+                Err(JoinError::Line(LineError::Refused)) => {
+                    match page_device().filter(|kept| kept.fingerprint == fingerprint) {
+                        Some(device) => {
+                            if let Some(window) = web_sys::window() {
+                                forget_code(&window);
+                            }
+                            device
+                        }
+                        None => {
+                            return lost(format!(
+                                "The page didn't join edualcd: {}",
+                                LineError::Refused
+                            ));
+                        }
+                    }
+                }
+                Err(error) => return lost(format!("The page didn't join edualcd: {error}")),
+            }
+        }
         None => match page_device() {
             Some(device) => device,
             None => {
