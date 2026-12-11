@@ -48,7 +48,7 @@ gloo-timers = { version = "0.4", features = ["futures"], optional = true }
 # The Android app's: Android's own (the clipboard, notifications, its files) through JNI, with
 # the VM and activity wry hands over (`wry::prelude::dispatch`), and links opened in its browser.
 # Both already built for Dioxus's WebView there (wry, dioxus-desktop); jni at wry's version.
-jni = { version = "0.21", optional = true }
+jni = { version = "0.22", optional = true }
 # The app's own files: the session shown last; and the device the page joined as.
 serde_json = { workspace = true, optional = true }
 webbrowser = { version = "1.2", optional = true }
