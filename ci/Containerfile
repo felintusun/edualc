@@ -6,9 +6,11 @@
 #   podman build --target debian -f ci/Containerfile ci
 #
 # The release program is built on Debian 12, the oldest glibc edualc supports. Rust's version
-# here is rust-toolchain.toml's (`just images-check` compares them).
+# is written only in the `rust` image's FROM lines, and is rust-toolchain.toml's (`just
+# images-check` compares them); the other stages take it from that image.
 
-# Base images are written out in each FROM, which Dependabot updates.
+# Base images are written out in each FROM, which Dependabot updates, in one pull request with
+# rust-toolchain.toml (.github/dependabot.yml).
 
 FROM docker.io/library/rust:1.100.0-slim-bookworm@sha256:bb875b0f8ce726053e259034848c471840e96bfe591fd52556178ae9a05e6126 AS tools
 RUN apt-get update \
@@ -23,6 +25,8 @@ RUN cargo install --locked --root /tools \
     zizmor@1.32.0
 # Its binary needs the `cli` feature, which `cargo install` of several crates can't set per crate.
 RUN cargo install --locked --root /tools --features cli cargo-about@0.9.3
+# The image's Rust, which the Arch stage installs too.
+RUN echo "$RUST_VERSION" > /tools/rust-version
 
 FROM docker.io/library/rust:1.100.0-slim-bookworm@sha256:bb875b0f8ce726053e259034848c471840e96bfe591fd52556178ae9a05e6126 AS debian
 RUN apt-get update \
@@ -32,7 +36,7 @@ RUN apt-get update \
         piuparts debootstrap debian-archive-keyring
 # The image's toolchain, without rust-toolchain.toml's components and target, which only the
 # checks need.
-ENV RUSTUP_TOOLCHAIN=1.100.0
+ENV RUSTUP_TOOLCHAIN=$RUST_VERSION
 COPY --from=tools /tools/bin/just /tools/bin/nu /tools/bin/nickel /usr/local/bin/
 
 FROM docker.io/library/fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c AS fedora
@@ -49,11 +53,14 @@ RUN pacman -Syu --noconfirm --needed \
         base-devel git rustup fontconfig pkgconf python sudo \
         shellcheck namcap appstream desktop-file-utils \
     && pacman -Scc --noconfirm
-# 1.100.0 for the checks (as ci.yml pins it), stable for the PKGBUILDs (RUSTUP_TOOLCHAIN=stable).
-RUN rustup toolchain install 1.100.0 --profile minimal \
+# The `rust` image's Rust for the checks (rust-toolchain.toml's), stable for the PKGBUILDs
+# (RUSTUP_TOOLCHAIN=stable).
+COPY --from=tools /tools/rust-version /etc/edualc-rust-version
+RUN checks="$(cat /etc/edualc-rust-version)" \
+    && rustup toolchain install "$checks" --profile minimal \
         --component clippy --component rustfmt --target wasm32-unknown-unknown \
     && rustup toolchain install stable --profile minimal \
-    && rustup default 1.100.0 \
+    && rustup default "$checks" \
     && mkdir -p "$CARGO_HOME" \
     && chmod -R a+rX "$RUSTUP_HOME" "$CARGO_HOME"
 # makepkg refuses to run as root.
