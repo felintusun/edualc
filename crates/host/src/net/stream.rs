@@ -65,7 +65,6 @@ where
             admitted
         }
         Entry::Joined(joined) => {
-            tracing::info!(device = %joined.device, "a device joined over a stream");
             match ipc::frame(&joined) {
                 Ok(frame) => {
                     if let Err(error) = secured.write_all(&frame).await {

@@ -236,12 +236,17 @@ impl Keeper {
     }
 
     fn join(&mut self, join: Join, now: Instant) -> Option<Joined> {
-        if join.protocol != PROTOCOL {
+        let Join {
+            protocol,
+            code: offered,
+            name,
+        } = join;
+        if protocol != PROTOCOL {
             return None;
         }
         self.codes.retain(|(_, until)| *until > now);
         // Taken once the device is kept: a device that isn't may join again with it.
-        let taken = self.codes.iter().position(|(code, _)| *code == join.code)?;
+        let taken = self.codes.iter().position(|(code, _)| *code == offered)?;
         let registry = self.registry.as_ref().ok()?;
         let token = match random(TOKEN_BYTES) {
             Ok(token) => Token::new(token),
@@ -255,7 +260,7 @@ impl Keeper {
         joined.last = id;
         joined.devices.push(Joiner {
             id,
-            name: join.name,
+            name: name.clone(),
             joined: SystemTime::now(),
             token: token.clone(),
         });
@@ -264,6 +269,7 @@ impl Keeper {
             return None;
         }
         self.codes.swap_remove(taken);
+        tracing::info!(device = %id, %name, "a device joined");
         self.registry = Ok(joined);
         Some(Joined { device: id, token })
     }

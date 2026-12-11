@@ -199,7 +199,6 @@ async fn carry(mut socket: WebSocket, heard: Option<Hearing>, protocol: u32, acc
     let mut admitted = match entry {
         Entry::In(admitted) => admitted,
         Entry::Joined(joined) => {
-            tracing::info!(device = %joined.device, "a device joined");
             if let Err(error) = send(&mut socket, &joined).await {
                 tracing::info!(%error, "a device that joined was gone before it was told");
             }
