@@ -1,13 +1,45 @@
 version: 2
-updates:
-  # The base images of ci/Containerfile's stages.
-  - package-ecosystem: docker
-    directory: /ci
+
+# Rust's version and the CI images' bases move in one pull request: ci/Containerfile's `rust`
+# image must be rust-toolchain.toml's (`just images-check`), and the images are built together.
+# No update types are left out: a multi-ecosystem group opens no other pull request for them.
+multi-ecosystem-groups:
+  ci-images:
     schedule:
       interval: weekly
+
+updates:
+  # rust-toolchain.toml's channel.
+  - package-ecosystem: rust-toolchain
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: ci-images
     # A release has been out a week before it's proposed.
     cooldown:
       default-days: 7
+  # The base images of ci/Containerfile's stages.
+  - package-ecosystem: docker
+    directory: /ci
+    patterns: ["*"]
+    multi-ecosystem-group: ci-images
+    cooldown:
+      default-days: 7
+  # The crates, in Cargo.lock: what semver allows in one pull request, each major version in one
+  # of its own.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      crates:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # Slint comes from a fork, pinned to a commit and moved by hand.
+      - dependency-name: "slint*"
+      - dependency-name: "i-slint-*"
   # The actions the workflows use, pinned to commits.
   - package-ecosystem: github-actions
     directory: /
