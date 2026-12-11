@@ -631,6 +631,16 @@ impl ToSlint for present::DoctorRow {
     }
 }
 
+impl ToSlint for present::DeviceRow {
+    type Slint = slint_ui::DeviceRow;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::DeviceRow {
+            name: self.name.to_slint(images),
+            detail: self.detail.to_slint(images),
+        }
+    }
+}
+
 impl ToSlint for present::SessionRow {
     type Slint = slint_ui::SessionRow;
     fn to_slint(&self, images: &Drawing) -> Self::Slint {
@@ -2156,6 +2166,21 @@ pub(super) fn apply_preferences(
     }
     if old.is_none_or(|old| old.can_open_config != new.can_open_config) {
         global.set_can_open_config(new.can_open_config.to_slint(images));
+    }
+    if old.is_none_or(|old| old.devices_loading != new.devices_loading) {
+        global.set_devices_loading(new.devices_loading.to_slint(images));
+    }
+    match old {
+        Some(old) if old.devices != new.devices => {
+            if let Some(model) = resync(&global.get_devices(), &old.devices, &new.devices, images) {
+                global.set_devices(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_devices(new.devices.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.devices_note != new.devices_note) {
+        global.set_devices_note(new.devices_note.to_slint(images));
     }
     match old {
         Some(old) if old.program_defaults != new.program_defaults => {

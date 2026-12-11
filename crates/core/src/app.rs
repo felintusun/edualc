@@ -37,6 +37,7 @@ mod api_key;
 mod asks;
 mod changes;
 mod composer;
+mod devices;
 mod doctor;
 mod folder_trust;
 #[cfg_attr(target_arch = "wasm32", path = "app/web_images.rs")]
@@ -234,6 +235,8 @@ pub enum Event {
     ProgramDefaultsRead(ipc::ProgramDefaults),
     /// What edualcd finds, for Settings' Doctor.
     DoctorRead(ipc::Doctor),
+    /// The devices paired with edualcd, or why edualcd doesn't list them.
+    DevicesRead(Result<Vec<ipc::Device>, ipc::DevicesRefused>),
     /// A Markdown file read from edualcd for the Markdown review workbench.
     MarkdownFileRead {
         display_path: String,
@@ -319,6 +322,8 @@ enum Acting {
     ProgramDefault(provider::Backend),
     /// Deleting a saved session through its program.
     DeleteSession(SessionId),
+    /// Forgetting a device paired with edualcd.
+    ForgetDevice,
 }
 
 /// A saved session waiting for confirmation before deletion.
@@ -634,6 +639,10 @@ pub enum Action {
     LoadDoctor,
     /// Opens `config.toml` in the editor chosen.
     OpenConfig,
+    /// Asks edualcd which devices are paired with it, for Settings.
+    LoadDevices,
+    /// Forgets the device at this place among those shown.
+    ForgetDevice(usize),
     /// Reads each program's own default model and mode and asks each program for its options.
     LoadProgramDefaults,
     /// Writes a program's default model to its own settings file (`0` clears to program default).
@@ -1191,6 +1200,8 @@ enum Reading {
     ProgramDefaults,
     /// What edualcd finds, for Settings' Doctor.
     Doctor,
+    /// The devices paired with edualcd, for Settings.
+    Devices,
     /// A Markdown file read for the Markdown review workbench.
     MarkdownFile {
         display_path: String,
@@ -1311,6 +1322,12 @@ impl Reading {
                     return None;
                 };
                 Some(Event::DoctorRead(doctor))
+            }
+            Self::Devices => {
+                let ipc::Answer::Devices(devices) = answer else {
+                    return None;
+                };
+                Some(Event::DevicesRead(devices))
             }
             Self::MarkdownFile {
                 display_path,
@@ -1447,6 +1464,8 @@ pub struct App<F: Frontend> {
     /// What the keyring last said when the key was stored, removed or looked for, for the
     /// settings.
     api_key_note: String,
+    /// The devices Settings shows, in the order shown.
+    devices: Vec<ipc::DeviceId>,
     /// A Claude Code session to continue once the user picks what it signs in with.
     choosing_sign_in: Option<SessionId>,
     /// The command line's session to continue, held until the keyring was asked for a key.
@@ -1644,6 +1663,7 @@ impl<F: Frontend> App<F> {
             turn_refusal: None,
             api_key: ApiKeyKept::Unknown,
             api_key_note: String::new(),
+            devices: Vec::new(),
             choosing_sign_in: None,
             resume_after_key_check: None,
             popping_out: Vec::new(),
@@ -1923,6 +1943,7 @@ impl<F: Frontend> App<F> {
                 self.program_defaults_read(defaults);
             }
             Event::DoctorRead(doctor) => self.doctor_read(&doctor),
+            Event::DevicesRead(devices) => self.devices_read(&devices),
             Event::MarkdownFileRead {
                 display_path,
                 fallback,
@@ -2242,6 +2263,8 @@ impl<F: Frontend> App<F> {
                     self.open_path_in_editor(config);
                 }
             }
+            Action::LoadDevices => self.load_devices(),
+            Action::ForgetDevice(index) => self.forget_device(index),
             Action::LoadProgramDefaults => self.load_program_defaults(),
             Action::SetProgramDefaultModel { backend, index } => {
                 self.set_program_default_model(backend, index);
@@ -2628,6 +2651,7 @@ impl<F: Frontend> App<F> {
             (Some(Acting::ProgramDefault(backend)), result) => {
                 self.program_default_saved(backend, result);
             }
+            (Some(Acting::ForgetDevice), result) => self.device_forgotten(result),
             (Some(Acting::DeleteSession(id)), result) => {
                 self.session_deleted(&id, result);
             }
@@ -6050,6 +6074,112 @@ mod tests {
                 path: config,
             }]
         );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn settings_forget_the_device_shown_and_list_the_devices_again() {
+        let mut test = TestApp::start(None, Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        test.drain_daemon();
+        let reads_devices = |sent: &[ToDaemon]| {
+            sent.iter().any(|sent| {
+                matches!(
+                    sent,
+                    ToDaemon::Read {
+                        read: Read::Devices,
+                        ..
+                    }
+                )
+            })
+        };
+        test.send(Event::Action(Action::LoadDevices));
+        assert!(reads_devices(&test.drain_daemon()));
+        assert!(test.latest_preferences().devices_loading);
+
+        let device = |id: ipc::DeviceId, name: &str, lines: u32| ipc::Device {
+            id,
+            name: ipc::DeviceName::parse(name).expect("a device's name"),
+            joined: web_time::SystemTime::now(),
+            lines,
+        };
+        let laptop = ipc::DeviceId::default().next();
+        let phone = laptop.next();
+        test.send(Event::DevicesRead(Ok(vec![
+            device(laptop, "laptop", 0),
+            device(phone, "phone", 2),
+        ])));
+        let preferences = test.latest_preferences().clone();
+        assert!(!preferences.devices_loading);
+        assert_eq!(
+            preferences
+                .devices
+                .iter()
+                .map(|row| row.name.as_str())
+                .collect::<Vec<_>>(),
+            ["laptop", "phone"]
+        );
+
+        test.send(Event::Action(Action::ForgetDevice(1)));
+        let request = test
+            .drain_daemon()
+            .into_iter()
+            .find_map(|sent| {
+                let ToDaemon::Act {
+                    request,
+                    act: Act::ForgetDevice(forgotten),
+                } = sent
+                else {
+                    return None;
+                };
+                (forgotten == phone).then_some(request)
+            })
+            .expect("the phone is forgotten");
+        test.send(Event::Acted {
+            request,
+            result: Err(ActFailure::Devices(ipc::DevicesRefused::Stopped)),
+        });
+        assert!(!test.latest_preferences().devices_note.is_empty());
+        assert!(!reads_devices(&test.drain_daemon()));
+
+        test.send(Event::Action(Action::ForgetDevice(1)));
+        let request = test
+            .drain_daemon()
+            .into_iter()
+            .find_map(|sent| {
+                let ToDaemon::Act {
+                    request,
+                    act: Act::ForgetDevice(forgotten),
+                } = sent
+                else {
+                    return None;
+                };
+                (forgotten == phone).then_some(request)
+            })
+            .expect("the phone is forgotten again");
+        test.send(Event::Acted {
+            request,
+            result: Ok(()),
+        });
+        assert!(reads_devices(&test.drain_daemon()));
+        test.send(Event::DevicesRead(Ok(vec![device(laptop, "laptop", 0)])));
+        let preferences = test.latest_preferences().clone();
+        assert_eq!(preferences.devices.len(), 1);
+        assert_eq!(preferences.devices_note, "");
+
+        // A window on another machine is told why; it has nothing to forget.
+        test.send(Event::DevicesRead(Err(ipc::DevicesRefused::NotThisMachine)));
+        let preferences = test.latest_preferences().clone();
+        assert_eq!(preferences.devices, []);
+        assert!(!preferences.devices_note.is_empty());
+        test.send(Event::Action(Action::ForgetDevice(0)));
+        assert!(!test.drain_daemon().iter().any(|sent| matches!(
+            sent,
+            ToDaemon::Act {
+                act: Act::ForgetDevice(_),
+                ..
+            }
+        )));
     }
 
     #[cfg(not(target_arch = "wasm32"))]

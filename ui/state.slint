@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and takes
 // the callbacks; the components read them where they're shown.
 
-import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DictationState, DiffLine, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, PreviewAnnotation, PreviewAnnotationKind, PreviewLockViolation, PreviewMode, PreviewOutlineItem, PreviewSection, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, SpeechState, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DeviceRow, DictationState, DiffLine, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, PreviewAnnotation, PreviewAnnotationKind, PreviewLockViolation, PreviewMode, PreviewOutlineItem, PreviewSection, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, SpeechState, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
 
 // The CLI process and the conversation it holds.
 export global Session {
@@ -620,6 +620,12 @@ export global Preferences {
     in property <bool> can-open-config;
     callback load-doctor;
     callback open-config;
+    // The devices paired with edualcd, and why edualcd doesn't list them or didn't forget one.
+    in property <bool> devices-loading;
+    in property <[DeviceRow]> devices;
+    in property <string> devices-note;
+    callback load-devices;
+    callback forget-device(int);
     // Each program's own default model and mode, kept in its own settings file.
     in property <[ProgramDefaultRow]> program-defaults;
     callback load-program-defaults;

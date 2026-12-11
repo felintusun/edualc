@@ -170,6 +170,13 @@ export struct DoctorRow {
     found: bool,
 }
 
+// A device paired with edualcd: the name it joined as, and whether it is connected and since
+// when it is paired.
+export struct DeviceRow {
+    name: string,
+    detail: string,
+}
+
 export struct SessionRow {
     kind: SessionRowKind,
     id: string,

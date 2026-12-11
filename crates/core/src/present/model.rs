@@ -446,6 +446,12 @@ pub struct DoctorRow {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceRow {
+    pub name: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionRow {
     pub kind: SessionRowKind,
     pub id: String,
@@ -985,6 +991,9 @@ pub struct Preferences {
     pub doctor_stt: Vec<DoctorRow>,
     pub doctor_files: Vec<DoctorRow>,
     pub can_open_config: bool,
+    pub devices_loading: bool,
+    pub devices: Vec<DeviceRow>,
+    pub devices_note: String,
     pub program_defaults: Vec<ProgramDefaultRow>,
 }
 

@@ -700,6 +700,39 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.doctor_loading = true;
     }
 
+    pub(crate) fn set_devices_loading(&mut self) {
+        self.preferences.devices_loading = true;
+    }
+
+    /// Shows the devices paired with edualcd, or why edualcd doesn't list them.
+    pub(crate) fn set_devices(
+        &mut self,
+        devices: &Result<Vec<crate::ipc::Device>, crate::ipc::DevicesRefused>,
+    ) {
+        self.preferences.devices_loading = false;
+        match devices {
+            Ok(devices) => {
+                self.preferences.devices_note = String::new();
+                self.preferences.devices = devices
+                    .iter()
+                    .map(|device| model::DeviceRow {
+                        name: device.name.to_string(),
+                        detail: device_detail(device),
+                    })
+                    .collect();
+            }
+            Err(refused) => {
+                self.preferences.devices_note = capitalized(&refused.to_string());
+                self.preferences.devices = Vec::new();
+            }
+        }
+    }
+
+    /// Shows why edualcd didn't do what was asked of the devices.
+    pub(crate) fn set_devices_note(&mut self, failure: &crate::ipc::ActFailure) {
+        self.preferences.devices_note = capitalized(&failure.to_string());
+    }
+
     /// Shows what edualcd finds, and the known editors and speech tools as found on this
     /// window's PATH.
     pub(crate) fn set_doctor(
@@ -1426,6 +1459,28 @@ fn running_detail(running: &sidebar::Running) -> String {
     .flatten()
     .collect::<Vec<&str>>()
     .join(" · ")
+}
+
+/// Returns an error's text as a line of its own begins: with a capital.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// Returns a paired device's second line: whether it is connected, and how long ago it joined.
+fn device_detail(device: &crate::ipc::Device) -> String {
+    let connected = match device.lines {
+        0 => "Not connected".to_owned(),
+        1 => "Connected".to_owned(),
+        lines => format!("Connected on {lines} lines"),
+    };
+    let joined = match crate::sessions::age(Some(device.joined)).as_str() {
+        "now" => "paired just now".to_owned(),
+        age => format!("paired {age} ago"),
+    };
+    format!("{connected} · {joined}")
 }
 
 fn stat(label: &str, value: String, detail: String, fraction: f32) -> StatRow {

@@ -287,6 +287,9 @@ export component SettingsPanel inherits Rectangle {
         if tab == SettingsTab.doctor {
             Preferences.load-doctor();
         }
+        if tab == SettingsTab.daemon {
+            Preferences.load-devices();
+        }
     }
 
     // The focus comes in as it opens, and Tab goes round within it: what is typed must not go
@@ -1162,6 +1165,28 @@ export component SettingsPanel inherits Rectangle {
                                         clicked => { root.confirming-shutdown = false; }
                                     }
                                 }
+                            }
+                        }
+                        SettingsGroup {
+                            heading: "Devices";
+                            for device[index] in Preferences.devices: VerticalLayout {
+                                if index > 0: RowDivider {}
+                                SettingRow {
+                                    title: device.name;
+                                    detail: device.detail;
+                                    TextButton {
+                                        text: "Forget";
+                                        danger: true;
+                                        horizontal-stretch: 0;
+                                        label: "Forget " + device.name;
+                                        clicked => { Preferences.forget-device(index); }
+                                    }
+                                }
+                            }
+                            if Preferences.devices.length == 0 || Preferences.devices-note != "": WideSettingRow {
+                                detail: Preferences.devices-loading ? "Looking…"
+                                    : Preferences.devices-note != "" ? Preferences.devices-note
+                                    : "None paired. Run edualcd --pair on this machine to pair one.";
                             }
                         }
                     }

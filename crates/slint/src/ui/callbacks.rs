@@ -328,6 +328,12 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
         .on_open_config(actions.on(|| Action::OpenConfig));
     window
         .global::<Preferences>()
+        .on_load_devices(actions.on(|| Action::LoadDevices));
+    window
+        .global::<Preferences>()
+        .on_forget_device(actions.on_index(Action::ForgetDevice));
+    window
+        .global::<Preferences>()
         .on_shut_down(actions.on(|| Action::ShutDown));
     window.global::<Preferences>().on_choose_han_language({
         let actions = actions.clone();
