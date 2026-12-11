@@ -2,7 +2,9 @@
 //! inboxes as Claude Code's own sessions post: a Unix socket's, or on Windows a named pipe's.
 
 use std::ffi::OsStr;
-use std::io::{Read as _, Write as _};
+use std::io::Read as _;
+#[cfg(unix)]
+use std::io::Write as _;
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
 #[cfg(unix)]
@@ -10,7 +12,6 @@ use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -31,8 +32,10 @@ const KEY_BYTES: u64 = 4 * 1024;
 #[cfg(windows)]
 const PIPE_PREFIX: &str = r"\\.\pipe\LOCAL\cc-msg-";
 /// How long posting into an inbox may take.
-#[cfg(unix)]
 const POSTING: Duration = Duration::from_secs(2);
+/// How long a post waits before it tries a busy inbox again.
+#[cfg(windows)]
+const BUSY_POLL: Duration = Duration::from_millis(5);
 
 /// Whether the sending ACP session asks before actions or runs in an auto-approve mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -433,9 +436,15 @@ pub(super) fn carry_out(places: &Places, sender: &MessagingName, job: &Job) -> O
                 .into_iter()
                 .filter(|record| record.name.as_deref() != Some(sender.as_str()))
                 .filter_map(|record| {
-                    let name = record.name?;
+                    // Another program wrote the record: what the agent reads of it is one line.
+                    let shown = |text: &str| -> String {
+                        text.chars()
+                            .filter(|character| !character.is_control())
+                            .collect()
+                    };
+                    let name = shown(&record.name?);
                     Some(match record.status {
-                        Some(status) => format!("{name} ({status})"),
+                        Some(status) => format!("{name} ({})", shown(&status)),
                         None => name,
                     })
                 })
@@ -535,13 +544,15 @@ fn running(places: &Places) -> Vec<SessionRecord> {
     entries
         .filter_map(Result::ok)
         .map(|entry| entry.file_name())
-        .filter(|name| {
-            name.to_str()
-                .and_then(|name| name.strip_suffix(".json"))
-                .is_some_and(|pid| pid.parse::<u32>().is_ok())
+        .filter_map(|name| {
+            let pid = name.to_str()?.strip_suffix(".json")?.parse::<u32>().ok()?;
+            Some((pid, name))
         })
-        .filter_map(|name| read_regular(&folder, &name, RECORD_BYTES))
-        .filter_map(|text| serde_json::from_str::<SessionRecord>(&text).ok())
+        .filter_map(|(pid, name)| Some((pid, read_regular(&folder, &name, RECORD_BYTES)?)))
+        .filter_map(|(pid, text)| Some((pid, serde_json::from_str::<SessionRecord>(&text).ok()?)))
+        // A record speaks for the process it is named after, as Claude Code names it.
+        .filter(|(pid, record)| record.pid == *pid)
+        .map(|(_, record)| record)
         .filter(|record| {
             process::stat(record.pid).is_some_and(|stat| stat.started == record.proc_start)
         })
@@ -692,15 +703,42 @@ fn post(record: &SessionRecord, token: &str, content: &str) -> std::io::Result<(
 
 /// Posts one message into the inbox of `record`'s session, once the pipe is known to be that
 /// session's process's own.
+///
+/// # Panics
+///
+/// Outside a tokio runtime's context, which a blocking task of one is in.
 #[cfg(windows)]
 fn post(record: &SessionRecord, token: &str, content: &str) -> std::io::Result<()> {
-    use std::os::windows::fs::OpenOptionsExt as _;
+    let lines = posted(token, content)?;
+    tokio::runtime::Handle::current().block_on(async {
+        tokio::time::timeout(POSTING, post_to_pipe(record, lines.as_bytes()))
+            .await
+            .map_err(|_late| std::io::Error::from(std::io::ErrorKind::TimedOut))?
+    })
+}
+
+/// Opens the inbox's pipe, waiting while each of its instances is taken, checks whose it is,
+/// and writes `lines` into it.
+#[cfg(windows)]
+async fn post_to_pipe(record: &SessionRecord, lines: &[u8]) -> std::io::Result<()> {
+    use tokio::io::AsyncWriteExt as _;
+    use tokio::net::windows::named_pipe::ClientOptions;
+    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
     use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
-    // The inbox may learn who posts, but not act as you.
-    let mut pipe = std::fs::OpenOptions::new()
-        .write(true)
-        .security_qos_flags(SECURITY_IDENTIFICATION)
-        .open(&record.messaging_socket_path)?;
+    let mut pipe = loop {
+        // The inbox may learn who posts, but not act as you.
+        match ClientOptions::new()
+            .read(false)
+            .security_qos_flags(SECURITY_IDENTIFICATION)
+            .open(&record.messaging_socket_path)
+        {
+            Ok(pipe) => break pipe,
+            Err(error) if error.raw_os_error() == i32::try_from(ERROR_PIPE_BUSY).ok() => {
+                tokio::time::sleep(BUSY_POLL).await;
+            }
+            Err(error) => return Err(error),
+        }
+    };
     let server = crate::ipc::server_of(&pipe).map_err(std::io::Error::other)?;
     if server != record.pid {
         return Err(std::io::Error::new(
@@ -712,7 +750,58 @@ fn post(record: &SessionRecord, token: &str, content: &str) -> std::io::Result<(
         ));
     }
     // The inbox reads to the end, which closing the pipe gives it.
-    pipe.write_all(posted(token, content)?.as_bytes())
+    pipe.write_all(lines).await
+}
+
+#[cfg(windows)]
+#[cfg(test)]
+mod windows_tests {
+    use tokio::io::AsyncReadExt as _;
+
+    use super::*;
+    use crate::ipc::{Instance, private_pipe};
+
+    /// The System process's pid on Windows: a process that is surely not this one.
+    const SYSTEM: u32 = 4;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_pipe_another_process_made_under_a_sessions_name_is_given_nothing() {
+        let mut random = [0u8; 16];
+        getrandom::fill(&mut random).expect("random bytes");
+        let hex: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let pipe = format!("{PIPE_PREFIX}{hex}");
+        let mut squatter = private_pipe(&pipe, Instance::First).expect("a pipe of this process");
+        let record: SessionRecord = serde_json::from_value(serde_json::json!({
+            "pid": SYSTEM,
+            "sessionId": "99999999-2222-4333-8444-555555555555",
+            "cwd": r"C:\work",
+            "procStart": "1",
+            "messagingSocketPath": pipe,
+        }))
+        .expect("a record");
+        let posting =
+            tokio::task::spawn_blocking(move || post(&record, "0123456789abcdef", "hello"));
+        squatter.connect().await.expect("the poster connects");
+        let refused = posting.await.expect("the post ran");
+        assert_eq!(
+            refused.map_err(|error| error.kind()),
+            Err(std::io::ErrorKind::PermissionDenied)
+        );
+        let mut given = Vec::new();
+        squatter
+            .read_to_end(&mut given)
+            .await
+            .or_else(|error| {
+                // The poster hung up: a pipe's end, as Windows reports it.
+                if error.kind() == std::io::ErrorKind::BrokenPipe {
+                    Ok(0)
+                } else {
+                    Err(error)
+                }
+            })
+            .expect("read");
+        assert!(given.is_empty(), "not even the token");
+    }
 }
 
 #[cfg(unix)]
