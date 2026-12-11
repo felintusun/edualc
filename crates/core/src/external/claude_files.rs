@@ -55,8 +55,9 @@ pub struct SessionRecord {
 #[serde(rename_all = "camelCase")]
 pub struct SessionKey {
     pub peer_token: zeroize::Zeroizing<String>,
-    /// The record's `procStart`; Claude Code 2.1.329 names it `procStartFt` on Windows.
-    #[cfg_attr(windows, serde(rename = "procStartFt"))]
+    /// The record's `procStart`; Claude Code 2.1.329 names it `procStartFt` on Windows, and a key
+    /// that names it as the record does is read too.
+    #[cfg_attr(windows, serde(rename = "procStartFt", alias = "procStart"))]
     pub proc_start: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid_domain: Option<String>,
@@ -325,4 +326,28 @@ pub struct ClaudeUserPermissions {
 enum Role {
     #[default]
     User,
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// A key as Claude Code 2.1.329 wrote it on Windows (2026-12-11), its token replaced.
+    const KEY_2_1_329: &str = r#"{"peerToken":"0123456789abcdef0123456789abcdef","procStartFt":"134414064468955677","pidDomain":"win32:host-1"}"#;
+
+    #[test]
+    fn a_windows_key_is_read_as_claude_code_writes_it_and_as_the_record_names_its_start() {
+        let key: SessionKey = serde_json::from_str(KEY_2_1_329).expect("a key");
+        assert_eq!(*key.peer_token, "0123456789abcdef0123456789abcdef");
+        assert_eq!(key.proc_start, "134414064468955677");
+        assert_eq!(key.pid_domain.as_deref(), Some("win32:host-1"));
+        assert_eq!(
+            serde_json::to_value(&key).expect("written"),
+            serde_json::from_str::<serde_json::Value>(KEY_2_1_329).expect("JSON"),
+            "written back with Claude Code's names"
+        );
+        let named_as_the_record: SessionKey =
+            serde_json::from_str(r#"{"peerToken":"t","procStart":"42"}"#).expect("a key");
+        assert_eq!(named_as_the_record.proc_start, "42");
+    }
 }
