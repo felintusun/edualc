@@ -409,25 +409,60 @@ fn asked(socket: &std::path::Path, request: &Request) -> std::io::Result<Answer>
     let line = serde_json::to_string(request)?;
     writeln!(stream, "{line}")?;
     let mut answer = String::new();
-    BufReader::new(stream).read_line(&mut answer)?;
+    BufReader::new(std::io::Read::take(stream, ANSWER_BYTES)).read_line(&mut answer)?;
     Ok(serde_json::from_str(&answer)?)
 }
+
+/// The most the tool reads of the adapter's answer to one call.
+const ANSWER_BYTES: u64 = 1024 * 1024;
 
 #[cfg(unix)]
 fn connect(socket: &std::path::Path) -> std::io::Result<UnixStream> {
     UnixStream::connect(socket)
 }
 
-/// Opens the adapter's pipe, which may learn which process this is but not act as you.
+/// How long the tool waits for the adapter's pipe while each of its instances is taken, which
+/// lasts only until the adapter has made the next one.
+#[cfg(windows)]
+const BUSY: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long the tool waits before it tries a busy pipe again.
+#[cfg(windows)]
+const BUSY_POLL: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// Opens the adapter's pipe, which may learn which process this is but not act as you, and
+/// checks that a process of yours made it.
 #[cfg(windows)]
 fn connect(pipe: &std::path::Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
     use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
-    std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .security_qos_flags(SECURITY_IDENTIFICATION)
-        .open(pipe)
+    let deadline = std::time::Instant::now() + BUSY;
+    let adapter = loop {
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .security_qos_flags(SECURITY_IDENTIFICATION)
+            .open(pipe)
+        {
+            Ok(adapter) => break adapter,
+            Err(error)
+                if error.raw_os_error() == i32::try_from(ERROR_PIPE_BUSY).ok()
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(BUSY_POLL);
+            }
+            Err(error) => return Err(error),
+        }
+    };
+    let server = crate::ipc::server_of(&adapter).map_err(std::io::Error::other)?;
+    let user_of = |pid| crate::process::owner(pid).map(|owner| owner.user);
+    match (user_of(server), user_of(std::process::id())) {
+        (Some(theirs), Some(ours)) if theirs == ours => Ok(adapter),
+        _ => Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("the pipe was made by process {server}, not one of yours"),
+        )),
+    }
 }
 
 #[cfg(test)]

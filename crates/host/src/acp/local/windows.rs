@@ -29,8 +29,9 @@ pub(in crate::acp) type ToolWrite = WriteHalf<NamedPipeServer>;
 /// Random bytes in the tool's pipe's name, so that no other program guesses it first.
 const NAME_BYTES: usize = 16;
 
-/// The name of the tool's pipe: `\\.\pipe\LOCAL\edualc-<agent>-<pid>-<32 hex>`, in this logon
-/// session's namespace.
+/// The name of the tool's pipe: `\\.\pipe\LOCAL\edualc-<agent>-<pid>-<32 hex>`. `LOCAL\` is
+/// where a process in an app container must name its pipes (CreateNamedPipeW's documentation);
+/// outside one it is part of the name, and what keeps others out is the pipe's rights.
 #[derive(Debug)]
 pub(in crate::acp) struct Own {
     tool: PathBuf,
@@ -39,7 +40,7 @@ pub(in crate::acp) struct Own {
 impl Own {
     pub(in crate::acp) fn make(agent: Agent) -> Result<Self, Error> {
         let mut random = [0u8; NAME_BYTES];
-        getrandom::fill(&mut random).map_err(|error| Error::Folder(error.into()))?;
+        getrandom::fill(&mut random).map_err(Error::Random)?;
         let hex: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
         let tool = PathBuf::from(format!(
             r"\\.\pipe\LOCAL\edualc-{agent}-{}-{hex}",
@@ -78,6 +79,8 @@ impl ToolListener {
 
 /// Connections a pipe took and hasn't handed on yet.
 const TAKEN: usize = 8;
+/// How long a pipe waits before it tries again to make its next instance.
+const AGAIN: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// A pipe only you may open, and that refuses other machines, taking connections in a task of
 /// its own: the next instance is made before one is handed on, so that a process coming
@@ -111,8 +114,7 @@ impl PrivatePipe {
     ///
     /// # Errors
     ///
-    /// The connection's, or [`std::io::ErrorKind::Other`] wrapping why a process wasn't let in
-    /// or the pipe's next instance wasn't made.
+    /// The connection's, or [`std::io::ErrorKind::Other`] wrapping why a process wasn't let in.
     pub(in crate::acp) async fn accept(&self) -> std::io::Result<(NamedPipeServer, u32)> {
         self.taken
             .recv()
@@ -122,7 +124,7 @@ impl PrivatePipe {
 }
 
 /// Takes each connection on `waiting`, and hands it on with the pid of the process of yours
-/// that made it, until the pipe is dropped or its next instance can't be made.
+/// that made it, until the pipe is dropped.
 async fn take(
     pipe: String,
     mut waiting: NamedPipeServer,
@@ -134,17 +136,18 @@ async fn take(
             _ = &mut stopped => return,
             connected = waiting.connect() => connected,
         };
-        let next = match private_pipe(&pipe, Instance::Next) {
-            Ok(next) => next,
-            Err(error) => {
-                if taking
-                    .send(Err(std::io::Error::other(error)))
-                    .await
-                    .is_err()
-                {
-                    tracing::debug!("a pipe's listener went before its error");
+        // Without a next instance the pipe would be gone for good once this one is handed on,
+        // so we keep trying, as the daemon does for its own pipe.
+        let next = loop {
+            match private_pipe(&pipe, Instance::Next) {
+                Ok(next) => break next,
+                Err(error) => {
+                    tracing::warn!(%error, pipe, "couldn't make another instance of a pipe");
+                    tokio::select! {
+                        _ = &mut stopped => return,
+                        () = tokio::time::sleep(AGAIN) => {}
+                    }
                 }
-                return;
             }
         };
         let peer = std::mem::replace(&mut waiting, next);

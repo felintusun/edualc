@@ -20,7 +20,7 @@ use std::ops::ControlFlow;
 use std::path::PathBuf;
 
 use tokio::io::AsyncWriteExt as _;
-use tokio::io::{AsyncBufReadExt as _, BufReader};
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::mpsc;
 
@@ -47,8 +47,10 @@ use translate::{CallId, Effect, Start, ToolServer, Translator};
 pub const ADAPTER_FLAG: &str = "--agy-adapter";
 /// The first argument that makes it the messaging tool an agent starts.
 pub const TOOL_FLAG: &str = "--agy-tool";
-/// What a message line from a peer or the tool may hold, at most.
+/// What the loop is told and hasn't heard yet, at most.
 const QUEUE: usize = 256;
+/// The most one call of the tool may send, as much as a peer may post to the inbox.
+const TOOL_CALL_BYTES: u64 = 1024 * 1024;
 /// How long the agent gets to end once its input closed, before it is killed.
 const GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 /// The adapter's command line, as `spawn` writes it.
@@ -103,10 +105,14 @@ enum Error {
     #[cfg(windows)]
     #[error("couldn't open the pipe for edualc's tool: {0}")]
     ToolPipe(#[source] ipc::Error),
+    #[cfg(windows)]
+    #[error("couldn't make a random name for the tool's pipe: {0}")]
+    Random(#[source] getrandom::Error),
     #[error(
         "no folder of Claude Code's to publish the session's record in ($CLAUDE_CONFIG_DIR or a home folder)"
     )]
     NoClaudeHome,
+    #[cfg(unix)]
     #[error("couldn't make the session's folder: {0}")]
     Folder(#[source] std::io::Error),
     #[error("{} isn't on PATH; {}", .0, .0.install_hint())]
@@ -428,6 +434,10 @@ async fn hear_tool_calls(tools: ToolListener, heard: mpsc::Sender<Heard>) {
     loop {
         let (read, write) = match tools.accept().await {
             Ok(call) => call,
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {
+                tracing::warn!(%error, "the tool's pipe closed: its calls go unheard");
+                return;
+            }
             Err(error) => {
                 tracing::debug!(%error, "a call of the tool that didn't come through");
                 continue;
@@ -438,7 +448,9 @@ async fn hear_tool_calls(tools: ToolListener, heard: mpsc::Sender<Heard>) {
         let heard = heard.clone();
         tokio::spawn(async move {
             let mut line = String::new();
-            let read = BufReader::new(read).read_line(&mut line).await;
+            let read = BufReader::new(read.take(TOOL_CALL_BYTES))
+                .read_line(&mut line)
+                .await;
             match read.ok().and_then(|_| serde_json::from_str(&line).ok()) {
                 Some(request) => {
                     if heard.send(Heard::Tool(call, request, write)).await.is_err() {
