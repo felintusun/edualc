@@ -111,6 +111,8 @@ enum Error {
     Folder(#[source] std::io::Error),
     #[error("{} isn't on PATH; {}", .0, .0.install_hint())]
     NotOnPath(Agent),
+    #[error("couldn't make the job that ends the agent's processes with the session: {0}")]
+    Contain(#[source] std::io::Error),
     #[error("couldn't start {0}: {1}")]
     Start(Agent, #[source] std::io::Error),
     #[error("couldn't find this program: {0}")]
@@ -214,11 +216,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
     let program = on_path(agent.program()).ok_or(Error::NotOnPath(agent))?;
     // Held until the adapter ends: on Windows the agent's processes end with it, unless the
     // agent ended by itself.
-    let contained = Contained::agents()
-        .inspect_err(|error| {
-            tracing::warn!(%error, "the agent's processes may outlive a killed session");
-        })
-        .ok();
+    let contained = Contained::agents().map_err(Error::Contain)?;
     let mut process = agent
         .start(&program, &cwd)
         .map_err(|source| Error::Start(agent, source))?;
@@ -336,9 +334,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
             if let Err(error) = process.start_kill() {
                 tracing::warn!(%error, %agent, "couldn't kill the agent");
             }
-            if let Some(contained) = contained {
-                contained.end_with_adapter();
-            }
+            contained.end_with_adapter();
             process.wait().await
         }
     };
