@@ -1,0 +1,6 @@
+# Container builds that take the repository as their context (testbox/android/Containerfile)
+# need the sources, not the build output or what isn't committed.
+target
+.git
+reports
+research_notes

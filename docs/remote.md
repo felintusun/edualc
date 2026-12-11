@@ -98,3 +98,8 @@ dx build --android -p edualc-server --features mobile --target aarch64-linux-and
 Use `x86_64-linux-android` for the emulator. `dx serve` with the same arguments installs and
 starts it on a running emulator or a connected phone. In the emulator, the machine it runs on is
 `10.0.2.2`, so `edualcd --demo` there is `http://10.0.2.2:7878/`.
+
+`just android-testbox` needs only Podman and `/dev/kvm`. It builds the app and an emulator in an
+image (`testbox/android`), starts an edualcd of its own, and checks that the app joins it with a
+join code, reaches it again as the same device once started again, and is refused the code once
+spent.

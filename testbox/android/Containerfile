@@ -1,0 +1,100 @@
+# edualc's Android app on an emulator, driven by testbox/android/driver. The image keeps only
+# what runs: the emulator, its system image and AVD, adb, the app's APK and the driver. The build
+# context is the repository (.containerignore leaves out its build output):
+#
+#   podman build -t edualc-testbox-android -f testbox/android/Containerfile .
+#
+# `just android-testbox` builds it and runs it against an edualcd of its own.
+
+# The SDK on Debian's JDK 21, as dx's Gradle project (dioxus-cli 0.7.12: Android Gradle plugin
+# 8.7.0, compile and target SDK 34) and the NDK want them.
+FROM docker.io/library/debian:trixie-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f AS sdk
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl unzip openjdk-21-jdk-headless \
+    && rm -rf /var/lib/apt/lists/*
+ENV ANDROID_HOME=/opt/android-sdk
+ENV PATH=${PATH}:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools
+# Java, unlike curl, doesn't fall back to IPv4 where IPv6 is offered but doesn't reach out:
+# sdkmanager's and Gradle's downloads then time out.
+ENV JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true
+# The tools go in cmdline-tools/latest, where they find the SDK they are in: elsewhere avdmanager
+# takes /opt for it and writes the AVD's system image path wrong.
+RUN curl -fsSL -o /tmp/cmdline-tools.zip \
+        https://dl.google.com/android/repository/commandlinetools-linux-14742923_latest.zip \
+    && echo "04453066b540409d975c676d781da1477479dde3761310f1a7eb92a1dfb15af7  /tmp/cmdline-tools.zip" \
+        | sha256sum -c - \
+    && unzip -q /tmp/cmdline-tools.zip -d /tmp/tools && rm /tmp/cmdline-tools.zip \
+    && mkdir -p "$ANDROID_HOME/cmdline-tools" \
+    && mv /tmp/tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest" \
+    && yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null \
+    && sdkmanager --sdk_root="$ANDROID_HOME" \
+        "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+# A step of its own: the largest download, which a slow line may have to fetch again.
+RUN sdkmanager --sdk_root="$ANDROID_HOME" "ndk;28.0.13004108"
+ENV ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/28.0.13004108
+
+# Rust at rust-toolchain.toml's version, with the emulator's target, and dx.
+FROM sdk AS rust
+# libssl-dev for dioxus-cli, which links OpenSSL; the app doesn't.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential pkg-config libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+ADD --chmod=755 --checksum=sha256:20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c \
+    https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init /tmp/rustup-init
+ENV PATH=/root/.cargo/bin:${PATH}
+RUN /tmp/rustup-init -y --profile minimal --default-toolchain 1.100.0 \
+        --target x86_64-linux-android \
+    && rm /tmp/rustup-init
+RUN --mount=type=cache,target=/root/.cargo/registry \
+    cargo install --locked dioxus-cli@0.7.12
+
+# The app, as docs/remote.md builds it, for the emulator's ABI.
+FROM rust AS app
+WORKDIR /src
+COPY . .
+RUN --mount=type=cache,target=/root/.cargo/registry \
+    --mount=type=cache,target=/root/.gradle \
+    --mount=type=cache,target=/src/target \
+    dx build --locked --android -p edualc-server --features mobile --target x86_64-linux-android \
+    && mkdir -p /opt/testbox \
+    && find target/dx -name '*.apk' -path '*debug*' -exec cp {} /opt/testbox/edualc.apk \; \
+    && test -f /opt/testbox/edualc.apk
+
+FROM rust AS driver
+WORKDIR /src
+COPY . .
+RUN --mount=type=cache,target=/root/.cargo/registry \
+    --mount=type=cache,target=/src/target,id=edualc-testbox-driver \
+    cargo build --release --locked -p testbox-android \
+    && cp target/release/testbox-android /usr/local/bin/
+
+# The emulator and a system image without Google Play services. sdkmanager takes no version for
+# these or for platform-tools and installs the newest, so their revisions are checked: the driver
+# waits on lines the system image's WebView logs.
+FROM sdk AS emulator
+RUN sdkmanager --sdk_root="$ANDROID_HOME" "emulator" "system-images;android-35;default;x86_64" \
+    && grep -qx "Pkg.Revision=37.0.3" "$ANDROID_HOME/platform-tools/source.properties" \
+    && grep -qx "Pkg.Revision=37.3.10" "$ANDROID_HOME/emulator/source.properties" \
+    && grep -qx "Pkg.Revision=2" \
+        "$ANDROID_HOME/system-images/android-35/default/x86_64/source.properties" \
+    && echo no | avdmanager create avd -n box -k "system-images;android-35;default;x86_64" -d pixel_5 \
+    && grep -qx "image.sysdir.1=system-images/android-35/default/x86_64/" \
+        /root/.android/avd/box.avd/config.ini
+
+FROM docker.io/library/debian:trixie-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f
+# What the emulator loads, though it draws no window.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libgl1 libdrm2 libxkbfile1 \
+        libbsd0 libxdamage1 libxrandr2 libgbm1 libasound2t64 libdbus-1-3 \
+    && rm -rf /var/lib/apt/lists/*
+ENV ANDROID_HOME=/opt/android-sdk
+# The emulator looks for system images under ANDROID_SDK_ROOT.
+ENV ANDROID_SDK_ROOT=${ANDROID_HOME}
+ENV PATH=${PATH}:${ANDROID_HOME}/emulator:${ANDROID_HOME}/platform-tools
+COPY --from=emulator /opt/android-sdk/emulator /opt/android-sdk/emulator
+COPY --from=emulator /opt/android-sdk/system-images /opt/android-sdk/system-images
+COPY --from=emulator /opt/android-sdk/platform-tools /opt/android-sdk/platform-tools
+COPY --from=emulator /root/.android /root/.android
+COPY --from=app /opt/testbox/edualc.apk /opt/testbox/edualc.apk
+COPY --from=driver /usr/local/bin/testbox-android /usr/local/bin/testbox-android
+ENTRYPOINT ["testbox-android"]

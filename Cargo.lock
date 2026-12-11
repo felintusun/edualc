@@ -10817,6 +10817,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "testbox-android"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tungstenite 0.28.0",
+]
+
+[[package]]
 name = "text-size"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -76,6 +76,12 @@ test:
     python3 -c 'import os, sys; os.closerange(3, os.sysconf("SC_OPEN_MAX")); os.execvp(sys.argv[1], sys.argv[1:])' cargo test --locked --quiet
     cargo test --locked --quiet -p edualc-server --features server
 
+[doc('Run the Android app on an emulator against an edualcd of its own (Podman, /dev/kvm).')]
+[group('check')]
+android-testbox:
+    cargo build --locked -p edualc-server --features server
+    cargo run --locked --quiet -p testbox-android -- host
+
 [doc('Run every CI check locally.')]
 [group('check')]
 check: fmt-check lint lint-wasm test deny audit workflows packaging-check images-check licences-check
