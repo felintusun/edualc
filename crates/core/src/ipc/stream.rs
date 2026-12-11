@@ -304,7 +304,7 @@ mod tests {
             device,
             token: token.clone(),
         };
-        let server_tls = crate::ipc::tls::server(cert, key).expect("server tls");
+        let server_tls = crate::ipc::tls::server(&cert, &key).expect("server tls");
         let acceptor = acceptor(server_tls);
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
 
@@ -359,7 +359,7 @@ mod tests {
             device: DeviceId::default(),
             token: Token::new("t".to_owned()),
         };
-        let server_tls = crate::ipc::tls::server(cert, key).expect("server tls");
+        let server_tls = crate::ipc::tls::server(&cert, &key).expect("server tls");
         let acceptor = acceptor(server_tls);
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
         let server = tokio::spawn(async move { acceptor.accept(server_io).await.is_err() });
@@ -382,7 +382,7 @@ mod tests {
     #[tokio::test]
     async fn a_join_code_is_traded_for_the_device_and_its_token() {
         let (cert, key, fingerprint) = self_signed();
-        let acceptor = acceptor(crate::ipc::tls::server(cert, key).expect("server tls"));
+        let acceptor = acceptor(crate::ipc::tls::server(&cert, &key).expect("server tls"));
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
         let joined = Joined {
             device: DeviceId::default().next(),
@@ -413,7 +413,7 @@ mod tests {
     #[tokio::test]
     async fn a_refused_code_is_told_apart_from_a_lost_line() {
         let (cert, key, fingerprint) = self_signed();
-        let acceptor = acceptor(crate::ipc::tls::server(cert, key).expect("server tls"));
+        let acceptor = acceptor(crate::ipc::tls::server(&cert, &key).expect("server tls"));
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
         let server = tokio::spawn(async move {
             let mut tls = acceptor.accept(server_io).await.expect("tls accept");
@@ -435,7 +435,7 @@ mod tests {
     #[tokio::test]
     async fn a_refused_device_is_told_apart_from_a_lost_line() {
         let (cert, key, fingerprint) = self_signed();
-        let acceptor = acceptor(crate::ipc::tls::server(cert, key).expect("server tls"));
+        let acceptor = acceptor(crate::ipc::tls::server(&cert, &key).expect("server tls"));
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
         let server = tokio::spawn(async move {
             let mut tls = acceptor.accept(server_io).await.expect("tls accept");

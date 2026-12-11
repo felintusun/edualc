@@ -2,7 +2,11 @@
 //! `mobile` feature, the Android app.
 
 #[cfg(feature = "server")]
+mod local;
+#[cfg(feature = "server")]
 mod serve;
+#[cfg(feature = "server")]
+mod tui;
 
 #[cfg(feature = "mobile")]
 mod android;

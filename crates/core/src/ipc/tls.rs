@@ -31,12 +31,12 @@ pub fn client(pinned: Fingerprint) -> rustls::ClientConfig {
 }
 
 /// edualcd's TLS, with its certificate (DER) and that certificate's key (PKCS #8 DER).
-pub fn server(certificate: Vec<u8>, key: Vec<u8>) -> Result<rustls::ServerConfig, rustls::Error> {
+pub fn server(certificate: &[u8], key: &[u8]) -> Result<rustls::ServerConfig, rustls::Error> {
     rustls::ServerConfig::builder()
         .with_no_client_auth()
         .with_single_cert(
-            vec![CertificateDer::from(certificate)],
-            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)),
+            vec![CertificateDer::from(certificate.to_vec())],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.to_vec())),
         )
 }
 

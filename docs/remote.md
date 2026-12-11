@@ -11,6 +11,11 @@ page that is the same window, and an Android app. How it does that safely is
    The address holds a join code, good for one of them, within 5 minutes. Run it again for the
    next.
 
+`edualcd tui`, or `edualcd rat`, shows in the terminal what the edualcd that runs serves and the
+devices that joined it. Its Pair view shows the address as a QR code for a phone to scan, and a
+new one once a device joined with it or it expired. It changes nothing but the join codes it
+asks for.
+
 To reach edualcd from other machines, see the comments in `edualcd.service`. `edualcd --demo`
 serves the page to anyone, with a script in place of Claude Code, on a demo project.
 
@@ -24,8 +29,8 @@ Bluetooth stream:
    dual-boots Linux and Windows on the same Bluetooth adapter, re-pairing in one OS invalidates
    the link key in the other.)
 2. On Linux, run `edualcd --bluetooth` (alone, or alongside `--listen`).
-3. Print the pairing address with `edualcd --pair --bluetooth`
-   (`bt://AA:BB:CC:DD:EE:FF/#join=…&fingerprint=…`).
+3. Print the pairing address with `edualcd --pair`: it prints one for each way edualcd serves,
+   and `bt://AA:BB:CC:DD:EE:FF/#join=…&fingerprint=…` for Bluetooth.
 4. On Windows, pair with `edualc --pair "bt://…"`, then connect with `edualc --server <name>`.
    `https://…` addresses pair the same way.
 

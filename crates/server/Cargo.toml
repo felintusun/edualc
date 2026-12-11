@@ -37,6 +37,9 @@ tokio = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
+# `edualcd tui`: the terminal view, and the QR code of the address to pair a device with.
+ratatui = { version = "0.30", optional = true, default-features = false, features = ["crossterm"] }
+qrcode = { version = "0.15", optional = true, default-features = false }
 # The page's line to the server: a plain WebSocket, so frames may be as large as messages.
 gloo-net = { version = "0.6", optional = true, default-features = false, features = ["websocket"] }
 # The page's timers: the prompt's buttons arm a moment after a request shows.
@@ -72,6 +75,8 @@ server = [
     "dep:tracing-subscriber",
     "dep:clap",
     "dep:thiserror",
+    "dep:ratatui",
+    "dep:qrcode",
 ]
 
 [lints]

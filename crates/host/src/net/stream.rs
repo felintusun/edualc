@@ -277,7 +277,8 @@ mod tests {
                 .expect("self-signed cert");
             let der = cert.cert.der().to_vec();
             let fingerprint = Fingerprint::of(&der);
-            let tls = ipc::tls::server(der, cert.signing_key.serialize_der()).expect("server tls");
+            let tls =
+                ipc::tls::server(&der, &cert.signing_key.serialize_der()).expect("server tls");
             let scratch = Scratch::new(test);
             let devices = Devices::start(scratch.devices(), true);
             let (lines_tx, lines) = mpsc::channel(4);

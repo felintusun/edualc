@@ -29,7 +29,8 @@ async fn served(test: &str) -> Served {
         rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).expect("a certificate");
     let certificate = made.cert.der().to_vec();
     let fingerprint = Fingerprint::of(&certificate);
-    let tls = ipc::tls::server(certificate, made.signing_key.serialize_der()).expect("TLS serves");
+    let tls =
+        ipc::tls::server(&certificate, &made.signing_key.serialize_der()).expect("TLS serves");
     let scratch = Scratch::new(test);
     let devices = Devices::start(scratch.devices(), true);
     let (lines, taken) = mpsc::channel(8);
