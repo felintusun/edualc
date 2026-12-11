@@ -4,6 +4,11 @@
 default:
     @just --list
 
+# The image decoder's tests confine a helper with nothing open but the standard streams, which
+# refuses to run with more, so tests start with what a shell left open past them closed. Windows
+# has no such descriptors to close, nor `os.sysconf`.
+with_standard_streams_only := if os_family() == "unix" { "python3 -c 'import os, sys; os.closerange(3, os.sysconf(\"SC_OPEN_MAX\")); os.execvp(sys.argv[1], sys.argv[1:])'" } else { "" }
+
 # --- Run & install ---
 
 [doc('Build and start edualc from this checkout.')]
@@ -48,7 +53,7 @@ feedback package filter="":
     cargo fmt
     ast-grep scan --report-style short
     cargo clippy --locked --quiet -p {{package}} --all-targets --message-format short -- -D warnings
-    python3 -c 'import os, sys; os.closerange(3, os.sysconf("SC_OPEN_MAX")); os.execvp(sys.argv[1], sys.argv[1:])' cargo test --locked --quiet -p {{package}} {{filter}}
+    {{with_standard_streams_only}} cargo test --locked --quiet -p {{package}} {{filter}}
 
 [doc('Run ast-grep rules alone (no build).')]
 [group('check')]
@@ -74,7 +79,7 @@ lint-wasm:
 [doc('Run workspace, server and speech tests.')]
 [group('check')]
 test:
-    python3 -c 'import os, sys; os.closerange(3, os.sysconf("SC_OPEN_MAX")); os.execvp(sys.argv[1], sys.argv[1:])' cargo test --locked --quiet
+    {{with_standard_streams_only}} cargo test --locked --quiet
     cargo test --locked --quiet -p edualc-server --features server
     cargo test --locked --quiet -p edualc-speech
 
