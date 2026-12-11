@@ -126,6 +126,8 @@ pub fn run(options: Options) -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
+    // From here a window, `edualcd --pair` or `edualcd tui` reaches it.
+    tracing::info!("taking windows");
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
