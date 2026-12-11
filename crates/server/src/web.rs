@@ -30,7 +30,10 @@ pub fn App() -> Element {
     // hook is there in both, so the page's hooks are the same ones, in the same order.
     use_hook(move || {
         #[cfg(feature = "web")]
-        spawn(run(view));
+        {
+            spawn(run(view));
+            spawn(follow_address());
+        }
     });
     rsx! {
         Shell {}
@@ -250,6 +253,29 @@ async fn join_page(invitation: PageInvitation) -> Result<PageDevice, JoinError> 
     forget_code(&window);
     Ok(device)
 }
+
+/// Loads the page again once its address comes to hold a join code: a join address pasted over
+/// the open page changes only what follows `#`, which the browser doesn't load the page for.
+#[cfg(feature = "web")]
+async fn follow_address() {
+    let mut changes = document::eval(ADDRESS_CHANGES);
+    while changes.recv::<()>().await.is_ok() {
+        if address().invitation.is_some()
+            && let Some(window) = web_sys::window()
+            && let Err(error) = window.location().reload()
+        {
+            tracing::warn!(?error, "the page didn't load again for the join code");
+        }
+    }
+}
+
+/// Tells the page each change to what follows `#` in its address, by the one listener there
+/// is (a hot reload runs it again).
+#[cfg(feature = "web")]
+const ADDRESS_CHANGES: &str = r#"window.edualcAddress?.abort();
+const listening = new AbortController();
+window.edualcAddress = listening;
+window.addEventListener("hashchange", () => dioxus.send(null), { signal: listening.signal });"#;
 
 /// Takes the join code and the fingerprint out of the page's address, which a reload or a
 /// bookmark would otherwise show again.
