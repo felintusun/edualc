@@ -28,6 +28,8 @@ pub mod on_path;
 pub mod overview;
 pub mod plan;
 pub mod present;
+#[cfg(windows)]
+pub mod private;
 pub mod process;
 pub mod provider;
 pub mod repeat;

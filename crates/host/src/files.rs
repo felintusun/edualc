@@ -30,11 +30,17 @@ type Outbox = mpsc::Sender<FromDaemon>;
 pub(crate) fn write_atomically(folder: &Path, name: &OsStr, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     let staged = folder.join(format!(".edualc-{}.tmp", uuid::Uuid::new_v4()));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&staged)?;
+    let mut file = {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options.open(&staged)?
+    };
+    // A folder of Claude Code's on Windows may let others in, as one under `CLAUDE_CONFIG_DIR`
+    // inherits what its parent allows. The rename keeps the file's own rights.
+    #[cfg(windows)]
+    let mut file = crate::private::create_new_file(&staged)?;
     let written = file.write_all(bytes);
     // Close before renaming or removing: Windows refuses both on an open handle.
     drop(file);

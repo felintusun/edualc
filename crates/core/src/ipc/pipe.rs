@@ -7,8 +7,6 @@
               API alone"
 )]
 
-use std::ffi::OsStr;
-use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::SyncSender;
@@ -20,15 +18,12 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::{
     ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions,
 };
-use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, LocalFree};
-use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-};
-use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY};
 use windows_sys::Win32::Storage::FileSystem::SECURITY_ANONYMOUS;
 use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
 
 use super::{Deframer, Error, PROTOCOL, frame};
+use crate::private::Descriptor;
 use crate::process::owner;
 
 const FOLDER: &str = "edualc";
@@ -207,13 +202,8 @@ pub fn server_of(client: &impl std::os::windows::io::AsRawHandle) -> Result<u32,
 
 /// Makes an instance of the pipe that only `user` may open, and that refuses other machines.
 fn instance(pipe: &str, user: &Uid, which: Instance) -> std::io::Result<NamedPipeServer> {
-    // Protected (`P`), so that nothing is inherited: the user alone, with all access.
-    let descriptor = Descriptor::from_sddl(&format!("D:P(A;;GA;;;{})", **user))?;
-    let mut attributes = SECURITY_ATTRIBUTES {
-        nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).map_err(std::io::Error::other)?,
-        lpSecurityDescriptor: descriptor.0,
-        bInheritHandle: 0,
-    };
+    let descriptor = Descriptor::users_alone(user)?;
+    let mut attributes = descriptor.attributes()?;
     let mut options = ServerOptions::new();
     options
         .first_pipe_instance(which == Instance::First)
@@ -257,42 +247,6 @@ async fn take(
         let window = std::mem::replace(&mut waiting, next);
         if taking.send(connected.map(|()| window)).await.is_err() {
             return;
-        }
-    }
-}
-
-/// A security descriptor Windows made from SDDL, freed as it goes.
-struct Descriptor(PSECURITY_DESCRIPTOR);
-
-impl Descriptor {
-    fn from_sddl(sddl: &str) -> std::io::Result<Self> {
-        let wide: Vec<u16> = OsStr::new(sddl).encode_wide().chain([0]).collect();
-        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-        // SAFETY: `wide` is NUL-terminated and outlives the call. Windows writes a descriptor of
-        // its own allocation to `descriptor`, which `Drop` frees; no size is asked for.
-        let made = unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                wide.as_ptr(),
-                SDDL_REVISION_1,
-                &raw mut descriptor,
-                std::ptr::null_mut(),
-            )
-        };
-        if made == 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(Self(descriptor))
-    }
-}
-
-impl Drop for Descriptor {
-    fn drop(&mut self) {
-        // SAFETY: the descriptor is LocalAlloc's, as ConvertStringSecurityDescriptorToSecurity-
-        // DescriptorW made it, and nothing else frees it. What LocalFree returns is null, or the
-        // descriptor where it couldn't free it, which nothing could be done about.
-        let not_freed = unsafe { LocalFree(self.0) };
-        if !not_freed.is_null() {
-            tracing::debug!("couldn't free a pipe's security descriptor");
         }
     }
 }
