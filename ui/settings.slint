@@ -343,21 +343,48 @@ export component SettingsPanel inherits Rectangle {
         }
         RowDivider {}
 
-        // Compact wrapping top tabs when the window is narrow.
+        // A narrow window shows the tabs as icons, and the label of the one chosen.
         if !root.wide: VerticalLayout {
-            FlexboxLayout {
+            HorizontalLayout {
                 padding-left: Theme.space-l;
                 padding-right: Theme.space-l;
                 padding-top: Theme.space-s;
                 padding-bottom: Theme.space-s;
-                flex-direction: FlexboxLayoutDirection.row;
-                flex-wrap: FlexboxLayoutWrap.wrap;
-                alignment: LayoutAlignment.start;
                 spacing: Theme.space-xs;
-                for entry[index] in root.tabs: OptionChip {
-                    label: entry.label;
-                    chosen: entry.tab == root.shown-tab;
+                alignment: start;
+                accessible-role: tab-list;
+                for entry[index] in root.tabs: Pressable {
+                    height: 34px;
+                    selected: entry.tab == root.shown-tab;
+                    tooltip: entry.tab == root.shown-tab ? "" : entry.label;
+                    border-width: entry.tab == root.shown-tab ? 1px : 0px;
+                    border-color: entry.tab == root.shown-tab ? Theme.accent.with-alpha(0.45) : transparent;
+                    accessible-role: tab;
+                    accessible-label: entry.label;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: entry.tab == root.shown-tab;
+                    accessible-item-index: index;
+                    accessible-item-count: root.tabs.length;
                     clicked => { root.select-tab(entry.tab); }
+                    HorizontalLayout {
+                        padding-left: Theme.space-s + 2px;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-s;
+                        Icon {
+                            source: entry.icon;
+                            width: Theme.icon-small;
+                            tint: entry.tab == root.shown-tab ? Theme.accent : Theme.text-tertiary;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        if entry.tab == root.shown-tab: Text {
+                            text: entry.label;
+                            font-size: 1rem * Theme.small;
+                            font-weight: 600;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            accessible-role: none;
+                        }
+                    }
                 }
             }
             RowDivider {}

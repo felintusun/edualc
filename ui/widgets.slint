@@ -154,6 +154,8 @@ export component Pressable inherits Rectangle {
     in property <bool> enabled: true;
     // Reached with Tab; rows that the arrow keys go through (a menu's, say) are not.
     in property <bool> tab-stop: true;
+    // Shown while the pointer rests on it, for a Pressable that shows less than its name.
+    in property <string> tooltip;
     out property <bool> hovered: touch.has-hover;
     callback clicked;
     // The secondary button, for a menu of what else can be done with it.
@@ -174,6 +176,9 @@ export component Pressable inherits Rectangle {
             if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
                 root.right-clicked();
             }
+        }
+        if self.has-hover && root.tooltip != "": Tooltip {
+            text: @markdown("\{root.tooltip}");
         }
     }
     if root.selected: Rectangle {
