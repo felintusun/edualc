@@ -17,7 +17,7 @@ path = "src/main.rs"
 [dependencies]
 any-tts = { version = "0.2.0", default-features = false, features = ["kokoro", "download"] }
 candle-core = "0.10.2"
-candle-nn = "0.10.2"
+candle-nn = "0.11.1"
 candle-transformers = "0.10.2"
 clap.workspace = true
 dirs.workspace = true
