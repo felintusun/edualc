@@ -1,7 +1,7 @@
 //! What the app asks of Android through JNI: where its files go, the keyboard, the clipboard,
 //! and notifications.
 
-use dioxus::mobile::wry::prelude::dispatch;
+use dioxus::mobile::wry::prelude::{dispatch, jni};
 use jni::objects::{JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 

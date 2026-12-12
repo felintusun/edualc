@@ -45,12 +45,11 @@ gloo-net = { version = "0.6", optional = true, default-features = false, feature
 # The page's timers: the prompt's buttons arm a moment after a request shows.
 gloo-timers = { version = "0.4", features = ["futures"], optional = true }
 
-# The Android app's: Android's own (the clipboard, notifications, its files) through JNI, with
-# the VM and activity wry hands over (`wry::prelude::dispatch`), and links opened in its browser.
-# Both already built for Dioxus's WebView there (wry, dioxus-desktop); jni at wry's version.
-jni = { version = "0.21", optional = true }
+# The Android app's. Android's own (the clipboard, notifications, its files) is reached through
+# the jni that wry re-exports, as its `dispatch` hands over that jni's VM and activity.
 # The app's own files: the session shown last; and the device the page joined as.
 serde_json = { workspace = true, optional = true }
+# Links, opened in Android's browser: already built for Dioxus's WebView there (dioxus-desktop).
 webbrowser = { version = "1.2", optional = true }
 
 [build-dependencies]
@@ -62,7 +61,6 @@ mobile = [
     "dioxus/mobile",
     "dep:tokio",
     "dep:thiserror",
-    "dep:jni",
     "dep:serde_json",
     "dep:webbrowser",
 ]
