@@ -92,12 +92,14 @@ mod tests {
         assert!(!repeat.running());
         repeat.start(Duration::from_millis(10), events, || Event::Tick);
         assert!(repeat.running());
-        std::thread::sleep(Duration::from_millis(60));
+        for _ in 0..2 {
+            assert!(matches!(received.recv_blocking(), Ok(Event::Tick)));
+        }
         repeat.stop();
         assert!(!repeat.running());
-        let told = std::iter::from_fn(|| received.try_recv().ok()).count();
-        assert!(told >= 2, "told {told} times");
-        std::thread::sleep(Duration::from_millis(40));
-        assert!(received.try_recv().is_err(), "nothing after it stopped");
+        // The thread lets go of the only sender as it stops: once what it sent is read, the
+        // line closes, and nothing more comes.
+        while received.recv_blocking().is_ok() {}
+        assert!(received.is_closed());
     }
 }
