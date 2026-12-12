@@ -12,7 +12,7 @@ fn process<Answer>(
 ) -> Option<Answer> {
     use sysinfo::{ProcessesToUpdate, System};
     let pid = sysinfo::Pid::from_u32(pid);
-    let mut system = System::new();
+    let mut system = System::new().ok()?;
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), false, asked);
     system.process(pid).map(answer)
 }
@@ -107,16 +107,20 @@ pub struct Running {
 
 impl Running {
     /// Looks at processes `pids`, for their start times alone.
-    pub fn of(pids: &[u32]) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Where `sysinfo` can't look at processes on this system.
+    pub fn of(pids: &[u32]) -> Result<Self, sysinfo::Error> {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
         let pids: Vec<sysinfo::Pid> = pids.iter().copied().map(sysinfo::Pid::from_u32).collect();
-        let mut system = System::new();
+        let mut system = System::new()?;
         system.refresh_processes_specifics(
             ProcessesToUpdate::Some(&pids),
             false,
             ProcessRefreshKind::nothing(),
         );
-        Self { system }
+        Ok(Self { system })
     }
 
     /// Returns whether process `pid` runs and is the one that started at `started`.
@@ -200,11 +204,13 @@ mod tests {
             let secs: u64 = stat.started.parse().expect("seconds");
             (secs * TICKS_PER_SECOND + UNIX_EPOCH_TICKS).to_string()
         };
-        let running = Running::of(&[own_pid, own.parent]);
+        let running = Running::of(&[own_pid, own.parent]).expect("Windows lets us look");
         assert!(running.is(own_pid, &ticks(&own)));
         assert!(running.is(own.parent, &ticks(&parent)));
         assert!(
-            !Running::of(&[own.parent]).is(own_pid, &ticks(&own)),
+            !Running::of(&[own.parent])
+                .expect("Windows lets us look")
+                .is(own_pid, &ticks(&own)),
             "not asked about"
         );
     }

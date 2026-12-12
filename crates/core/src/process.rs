@@ -23,7 +23,7 @@ pub struct Stat {
 
 /// Returns whether process `pid` runs and is the one that started at `started`.
 pub fn is_running(pid: u32, started: &str) -> bool {
-    Running::of(&[pid]).is(pid, started)
+    Running::of(&[pid]).is_ok_and(|running| running.is(pid, started))
 }
 
 /// Returns whether a program or script on a command line is Claude Code's.
