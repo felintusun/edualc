@@ -37,7 +37,7 @@ dunce.workspace = true
 thiserror.workspace = true
 strum = { version = "0.28", features = ["derive"] }
 tracing.workspace = true
-jiff = { version = "0.2.38", features = ["serde"] }
+jiff = { version = "1.1.0", features = ["serde"] }
 # `Instant`, which is std's on Linux and the page's clock in a browser; already built for Slint.
 web-time = { version = "1.1", features = ["serde"] }
 # Newtypes' `Display` and `From`; already built for Slint.
