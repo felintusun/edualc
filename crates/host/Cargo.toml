@@ -57,7 +57,7 @@ zbus = { version = "6", default-features = false, features = ["tokio"] }
 # The Anthropic API key, kept in Windows' Credential Manager.
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 # A window's watches on the files it shows (ReadDirectoryChangesW), where Linux has inotify.
-notify = { version = "8", default-features = false }
+notify = { version = "9", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The Anthropic API key, kept in macOS' Keychain.
