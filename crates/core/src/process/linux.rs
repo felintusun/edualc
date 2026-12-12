@@ -38,8 +38,13 @@ pub fn pid_domain() -> Option<String> {
 pub struct Running;
 
 impl Running {
-    pub fn of(_pids: &[u32]) -> Self {
-        Self
+    /// Looks at processes `pids`; Linux reads each as it is asked about.
+    ///
+    /// # Errors
+    ///
+    /// None on Linux.
+    pub fn of(_pids: &[u32]) -> Result<Self, std::convert::Infallible> {
+        Ok(Self)
     }
 
     /// Returns whether process `pid` runs and is the one that started at `started`.

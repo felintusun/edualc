@@ -391,7 +391,13 @@ pub fn live(home: &ClaudeHome) -> Vec<LiveSession> {
         })
         .collect();
     let pids: Vec<u32> = records.iter().map(|(record, _)| record.pid).collect();
-    let running = process::Running::of(&pids);
+    let running = match process::Running::of(&pids) {
+        Ok(running) => running,
+        Err(error) => {
+            tracing::warn!(%error, "the processes can't be looked at");
+            return Vec::new();
+        }
+    };
     let mut sessions: Vec<LiveSession> = records
         .into_iter()
         .filter(|(record, started)| running.is(record.pid, started))

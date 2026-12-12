@@ -86,7 +86,7 @@ impl DeviceName {
         #[cfg(target_os = "linux")]
         let name = std::fs::read_to_string("/proc/sys/kernel/hostname").ok()?;
         #[cfg(any(target_os = "macos", windows))]
-        let name = sysinfo::System::host_name()?;
+        let name = sysinfo::System::host_name().ok()?;
         #[cfg(target_os = "android")]
         let name = String::from("Android");
         Self::parse(&name).ok()
