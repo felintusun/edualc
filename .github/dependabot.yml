@@ -40,6 +40,12 @@ updates:
       # Slint comes from a fork, pinned to a commit and moved by hand.
       - dependency-name: "slint*"
       - dependency-name: "i-slint-*"
+      # any-tts 0.2 needs candle 0.10 and tokenizers 0.22: edualc-speech's own move with it, or
+      # it builds a second candle beside any-tts's.
+      - dependency-name: "candle-*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "tokenizers"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   # The actions the workflows use, pinned to commits.
   - package-ecosystem: github-actions
     directory: /
