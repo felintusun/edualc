@@ -140,7 +140,7 @@ let install = fun format from into =>
     file.role
     |> match {
       # A folder: the page's files, named by their contents, so not listed one by one.
-      'PageFiles => "mkdir -p %{into}%{file.path} && cp -r %{from}%{file.source}/. %{into}%{file.path}/ && find %{into}%{file.path} -type d -exec chmod 0755 {} + && find %{into}%{file.path} -type f -exec chmod %{file.mode} {} +",
+      'PageFiles => "mkdir -p %{into}%{file.path} && cp -R %{from}%{file.source}/. %{into}%{file.path}/ && find %{into}%{file.path} -type d -exec chmod 0755 {} + && find %{into}%{file.path} -type f -exec chmod %{file.mode} {} +",
       _ => "install -Dm%{file.mode} %{from}%{file.source} %{into}%{file.path}",
     }
   )
@@ -347,7 +347,7 @@ let text_element = fun tag text => element tag {} [text] in
           dx bundle --frozen -p edualc-server --fullstack @client --platform web --profile web @server --platform server --release
           cp target/dx/edualcd/release/web/server target/release/edualcd
           rm -rf target/release/public
-          cp -r target/dx/edualcd/release/web/public target/release/public
+          cp -R target/dx/edualcd/release/web/public target/release/public
         }
 
         check() {
