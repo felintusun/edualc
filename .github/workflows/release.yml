@@ -67,7 +67,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
-      image: ghcr.io/felintusun/edualc-ci:debian@sha256:095114239ec67d19fc3426a9a90b9138e88f501892192d4d9bba499b89cf0afd
+      image: ghcr.io/felintusun/edualc-ci:debian@sha256:524a98da94a6620d4747d2df58de490f0219b4f44092a3ec72ab3e3f874ea5e6
     timeout-minutes: 90
     permissions:
       contents: read
@@ -129,7 +129,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
-      image: ghcr.io/felintusun/edualc-ci:fedora@sha256:b5c102df21bfe3f603eb16e1bc25b726347a7c2b4be178a45eae3b15e9bea05e
+      image: ghcr.io/felintusun/edualc-ci:fedora@sha256:9b246e7a5d060d3a5887fb18f05819760a0323491f3f87a30e6252462be0ab18
     timeout-minutes: 15
     permissions:
       contents: read
@@ -172,7 +172,7 @@ jobs:
     name: Arch package
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/edualc-ci:arch@sha256:5843153cfe96f07d91b1c83b8a60f4780bb351e7cd1ec08852e888c09564c0f1
+      image: ghcr.io/felintusun/edualc-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
     timeout-minutes: 90
     permissions:
       contents: read
@@ -277,7 +277,7 @@ jobs:
       # Ubuntu 24.04 has no piuparts, so it runs in the Debian image, with what its chroot needs:
       # mounts, device nodes, and no AppArmor profile in the way.
       - env:
-          IMAGE: ghcr.io/felintusun/edualc-ci:debian@sha256:095114239ec67d19fc3426a9a90b9138e88f501892192d4d9bba499b89cf0afd
+          IMAGE: ghcr.io/felintusun/edualc-ci:debian@sha256:524a98da94a6620d4747d2df58de490f0219b4f44092a3ec72ab3e3f874ea5e6
         run: |
           docker run --rm --cap-add SYS_ADMIN --cap-add MKNOD --security-opt apparmor=unconfined \
             -v "$PWD/packages:/packages:ro" "$IMAGE" \

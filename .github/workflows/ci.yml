@@ -25,7 +25,7 @@ jobs:
     name: Formatting and lints
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/edualc-ci:arch@sha256:5843153cfe96f07d91b1c83b8a60f4780bb351e7cd1ec08852e888c09564c0f1
+      image: ghcr.io/felintusun/edualc-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
     permissions:
       contents: read
     steps:
@@ -150,7 +150,7 @@ jobs:
     name: cargo deny
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/edualc-ci:arch@sha256:5843153cfe96f07d91b1c83b8a60f4780bb351e7cd1ec08852e888c09564c0f1
+      image: ghcr.io/felintusun/edualc-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
     permissions:
       contents: read
     steps:
@@ -164,7 +164,7 @@ jobs:
     name: cargo audit
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/edualc-ci:arch@sha256:5843153cfe96f07d91b1c83b8a60f4780bb351e7cd1ec08852e888c09564c0f1
+      image: ghcr.io/felintusun/edualc-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
     permissions:
       contents: read
     steps:
@@ -179,7 +179,7 @@ jobs:
     name: Workflow security (zizmor)
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/edualc-ci:arch@sha256:5843153cfe96f07d91b1c83b8a60f4780bb351e7cd1ec08852e888c09564c0f1
+      image: ghcr.io/felintusun/edualc-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
     permissions:
       contents: read
     steps:
