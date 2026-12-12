@@ -19,7 +19,7 @@ postcard.workspace = true
 dirs.workspace = true
 dunce.workspace = true
 uuid.workspace = true
-jiff = { version = "0.2.38", features = ["serde"] }
+jiff = { version = "1.1.0", features = ["serde"] }
 # An agy session's inbox token, cleared from memory once dropped.
 zeroize = "1.9"
 # An agy session's inbox (see `agy`), as Claude Code's own: its key file is named by the SHA-256
