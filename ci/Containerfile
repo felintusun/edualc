@@ -12,7 +12,7 @@
 # Base images are written out in each FROM, which Dependabot updates, in one pull request with
 # rust-toolchain.toml (.github/dependabot.yml).
 
-FROM docker.io/library/rust:1.100.0-slim-bookworm@sha256:bb875b0f8ce726053e259034848c471840e96bfe591fd52556178ae9a05e6126 AS tools
+FROM docker.io/library/rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS tools
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential pkg-config
 RUN cargo install --locked --root /tools \
@@ -28,7 +28,7 @@ RUN cargo install --locked --root /tools --features cli cargo-about@0.9.3
 # The image's Rust, which the Arch stage installs too.
 RUN echo "$RUST_VERSION" > /tools/rust-version
 
-FROM docker.io/library/rust:1.100.0-slim-bookworm@sha256:bb875b0f8ce726053e259034848c471840e96bfe591fd52556178ae9a05e6126 AS debian
+FROM docker.io/library/rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS debian
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates git build-essential pkg-config libfontconfig-dev \
