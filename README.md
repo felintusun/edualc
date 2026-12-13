@@ -17,7 +17,7 @@ There is an [in-browser demo](https://felintusun.github.io/edualc/) with a scrip
 
 ## Install
 
-Linux (Wayland) and Windows are supported. On Windows only Claude Code works for now. macOS is in
+Linux (Wayland) and Windows are supported. macOS is in
 progress ([#17](https://github.com/felintusun/edualc/pull/17)). You need at least one of the three
 CLIs, logged in.
 
@@ -52,7 +52,7 @@ detail.
 ## Limits
 
 - Switching to the terminal window of another session only works under niri.
-- On Windows there is no agy or opencode, and image decoding isn't sandboxed.
+- On Windows image decoding isn't sandboxed.
 - No `@` file mentions yet. Images can be pasted, not dropped.
 - opencode doesn't report usage.
 - Slint is built from a fork until the changes edualc needs are released.

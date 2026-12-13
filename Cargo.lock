@@ -3381,6 +3381,7 @@ dependencies = [
 name = "edualc-host"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "axum",
  "clap",
  "dirs 7.0.0",
@@ -3410,6 +3411,7 @@ dependencies = [
  "tokio-tungstenite 0.29.0",
  "tracing",
  "uuid",
+ "windows-sys 0.61.2",
  "zbus 6.6.0",
  "zeroize",
 ]

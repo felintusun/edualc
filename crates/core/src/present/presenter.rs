@@ -774,16 +774,6 @@ impl<F: Frontend> Presenter<F> {
                 match &program.found {
                     crate::ipc::ProgramFound::At(path) => on_path(label, Some(path)),
                     crate::ipc::ProgramFound::NotOnPath => on_path(label, None),
-                    crate::ipc::ProgramFound::CantRun { path, why } => model::DoctorRow {
-                        label,
-                        value: match why {
-                            crate::ipc::CantRunBecause::AcpNeedsUnixSockets => format!(
-                                "{}, but edualc can't run it here yet: its ACP adapter needs Unix sockets",
-                                path.display()
-                            ),
-                        },
-                        found: false,
-                    },
                 }
             })
             .collect();

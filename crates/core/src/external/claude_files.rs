@@ -55,6 +55,8 @@ pub struct SessionRecord {
 #[serde(rename_all = "camelCase")]
 pub struct SessionKey {
     pub peer_token: zeroize::Zeroizing<String>,
+    /// The record's `procStart`; Claude Code 2.1.329 names it `procStartFt` on Windows.
+    #[cfg_attr(windows, serde(rename = "procStartFt"))]
     pub proc_start: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid_domain: Option<String>,

@@ -169,9 +169,40 @@ impl Listener {
 
 /// Whether an instance is the pipe's first, which only the pipe's maker may make.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Instance {
+pub enum Instance {
     First,
     Next,
+}
+
+/// Makes an instance of a pipe named `pipe` (`\\.\pipe\…`) that only this user may open, and
+/// that refuses other machines.
+///
+/// # Errors
+///
+/// [`Error::Socket`] where another process made the pipe's first instance already.
+pub fn private_pipe(pipe: &str, which: Instance) -> Result<NamedPipeServer, Error> {
+    let user = owner(std::process::id()).ok_or(Error::NoUser)?.user;
+    instance(pipe, &user, which).map_err(Error::Socket)
+}
+
+/// Returns the process that connected to `server`, if it runs as this user.
+///
+/// # Errors
+///
+/// [`Error::Stranger`] for another user's process, or one Windows doesn't say the user of.
+pub fn users_client(server: &NamedPipeServer) -> Result<u32, Error> {
+    let pid = peer(server.as_raw_handle(), GetNamedPipeClientProcessId)?;
+    let ours = owner(std::process::id()).ok_or(Error::NoUser)?.user;
+    if owner(pid).is_some_and(|theirs| theirs.user == ours) {
+        Ok(pid)
+    } else {
+        Err(Error::Stranger { pid })
+    }
+}
+
+/// Returns the process that made the pipe `client` is connected to.
+pub fn server_of(client: &impl std::os::windows::io::AsRawHandle) -> Result<u32, Error> {
+    peer(client.as_raw_handle(), GetNamedPipeServerProcessId)
 }
 
 /// Makes an instance of the pipe that only `user` may open, and that refuses other machines.

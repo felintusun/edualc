@@ -64,11 +64,6 @@ pub fn pid_domain() -> Option<String> {
     Some("darwin".to_owned())
 }
 
-#[cfg(windows)]
-pub fn pid_domain() -> Option<String> {
-    None
-}
-
 /// Formats a start time as Claude Code writes `procStart` on macOS: `ps -o lstart` in UTC
 /// (`"Sun Sep  9 01:46:40 2001"`).
 #[cfg(target_os = "macos")]
@@ -83,7 +78,7 @@ pub fn stat(pid: u32) -> Option<Stat> {
         #[cfg(target_os = "macos")]
         let started = lstart(process.start_time())?;
         #[cfg(windows)]
-        let started = process.start_time().to_string();
+        let started = super::windows::creation_ticks(pid)?.to_string();
         Some(Stat {
             parent: process.parent()?.as_u32(),
             started,
@@ -174,15 +169,27 @@ mod tests {
     #[test]
     fn this_process_reads_back() {
         let own = stat(std::process::id()).expect("our own stat");
-        let started_secs: u64 = own.started.parse().expect("seconds");
-        // As Claude Code writes it: ticks from 1601, here half a second into that second.
-        let ticks =
-            (started_secs * TICKS_PER_SECOND + UNIX_EPOCH_TICKS + TICKS_PER_SECOND / 2).to_string();
-        assert!(is_running(std::process::id(), &ticks));
-        let a_second_later = (started_secs + 1) * TICKS_PER_SECOND + UNIX_EPOCH_TICKS;
+        // sysinfo's own view of the start, in whole seconds, agrees with the exact ticks.
+        assert!(is_running(std::process::id(), &own.started));
+        let ticks: u64 = own.started.parse().expect("ticks");
+        let a_second_later = ticks + TICKS_PER_SECOND;
         assert!(!is_running(std::process::id(), &a_second_later.to_string()));
         assert!(!is_running(std::process::id(), "0"));
         assert!(!runs_claude(std::process::id()));
+    }
+
+    /// Checked against what `hostname` says, a program of Windows' own.
+    #[cfg(windows)]
+    #[test]
+    fn the_pid_domain_names_this_machine() {
+        let hostname = std::process::Command::new("hostname")
+            .output()
+            .expect("hostname runs");
+        let host = String::from_utf8(hostname.stdout).expect("text");
+        assert_eq!(
+            super::super::pid_domain(),
+            Some(format!("win32:{}", host.trim().to_lowercase()))
+        );
     }
 
     #[cfg(target_os = "macos")]
@@ -200,17 +207,13 @@ mod tests {
         let own_pid = std::process::id();
         let own = stat(own_pid).expect("our own stat");
         let parent = stat(own.parent).expect("our parent's stat");
-        let ticks = |stat: &Stat| {
-            let secs: u64 = stat.started.parse().expect("seconds");
-            (secs * TICKS_PER_SECOND + UNIX_EPOCH_TICKS).to_string()
-        };
         let running = Running::of(&[own_pid, own.parent]).expect("Windows lets us look");
-        assert!(running.is(own_pid, &ticks(&own)));
-        assert!(running.is(own.parent, &ticks(&parent)));
+        assert!(running.is(own_pid, &own.started));
+        assert!(running.is(own.parent, &parent.started));
         assert!(
             !Running::of(&[own.parent])
                 .expect("Windows lets us look")
-                .is(own_pid, &ticks(&own)),
+                .is(own_pid, &own.started),
             "not asked about"
         );
     }

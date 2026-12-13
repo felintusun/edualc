@@ -1,13 +1,18 @@
-//! An ACP session's inbox, made as a Claude Code session's (2.1.322), so other sessions message
-//! it as they message each other.
+//! An ACP session's inbox, made as a Claude Code session's (2.1.322; on Windows 2.1.329), so
+//! other sessions message it as they message each other: a Unix socket, or on Windows a named
+//! pipe.
 
+#[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use sha2::Digest as _;
 use subtle::ConstantTimeEq as _;
-use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, BufReader};
+#[cfg(unix)]
+use tokio::net::UnixListener;
+#[cfg(windows)]
+use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
@@ -21,13 +26,22 @@ use crate::sessions::{ClaudeHome, LiveStatus, MessagingName};
 const POSTED_BYTES: u64 = 1024 * 1024;
 /// Random bytes in a token, as Claude Code makes them (hex-encoded, 32 characters).
 const TOKEN_BYTES: usize = 16;
+/// Random bytes in a Windows inbox's name, as Claude Code 2.1.329 names its own:
+/// `\\.\pipe\LOCAL\cc-msg-<32 hex>`.
+#[cfg(windows)]
+const PIPE_NAME_BYTES: usize = 16;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[cfg(unix)]
     #[error("no runtime folder (XDG_RUNTIME_DIR) for the inbox")]
     NoRuntime,
+    #[cfg(unix)]
     #[error("couldn't make the inbox: {0}")]
     Socket(#[source] std::io::Error),
+    #[cfg(windows)]
+    #[error("couldn't make the inbox: {0}")]
+    Pipe(#[source] crate::ipc::Error),
     #[error("couldn't publish the session for others to message: {0}")]
     Publish(#[source] std::io::Error),
     #[error("couldn't make a token: {0}")]
@@ -48,7 +62,7 @@ pub struct IncomingPost {
 /// dropped.
 #[derive(Debug)]
 pub struct Inbox {
-    listener: UnixListener,
+    listener: Listener,
     token: Token,
     published: Published,
     /// Where running sessions' records live, to verify a peer's PID against its record.
@@ -66,7 +80,8 @@ impl std::fmt::Debug for Token {
     }
 }
 
-/// The files that make the inbox known: removed as it closes.
+/// The files that make the inbox known: removed as it closes. A Unix socket is a file too; a
+/// named pipe goes with its last handle.
 #[derive(Debug)]
 struct Published {
     socket: PathBuf,
@@ -76,9 +91,11 @@ struct Published {
 
 impl Drop for Published {
     fn drop(&mut self) {
-        for path in [&self.record, &self.key, &self.socket] {
+        for path in [&self.record, &self.key] {
             crate::files::remove(path);
         }
+        #[cfg(unix)]
+        crate::files::remove(&self.socket);
     }
 }
 
@@ -94,32 +111,16 @@ impl Inbox {
     ) -> Result<Self, Error> {
         let pid = std::process::id();
         let started = process::stat(pid).ok_or(Error::NoStart)?.started;
-        let folder = super::outbox::inbox_folder().ok_or(Error::NoRuntime)?;
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&folder)
-            .map_err(Error::Socket)?;
-        let socket = folder.join(format!("{pid}.sock"));
-        // A socket left by an earlier process with this pid.
-        crate::files::remove(&socket);
-        let listener = UnixListener::bind(&socket).map_err(Error::Socket)?;
+        let (socket, listener) = Listener::open(pid)?;
         let mut random = [0u8; TOKEN_BYTES];
         getrandom::fill(&mut random).map_err(Error::Random)?;
         let token = Token(Zeroizing::new(hex(&random)));
         random.fill(0);
 
         let sessions = claude.records();
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&sessions)
-            .map_err(Error::Publish)?;
+        private_folder(&sessions).map_err(Error::Publish)?;
         let domain = process::pid_domain();
-        let key_name = format!(
-            "{pid}.{}.key",
-            hex(&sha2::Sha256::digest(socket.to_string_lossy().as_bytes()))
-        );
+        let key_name = format!("{pid}.{}.key", hex(&sha2::Sha256::digest(key_of(&socket))));
         let key = SessionKey {
             peer_token: Zeroizing::new(token.0.to_string()),
             proc_start: started.clone(),
@@ -212,19 +213,21 @@ impl Inbox {
         crate::files::write_atomically(folder, file, &text).map_err(Error::Publish)
     }
 
-    /// Takes the next peer's connection and reads what it posts, in a task of its own: each
-    /// message, once the peer authenticated, goes to `posted`.
+    /// Takes the next peer's connection, if it is a process of yours, and reads what it posts,
+    /// in a task of its own: each message, once the peer authenticated, goes to `posted`.
+    /// Cancelled while it waits, it loses no peer.
     pub async fn take(&self, posted: &mpsc::Sender<IncomingPost>) {
-        let stream = match self.listener.accept().await {
-            Ok((stream, _)) => stream,
+        let (stream, pid) = match self.listener.accept().await {
+            Ok(taken) => taken,
             Err(error) => {
-                tracing::warn!(%error, "a peer's connection failed");
+                tracing::warn!(%error, "a peer's connection was dropped");
                 return;
             }
         };
+        let verified_sender =
+            pid.and_then(|pid| super::outbox::verified_sender(&self.sessions, pid));
         let token = Token(self.token.0.clone());
-        let sessions = self.sessions.clone();
-        tokio::spawn(read_posted(stream, token, sessions, posted.clone()));
+        tokio::spawn(read_posted(stream, token, verified_sender, posted.clone()));
     }
 
     pub fn socket(&self) -> &Path {
@@ -232,28 +235,90 @@ impl Inbox {
     }
 }
 
+/// Makes `folder`, and its parents, for this user alone where the system says so.
+fn private_folder(folder: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    // On Windows the folder is in your profile, or where `CLAUDE_CONFIG_DIR` puts it, and
+    // takes its rights from there.
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(folder)
+}
+
+/// Returns what the key file's name hashes: the socket's path, as Claude Code 2.1.322 hashes
+/// it; on Windows in lower case, as 2.1.329 hashes a pipe's.
+fn key_of(socket: &Path) -> Vec<u8> {
+    let path = socket.to_string_lossy();
+    #[cfg(windows)]
+    let path = path.to_lowercase();
+    path.as_bytes().to_vec()
+}
+
+/// The inbox's socket, listening.
+#[cfg(unix)]
+#[derive(Debug)]
+struct Listener(UnixListener);
+
+#[cfg(unix)]
+impl Listener {
+    /// Opens the inbox of process `pid` where Claude Code opens one, and returns where it is.
+    fn open(pid: u32) -> Result<(PathBuf, Self), Error> {
+        let folder = super::outbox::inbox_folder().ok_or(Error::NoRuntime)?;
+        private_folder(&folder).map_err(Error::Socket)?;
+        let socket = folder.join(format!("{pid}.sock"));
+        // A socket left by an earlier process with this pid.
+        crate::files::remove(&socket);
+        let listener = UnixListener::bind(&socket).map_err(Error::Socket)?;
+        Ok((socket, Self(listener)))
+    }
+
+    /// Takes the next peer, if it runs as this user, with its pid where the system tells it.
+    async fn accept(&self) -> std::io::Result<(tokio::net::UnixStream, Option<u32>)> {
+        let (stream, _) = self.0.accept().await?;
+        let cred = stream.peer_cred()?;
+        if cred.uid() != rustix::process::geteuid().as_raw() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("a peer from user {} connected to the inbox", cred.uid()),
+            ));
+        }
+        let pid = cred.pid().and_then(|pid| u32::try_from(pid).ok());
+        Ok((stream, pid))
+    }
+}
+
+/// The inbox's pipe.
+#[cfg(windows)]
+#[derive(Debug)]
+struct Listener(super::local::PrivatePipe);
+
+#[cfg(windows)]
+impl Listener {
+    /// Opens an inbox named as Claude Code 2.1.329 names its own, that only you may open, and
+    /// returns where it is.
+    fn open(_pid: u32) -> Result<(PathBuf, Self), Error> {
+        let mut random = [0u8; PIPE_NAME_BYTES];
+        getrandom::fill(&mut random).map_err(Error::Random)?;
+        let pipe = format!(r"\\.\pipe\LOCAL\cc-msg-{}", hex(&random));
+        let listener = super::local::PrivatePipe::open(pipe.clone()).map_err(Error::Pipe)?;
+        Ok((PathBuf::from(pipe), Self(listener)))
+    }
+
+    /// Takes the next peer, if it runs as this user, with its pid.
+    async fn accept(&self) -> std::io::Result<(NamedPipeServer, Option<u32>)> {
+        let (connected, pid) = self.0.accept().await?;
+        Ok((connected, Some(pid)))
+    }
+}
+
 /// Reads what one peer posts: an `auth` line with the token, then messages.
 async fn read_posted(
-    stream: UnixStream,
+    stream: impl AsyncRead + Unpin,
     token: Token,
-    sessions: PathBuf,
+    verified_sender: Option<String>,
     posted: mpsc::Sender<IncomingPost>,
 ) {
-    let Ok(cred) = stream.peer_cred() else {
-        tracing::warn!("a peer connection without OS credentials: dropped");
-        return;
-    };
-    if cred.uid() != rustix::process::geteuid().as_raw() {
-        tracing::warn!(
-            peer_uid = cred.uid(),
-            "a peer from another user connected to the inbox: dropped"
-        );
-        return;
-    }
-    let verified_sender = cred
-        .pid()
-        .and_then(|pid| u32::try_from(pid).ok())
-        .and_then(|pid| super::outbox::verified_sender(&sessions, pid));
     let mut lines = BufReader::new(stream.take(POSTED_BYTES)).lines();
     let authenticated = match lines.next_line().await {
         Ok(Some(line)) => match serde_json::from_str::<InboxLine>(&line) {
@@ -326,5 +391,78 @@ mod tests {
             text(r#"{"type":"user","message":{"role":"user","content":"hi"}}"#),
             Some("hi".to_owned())
         );
+    }
+
+    /// The names are Claude Code 2.1.329's on Windows, read off a running session of it: the
+    /// inbox `\\.\pipe\LOCAL\cc-msg-<32 hex>`, the key `<pid>.<SHA-256 of the pipe's name in
+    /// lower case>.key` with `procStartFt` the record's `procStart`.
+    #[cfg(windows)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_message_posted_by_name_reaches_the_inbox_from_a_verified_sender() {
+        use super::super::outbox::{self, Job, Outcome, PermissionClass, Places, SendArguments};
+
+        let scratch = std::env::temp_dir().join(format!("edualc-inbox-{}", std::process::id()));
+        let claude = ClaudeHome::moved_to(scratch.clone());
+        let session = |id: &str| SessionId::try_from(id.to_owned()).expect("an id");
+        let cwd = Path::new(r"C:\work\project");
+        let id = session("99999999-2222-4333-8444-555555555555");
+        let name = MessagingName::of(&id, cwd);
+        let inbox = Inbox::open(&claude, Agent::Opencode, &id, cwd, &name).expect("an inbox");
+
+        let pipe = inbox.socket().to_string_lossy().into_owned();
+        let hex = pipe
+            .strip_prefix(r"\\.\pipe\LOCAL\cc-msg-")
+            .expect("a pipe named as Claude Code names one");
+        assert!(
+            hex.len() == 32 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "{pipe}"
+        );
+        let pid = std::process::id();
+        let digest = sha2::Sha256::digest(pipe.to_lowercase().as_bytes());
+        let key = claude
+            .records()
+            .join(format!("{pid}.{}.key", hex_of(&digest)));
+        let key: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&key).expect("the key")).expect("JSON");
+        let record: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(claude.records().join(format!("{pid}.json")))
+                .expect("the record"),
+        )
+        .expect("JSON");
+        assert!(key.get("procStartFt").is_some());
+        assert_eq!(key.get("procStartFt"), record.get("procStart"));
+        assert_eq!(
+            record.get("pidDomain").and_then(serde_json::Value::as_str),
+            process::pid_domain().as_deref()
+        );
+
+        let sender = MessagingName::of(&session("11111111-2222-4333-8444-555555555555"), cwd);
+        let places = Places::of_user(&claude);
+        let job = Job::Send(SendArguments {
+            to: name.to_string(),
+            message: "hello".to_owned(),
+            class: PermissionClass::Prompting,
+        });
+        let sending =
+            tokio::task::spawn_blocking(move || outbox::carry_out(&places, &sender, &job));
+        let (posted, mut posts) = mpsc::channel(1);
+        inbox.take(&posted).await;
+        let post = posts.recv().await.expect("a post");
+        assert!(matches!(
+            sending.await.expect("posted"),
+            Outcome::Sent(to) if to == name.as_str()
+        ));
+        assert!(post.content.contains("\nhello\n"), "{}", post.content);
+        // This process posted, and its record is the inbox's own.
+        assert_eq!(post.verified_sender.as_deref(), Some(name.as_str()));
+
+        drop(inbox);
+        assert!(!claude.records().join(format!("{pid}.json")).exists());
+        std::fs::remove_dir_all(&scratch).expect("the scratch folder goes");
+    }
+
+    #[cfg(windows)]
+    fn hex_of(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 }

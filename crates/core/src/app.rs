@@ -6002,10 +6002,7 @@ mod tests {
                 },
                 ipc::FoundProgram {
                     backend: provider::Backend::Opencode,
-                    found: ipc::ProgramFound::CantRun {
-                        path: PathBuf::from("/usr/bin/opencode"),
-                        why: ipc::CantRunBecause::AcpNeedsUnixSockets,
-                    },
+                    found: ipc::ProgramFound::At(PathBuf::from("/usr/bin/opencode")),
                 },
             ],
             config: Ok(config.clone()),
@@ -6028,7 +6025,7 @@ mod tests {
             [
                 ("Claude Code".to_owned(), true),
                 ("agy".to_owned(), false),
-                ("opencode".to_owned(), false)
+                ("opencode".to_owned(), true)
             ]
         );
         let value = |index: usize| {
@@ -6038,10 +6035,10 @@ mod tests {
                 .map(|row| row.value.clone())
         };
         assert_eq!(value(1).as_deref(), Some("Not found on PATH"));
-        // Found, but not run here: where it is, and why.
-        assert!(value(2).is_some_and(
-            |value| value.contains("opencode") && value.ends_with("needs Unix sockets")
-        ));
+        assert_eq!(
+            value(2),
+            Some(PathBuf::from("/usr/bin/opencode").display().to_string())
+        );
         let found_editors: Vec<_> = preferences
             .doctor_editors
             .iter()

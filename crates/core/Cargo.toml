@@ -70,7 +70,9 @@ landlock.workspace = true
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
-# What runs on Windows: named pipes, security descriptors, and WinRT Bluetooth RFCOMM client.
+# What runs on Windows: named pipes, security descriptors, the WinRT Bluetooth RFCOMM client, a
+# process's creation time and the computer's name (as Claude Code writes them in a session's
+# record).
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = [
     "Devices_Bluetooth",
@@ -86,6 +88,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_Pipes",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
 ] }
 
 # What runs on a desktop or phone: processes, sockets and the desktop a page has none of.

@@ -4,6 +4,8 @@
 mod linux;
 #[cfg(any(windows, target_os = "macos"))]
 mod sysinfo;
+#[cfg(windows)]
+mod windows;
 
 use std::path::Path;
 
@@ -11,13 +13,16 @@ use std::path::Path;
 pub use linux::*;
 #[cfg(any(windows, target_os = "macos"))]
 pub use sysinfo::*;
+#[cfg(windows)]
+pub use windows::pid_domain;
 
 /// From `/proc/<pid>/stat`, or the OS's view of the process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stat {
     pub parent: u32,
-    /// With the pid, it names one process, as pids are reused. On Linux the ticks after boot;
-    /// on Windows and macOS the seconds since the Unix epoch.
+    /// With the pid, it names one process, as pids are reused, written as Claude Code writes
+    /// `procStart`: on Linux the ticks after boot; on Windows the 100 ns ticks from 1601; on
+    /// macOS `ps -o lstart` in UTC.
     pub started: String,
 }
 

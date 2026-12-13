@@ -1,9 +1,7 @@
 //! What an ACP session sends to other sessions with edualc's messaging tool, posted into their
-//! inboxes as Claude Code's own sessions post. The posting is Linux's alone (see `acp`).
+//! inboxes as Claude Code's own sessions post: a Unix socket's, or on Windows a named pipe's.
 
-#[cfg(unix)]
 use std::ffi::OsStr;
-#[cfg(unix)]
 use std::io::{Read as _, Write as _};
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
@@ -17,25 +15,21 @@ use std::time::Duration;
 
 #[cfg(unix)]
 use rustix::fs::{FileType, Mode, OFlags};
-#[cfg(unix)]
 use zeroize::Zeroizing;
 
-#[cfg(unix)]
 use crate::external::claude_files::{InboxLine, InboxMessage, SessionKey, SessionRecord};
-#[cfg(unix)]
 use crate::external::wire::UserContent;
-#[cfg(unix)]
 use crate::process;
-#[cfg(unix)]
 use crate::sessions::ClaudeHome;
 use crate::sessions::MessagingName;
 
 /// A message longer than this isn't posted.
 const MESSAGE_CHARS: usize = 64 * 1024;
-#[cfg(unix)]
 const RECORD_BYTES: u64 = 64 * 1024;
-#[cfg(unix)]
 const KEY_BYTES: u64 = 4 * 1024;
+/// How Claude Code 2.1.329 names a session's inbox on Windows, before 32 hex digits.
+#[cfg(windows)]
+const PIPE_PREFIX: &str = r"\\.\pipe\LOCAL\cc-msg-";
 /// How long posting into an inbox may take.
 #[cfg(unix)]
 const POSTING: Duration = Duration::from_secs(2);
@@ -150,11 +144,11 @@ pub(super) enum Refusal {
 }
 
 /// Returns the inbox `to` addresses, if it is an address as Claude Code takes one: `uds:` and
-/// the socket's path, percent-encoded, or the path itself.
+/// the socket's path, percent-encoded, or the path itself (on Windows a pipe's, `\\.\pipe\…`).
 fn addressed(to: &str) -> Option<PathBuf> {
     match to.strip_prefix("uds:") {
         Some(encoded) => Some(PathBuf::from(percent_decoded(encoded))),
-        None => to.starts_with('/').then(|| PathBuf::from(to)),
+        None => (to.starts_with('/') || to.starts_with(r"\\.\pipe\")).then(|| PathBuf::from(to)),
     }
 }
 
@@ -386,11 +380,11 @@ fn closes_envelope(after: &str) -> bool {
 }
 
 /// Where Claude Code keeps the records of running sessions, and the folders their inboxes
-/// may be in.
-#[cfg(unix)]
+/// may be in (on Windows they are named pipes, in no folder).
 #[derive(Debug, Clone)]
 pub(super) struct Places {
     pub(super) sessions: PathBuf,
+    #[cfg(unix)]
     pub(super) inboxes: Vec<PathBuf>,
 }
 
@@ -420,9 +414,18 @@ impl Places {
     }
 }
 
+#[cfg(windows)]
+impl Places {
+    /// Returns your places: `~/.claude/sessions`, or where `CLAUDE_CONFIG_DIR` puts it.
+    pub(super) fn of_user(claude: &ClaudeHome) -> Self {
+        Self {
+            sessions: claude.records(),
+        }
+    }
+}
+
 /// Carries out a call for the session `sender`: lists the running sessions, or posts a
 /// message into one's inbox.
-#[cfg(unix)]
 pub(super) fn carry_out(places: &Places, sender: &MessagingName, job: &Job) -> Outcome {
     match job {
         Job::List => Outcome::Listed(
@@ -447,7 +450,6 @@ pub(super) fn carry_out(places: &Places, sender: &MessagingName, job: &Job) -> O
 
 /// Posts `arguments.message`, in the envelope that names its sender (see [`envelope`]), into
 /// the inbox of the session it names.
-#[cfg(unix)]
 fn send(
     places: &Places,
     sender: &MessagingName,
@@ -483,7 +485,7 @@ fn send(
         return Err(Refusal::Inbox(name));
     };
     post(
-        &record.messaging_socket_path,
+        &record,
         &token,
         &envelope(from.as_deref(), sender, arguments.class, &arguments.message),
     )
@@ -496,7 +498,6 @@ fn send(
 
 /// Returns the inbox of session `sender`, as its record among the running ones gives it, for
 /// the sessions it writes to to answer at; `None` unless exactly one record gives it.
-#[cfg(unix)]
 fn own_inbox(
     places: &Places,
     records: &[SessionRecord],
@@ -513,7 +514,6 @@ fn own_inbox(
 
 /// Returns the authenticated session name of `pid` from its running record in `sessions`, if
 /// `pid` is still the process that wrote it.
-#[cfg(unix)]
 pub(super) fn verified_sender(sessions: &Path, pid: u32) -> Option<String> {
     let folder = open_folder(sessions)?;
     let file = format!("{pid}.json");
@@ -525,7 +525,6 @@ pub(super) fn verified_sender(sessions: &Path, pid: u32) -> Option<String> {
 }
 
 /// Reads the records of sessions whose process runs and started when the record says.
-#[cfg(unix)]
 fn running(places: &Places) -> Vec<SessionRecord> {
     let Some(folder) = open_folder(&places.sessions) else {
         return Vec::new();
@@ -564,9 +563,19 @@ fn inbox_ok(places: &Places, record: &SessionRecord) -> bool {
     named && placed && ours
 }
 
+/// Returns whether the record's inbox is named as Claude Code 2.1.329 names one on Windows.
+/// Whose it is, [`post`] checks as it connects: the pipe must be the record's process's.
+#[cfg(windows)]
+fn inbox_ok(_places: &Places, record: &SessionRecord) -> bool {
+    record
+        .messaging_socket_path
+        .to_str()
+        .and_then(|pipe| pipe.strip_prefix(PIPE_PREFIX))
+        .is_some_and(|hex| hex.len() == 32 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 /// Reads the token the record's session takes in its inbox, from its key file
 /// (`<pid>.<64 hex>.key`), whose start matches the record's.
-#[cfg(unix)]
 fn peer_token(places: &Places, record: &SessionRecord) -> Option<Zeroizing<String>> {
     let folder = open_folder(&places.sessions)?;
     let prefix = format!("{}.", record.pid);
@@ -632,21 +641,78 @@ fn read_regular(folder: &OwnedFd, name: &OsStr, limit: u64) -> Option<String> {
     Some(text)
 }
 
-/// Posts one message into an inbox as Claude Code's own sessions do: the token, then the
-/// message as a user line. What holds the token is cleared from memory once written.
-#[cfg(unix)]
-fn post(socket: &Path, token: &str, content: &str) -> std::io::Result<()> {
-    let mut stream = UnixStream::connect(socket)?;
-    stream.set_write_timeout(Some(POSTING))?;
+/// Returns `folder`, if it is a folder and not a link to one.
+#[cfg(windows)]
+fn open_folder(path: &Path) -> Option<PathBuf> {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|metadata| metadata.is_dir())
+        .then(|| path.to_path_buf())
+}
+
+/// Reads `name` in `folder`, if it is a regular file, not a link, of at most `limit` bytes.
+#[cfg(windows)]
+fn read_regular(folder: &Path, name: &OsStr, limit: u64) -> Option<String> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+    // The link itself is opened, not what it points to, and then refused as not a file.
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(folder.join(name))
+        .ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.is_symlink() || metadata.len() > limit {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(limit).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// Returns the token line and the message line posted into an inbox, as Claude Code's own
+/// sessions post them. What holds the token is cleared from memory once written.
+fn posted(token: &str, content: &str) -> std::io::Result<Zeroizing<String>> {
     let auth = Zeroizing::new(serde_json::to_string(&InboxLine::Auth {
         token: Zeroizing::new(token.to_owned()),
     })?);
     let line = serde_json::to_string(&InboxLine::User {
         message: InboxMessage::new(UserContent::Text(content.to_owned())),
     })?;
-    let posted = Zeroizing::new(format!("{}\n{line}\n", auth.as_str()));
-    stream.write_all(posted.as_bytes())?;
+    Ok(Zeroizing::new(format!("{}\n{line}\n", auth.as_str())))
+}
+
+/// Posts one message into the inbox of `record`'s session.
+#[cfg(unix)]
+fn post(record: &SessionRecord, token: &str, content: &str) -> std::io::Result<()> {
+    let mut stream = UnixStream::connect(&record.messaging_socket_path)?;
+    stream.set_write_timeout(Some(POSTING))?;
+    stream.write_all(posted(token, content)?.as_bytes())?;
     stream.shutdown(std::net::Shutdown::Write)
+}
+
+/// Posts one message into the inbox of `record`'s session, once the pipe is known to be that
+/// session's process's own.
+#[cfg(windows)]
+fn post(record: &SessionRecord, token: &str, content: &str) -> std::io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
+    // The inbox may learn who posts, but not act as you.
+    let mut pipe = std::fs::OpenOptions::new()
+        .write(true)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
+        .open(&record.messaging_socket_path)?;
+    let server = crate::ipc::server_of(&pipe).map_err(std::io::Error::other)?;
+    if server != record.pid {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!(
+                "the pipe is process {server}'s, not the session's ({})",
+                record.pid
+            ),
+        ));
+    }
+    // The inbox reads to the end, which closing the pipe gives it.
+    pipe.write_all(posted(token, content)?.as_bytes())
 }
 
 #[cfg(unix)]

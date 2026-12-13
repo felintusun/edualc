@@ -1,6 +1,5 @@
 //! Starting `claude` for the daemon, its command line made from typed values alone.
 
-#[cfg(unix)]
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -66,9 +65,6 @@ pub enum Error {
     Keyring(#[source] crate::keyring::Error),
     #[error("agy and opencode sign in themselves, not with an Anthropic API key")]
     AcpApiKey,
-    #[cfg(windows)]
-    #[error("{}", crate::acp::NOT_ON_WINDOWS)]
-    AcpNotHere,
 }
 
 /// A started process, its pipes still in it. Dropped, it is killed.
@@ -92,9 +88,6 @@ pub fn spawn(launch: &Launch, runtime: &tokio::runtime::Handle) -> Result<Spawne
         return Err(Error::AcpApiKey);
     }
     if launch.backend.is_acp() {
-        #[cfg(windows)]
-        return Err(Error::AcpNotHere);
-        #[cfg(unix)]
         return spawn_acp(launch, &cwd, runtime);
     }
     let mut command = command(crate::claude::program());
@@ -189,7 +182,6 @@ pub fn spawn(launch: &Launch, runtime: &tokio::runtime::Handle) -> Result<Spawne
 /// Starts an ACP agent's session in edualc's own adapter (see [`crate::acp`]). It runs the
 /// agent's ACP command, speaks stream-json to the daemon as `claude` does, serves the
 /// session's inbox, publishes its record and carries its messages.
-#[cfg(unix)]
 fn spawn_acp(
     launch: &Launch,
     cwd: &Path,
@@ -269,8 +261,6 @@ impl From<Error> for crate::ipc::StartFailure {
             Error::NoModel(model) => Self::NoModel(model),
             Error::Start(source) => Self::Start(source.to_string()),
             error @ (Error::Adapter(_) | Error::AcpFork) => Self::Acp(error.to_string()),
-            #[cfg(windows)]
-            error @ Error::AcpNotHere => Self::Acp(error.to_string()),
             error @ (Error::NoApiKey | Error::Keyring(_) | Error::AcpApiKey) => {
                 Self::ApiKey(error.to_string())
             }
