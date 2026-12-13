@@ -196,6 +196,8 @@ pub(super) enum Effect {
     Devices { request: ActId, ask: DevicesAsk },
     /// Refused: only a window on this machine manages the devices.
     DevicesNotHere { request: ActId, ask: DevicesAsk },
+    /// Refused: only a window on this machine shuts the daemon down.
+    ShutDownNotHere,
     /// Answered to the window: what this daemon serves.
     Serving { request: ActId },
 }
@@ -406,6 +408,9 @@ impl Connection {
                         let refused = Err(DevicesRefused::NotThisMachine);
                         manage(refused, request, ask, outbox.clone()).await;
                     }
+                    Effect::ShutDownNotHere => {
+                        tell(&outbox, FromDaemon::ShutDownRefused).await;
+                    }
                     Effect::Serving { request } => {
                         let answer = ipc::Answer::Serving(serving);
                         tell(&outbox, FromDaemon::Answer { request, answer }).await;
@@ -563,7 +568,10 @@ impl Connection {
                 act: Act::ForgetDevice(device),
             } => self.devices(request, DevicesAsk::Forget(device)),
             ToDaemon::Act { request, act } => vec![Effect::Act { request, act }],
-            ToDaemon::ShutDown => vec![Effect::Hub(Ask::ShutDown)],
+            ToDaemon::ShutDown => match self.caller {
+                Caller::ThisMachine => vec![Effect::Hub(Ask::ShutDown)],
+                Caller::Device(_) | Caller::Demo => vec![Effect::ShutDownNotHere],
+            },
             ToDaemon::Read {
                 request,
                 read: ipc::Read::Devices,

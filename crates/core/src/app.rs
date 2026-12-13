@@ -180,6 +180,8 @@ pub enum Event {
     DaemonLost,
     /// A window asked the daemon to shut down; its sessions end, then the daemon.
     DaemonShuttingDown,
+    /// The daemon runs on another machine, which doesn't let this window shut it down.
+    ShutDownRefused,
     /// The sessions the daemon runs, sent again whenever they change.
     Hosted(Vec<Hosted>),
     /// Recent conversation steps of a hosted session being peeked into.
@@ -1910,6 +1912,10 @@ impl<F: Frontend> App<F> {
                 self.daemon = Daemon::ShuttingDown;
                 self.chat
                     .info("edualc is shutting down. Every session ends.");
+            }
+            Event::ShutDownRefused => {
+                self.chat
+                    .error("Only a window on edualcd's own machine can shut it down.");
             }
             Event::Hosted(hosted) => {
                 self.view.set_running_sessions(hosted.len());

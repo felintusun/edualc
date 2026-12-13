@@ -169,6 +169,7 @@ impl Inbox {
             FromDaemon::Waking { key, at, why } => Some(agent(key, Output::Waking { at, why })),
             FromDaemon::Woke { key, why, prompt } => Some(agent(key, Output::Woke { why, prompt })),
             FromDaemon::ShuttingDown => Some(Event::DaemonShuttingDown),
+            FromDaemon::ShutDownRefused => Some(Event::ShutDownRefused),
             FromDaemon::ApiKeyStored { stored, .. } => Some(Event::ApiKeyStored(stored)),
             FromDaemon::Created { request, result } => {
                 Some(Event::ProjectCreated { request, result })

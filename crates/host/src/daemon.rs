@@ -1259,6 +1259,18 @@ mod tests {
     }
 
     #[test]
+    fn only_a_window_on_this_machine_shuts_the_daemon_down() {
+        let device = ipc::DeviceId::default().next();
+        for caller in [Caller::Device(device), Caller::Demo] {
+            let mut connection = Connection::new(WindowId(2), caller);
+            assert_eq!(
+                connection.handle(ToDaemon::ShutDown),
+                [Effect::ShutDownNotHere]
+            );
+        }
+    }
+
+    #[test]
     fn only_a_window_on_this_machine_manages_the_devices() {
         let request = ActId::default();
         let device = ipc::DeviceId::default().next();

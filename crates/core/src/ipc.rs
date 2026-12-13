@@ -159,7 +159,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 76;
+pub const PROTOCOL: u32 = 77;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -686,6 +686,8 @@ pub enum FromDaemon {
     Hosted(Vec<Hosted>),
     /// A window asked the daemon to shut down; its sessions end, and then the daemon.
     ShuttingDown,
+    /// Refused `ShutDown`: only a window on the daemon's own machine may shut it down.
+    ShutDownRefused,
     /// What was read; answers `Read`.
     Answer { request: ActId, answer: Answer },
     /// Part of a large `Overview` answer, sent before `Answer::Overview`.
