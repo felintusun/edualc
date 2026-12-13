@@ -49,7 +49,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 # edualcd's certificate, made on its first start.
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 # Its TLS is rustls with the configuration edualc hands it (`ipc::tls`), not a root store of its own.
-tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake", "__rustls-tls"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake", "__rustls-tls"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 sha2 = "0.11"
 # The proof a network line shows of its token (`ipc::Auth`).

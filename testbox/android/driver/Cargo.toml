@@ -12,6 +12,6 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 # The app's WebView, reached through its devtools socket.
-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 [lints]
 workspace = true
