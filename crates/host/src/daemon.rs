@@ -279,14 +279,36 @@ impl Actors {
     }
 }
 
+/// Why the daemon stopped taking windows.
+#[derive(Debug, thiserror::Error)]
+enum Failed {
+    #[error(transparent)]
+    Ipc(#[from] ipc::Error),
+    #[cfg(any(target_os = "linux", windows))]
+    #[error("couldn't serve over Bluetooth as asked: {0}")]
+    Bluetooth(#[source] crate::net::bluetooth::Error),
+}
+
 /// Takes windows as they connect, until no window and no session is left for [`IDLE`].
 async fn serve(
     listener: ipc::Listener,
     options: Options,
     claude: ClaudeHome,
-) -> Result<(), ipc::Error> {
+) -> Result<(), Failed> {
+    // Offered before edualcd tells what it serves, so that a service BlueZ or Windows refuses
+    // is never said to be served; edualcd ends rather than serve less than it was asked.
     #[cfg(any(target_os = "linux", windows))]
-    let lingers = options.network.is_some() || options.bluetooth.is_some();
+    let bluetooth = match options.bluetooth {
+        Some(config) => Some((
+            crate::net::bluetooth::offer()
+                .await
+                .map_err(Failed::Bluetooth)?,
+            config,
+        )),
+        None => None,
+    };
+    #[cfg(any(target_os = "linux", windows))]
+    let lingers = options.network.is_some() || bluetooth.is_some();
     #[cfg(not(any(target_os = "linux", windows)))]
     let lingers = options.network.is_some();
     // Without the devices, no line from elsewhere is let in.
@@ -304,7 +326,7 @@ async fn serve(
             .filter(|_| devices.is_ok())
             .map(|config| config.listen),
         #[cfg(any(target_os = "linux", windows))]
-        bluetooth: options.bluetooth.is_some() && devices.is_ok(),
+        bluetooth: bluetooth.is_some() && devices.is_ok(),
         #[cfg(not(any(target_os = "linux", windows)))]
         bluetooth: false,
     };
@@ -326,15 +348,11 @@ async fn serve(
         });
     }
     #[cfg(any(target_os = "linux", windows))]
-    if let (Some(config), Ok(devices)) = (options.bluetooth, &devices) {
+    if let (Some((offered, config)), Ok(devices)) = (bluetooth, &devices) {
         remote_active = true;
         let access =
             crate::net::Access::new(devices.clone(), config.fingerprint, remote_tx.clone());
-        tokio::spawn(async move {
-            if let Err(error) = crate::net::bluetooth::serve(config.tls, access).await {
-                tracing::error!(%error, "the Bluetooth side failed");
-            }
-        });
+        tokio::spawn(offered.serve(config.tls, access));
     }
     drop(remote_tx);
     let mut network = remote_active.then_some(remote_rx);

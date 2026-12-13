@@ -80,13 +80,30 @@ pub async fn local_address() -> Result<BluetoothAddress, Error> {
     Ok(BluetoothAddress::new([a, b, c, d, e, f]))
 }
 
-/// Offers edualcd's RFCOMM service in this machine's SDP record and serves incoming
-/// connections over TLS.
+/// edualcd's RFCOMM service, in this machine's SDP record, with the connections it takes.
+pub struct Offered {
+    // The service is withdrawn as these are dropped.
+    _provider: RfcommServiceProvider,
+    _listener: StreamSocketListener,
+    incoming: mpsc::Receiver<StreamSocket>,
+}
+
+impl Offered {
+    /// Serves the connections the service takes, over TLS, for as long as it is offered.
+    pub async fn serve(mut self, tls: rustls::ServerConfig, access: Access) {
+        while let Some(socket) = self.incoming.recv().await {
+            accept(socket, &tls, &access);
+        }
+    }
+}
+
+/// Offers edualcd's RFCOMM service in this machine's SDP record; it takes connections from here
+/// on, which [`Offered::serve`] serves.
 ///
 /// # Errors
 ///
 /// Fails if Windows refuses the service or the listener.
-pub async fn serve(tls: rustls::ServerConfig, access: Access) -> Result<(), Error> {
+pub async fn offer() -> Result<Offered, Error> {
     let service_id = RfcommServiceId::FromUuid(GUID::from_u128(RFCOMM_UUID.as_u128()))
         .map_err(Error::Register)?;
     let provider = RfcommServiceProvider::CreateAsync(&service_id)
@@ -94,7 +111,7 @@ pub async fn serve(tls: rustls::ServerConfig, access: Access) -> Result<(), Erro
         .await
         .map_err(Error::Register)?;
 
-    let (incoming_tx, mut incoming_rx) = mpsc::channel(PENDING_CONNECTIONS);
+    let (incoming_tx, incoming) = mpsc::channel(PENDING_CONNECTIONS);
     let listener = StreamSocketListener::new().map_err(Error::Register)?;
     send_connections(&listener, incoming_tx).map_err(Error::Register)?;
     // An encrypted link, whose pairing may have been Just Works, as BlueZ's
@@ -113,11 +130,11 @@ pub async fn serve(tls: rustls::ServerConfig, access: Access) -> Result<(), Erro
         .StartAdvertising(&listener)
         .map_err(Error::Register)?;
     tracing::info!(uuid = %RFCOMM_UUID.hyphenated(), "offering Bluetooth RFCOMM service");
-
-    while let Some(socket) = incoming_rx.recv().await {
-        accept(socket, &tls, &access);
-    }
-    Ok(())
+    Ok(Offered {
+        _provider: provider,
+        _listener: listener,
+        incoming,
+    })
 }
 
 /// Has `listener` send each socket it takes to `incoming`.

@@ -77,14 +77,42 @@ pub async fn local_address() -> Result<BluetoothAddress, Error> {
     Ok(address.parse()?)
 }
 
-/// Registers edualcd's RFCOMM profile with BlueZ and serves incoming connections over TLS.
+/// edualcd's RFCOMM profile, registered with BlueZ, with the connections BlueZ hands it.
+pub struct Offered {
+    // BlueZ reaches the profile over this connection; it is unregistered as it closes.
+    _connection: zbus::Connection,
+    incoming: mpsc::Receiver<OwnedFd>,
+}
+
+impl Offered {
+    /// Serves the connections BlueZ hands the profile, over TLS, for as long as it is registered.
+    pub async fn serve(mut self, tls: rustls::ServerConfig, access: Access) {
+        while let Some(fd) = self.incoming.recv().await {
+            match rfcomm_stream(fd) {
+                Ok(stream) => {
+                    tokio::spawn(crate::net::stream::carry_stream(
+                        stream,
+                        tls.clone(),
+                        access.clone(),
+                    ));
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "couldn't prepare incoming Bluetooth RFCOMM socket");
+                }
+            }
+        }
+    }
+}
+
+/// Registers edualcd's RFCOMM profile with BlueZ; BlueZ hands it connections from here on,
+/// which [`Offered::serve`] serves.
 ///
 /// # Errors
 ///
 /// Fails if D-Bus or BlueZ rejects the profile registration.
-pub async fn serve(tls: rustls::ServerConfig, access: Access) -> Result<(), Error> {
+pub async fn offer() -> Result<Offered, Error> {
     let connection = zbus::Connection::system().await?;
-    let (incoming_tx, mut incoming_rx) = mpsc::channel(PENDING_CONNECTIONS);
+    let (incoming_tx, incoming) = mpsc::channel(PENDING_CONNECTIONS);
     let profile = Profile {
         incoming: incoming_tx,
     };
@@ -109,22 +137,10 @@ pub async fn serve(tls: rustls::ServerConfig, access: Access) -> Result<(), Erro
         .await
         .map_err(Error::Register)?;
     tracing::info!(%uuid, "registered Bluetooth RFCOMM profile");
-
-    while let Some(fd) = incoming_rx.recv().await {
-        match rfcomm_stream(fd) {
-            Ok(stream) => {
-                tokio::spawn(crate::net::stream::carry_stream(
-                    stream,
-                    tls.clone(),
-                    access.clone(),
-                ));
-            }
-            Err(error) => {
-                tracing::warn!(%error, "couldn't prepare incoming Bluetooth RFCOMM socket");
-            }
-        }
-    }
-    Ok(())
+    Ok(Offered {
+        _connection: connection,
+        incoming,
+    })
 }
 
 /// Wraps a connected BlueZ RFCOMM file descriptor as a non-blocking Tokio stream.

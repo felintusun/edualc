@@ -7,6 +7,6 @@ mod bluez;
 mod winrt;
 
 #[cfg(target_os = "linux")]
-pub use bluez::{Error, local_address, serve};
+pub use bluez::{Error, Offered, local_address, offer};
 #[cfg(windows)]
-pub use winrt::{Error, local_address, serve};
+pub use winrt::{Error, Offered, local_address, offer};
