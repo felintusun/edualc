@@ -87,12 +87,13 @@ pub async fn serve(tls: rustls::ServerConfig, access: Access) -> Result<(), Erro
     let (incoming_tx, mut incoming_rx) = mpsc::channel(PENDING_CONNECTIONS);
     let listener = StreamSocketListener::new().map_err(Error::Register)?;
     send_connections(&listener, incoming_tx).map_err(Error::Register)?;
-    // A link from a device paired with this machine, encrypted, as BlueZ's profile requires
-    // authentication on Linux.
+    // An encrypted link, whose pairing may have been Just Works, as BlueZ's
+    // RequireAuthentication lets in on Linux. What lets a window in is TLS with the pinned
+    // certificate and its device's proof, not the link.
     listener
         .BindServiceNameWithProtectionLevelAsync(
             &service_id.AsString().map_err(Error::Register)?,
-            SocketProtectionLevel::BluetoothEncryptionWithAuthentication,
+            SocketProtectionLevel::BluetoothEncryptionAllowNullAuthentication,
         )
         .map_err(Error::Register)?
         .await
