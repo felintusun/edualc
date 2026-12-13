@@ -44,6 +44,9 @@ ignore = [
   { id = "RUSTSEC-2026-0546", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never calls extract(); reads SHA-256-verified .pth weights in memory" },
   { id = "RUSTSEC-2026-0547", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never reads legacy Shrink/Reduce/Implode entries" },
   { id = "RUSTSEC-2026-0548", reason = "zip 7.4.0 in edualc-speech (candle-core/any-tts): never uses ZipStreamReader" },
+  # curve25519-dalek 4.1.3 via spake2 0.4 (pairing with a short code), until spake2 0.5 on
+  # curve25519-dalek 5 is released.
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3: 4.x picks the faulty AVX-512 backend only when built on nightly; edualc builds on stable, the advisory's workaround" },
 ]
 
 [licenses]
