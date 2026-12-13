@@ -42,7 +42,7 @@ struct Args {
     pair: bool,
     /// Also serve windows over Bluetooth Classic RFCOMM, over TLS with the same pinned
     /// certificate.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[arg(long, conflicts_with_all = ["demo", "pair"])]
     bluetooth: bool,
     /// Serve the demo instead, over plain HTTP (at --listen's address): Claude Code played by a
@@ -92,11 +92,11 @@ pub fn main() -> std::process::ExitCode {
         listen,
         name,
         pair,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         bluetooth,
         demo,
     } = Args::parse();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     let bluetooth = false;
     if let Some(Command::Tui) = command {
         return crate::tui::run();
@@ -183,7 +183,7 @@ fn configure(
         });
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if bluetooth {
         let address = local::bluetooth_address().map_err(|error| error.to_string())?;
         let tls = ipc::tls::server(&state.certificate, &state.key)
@@ -194,7 +194,7 @@ fn configure(
         );
         options.bluetooth = Some(net::BluetoothConfig { tls, fingerprint });
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     let _: bool = bluetooth;
 
     Ok(options)

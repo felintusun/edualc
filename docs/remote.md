@@ -19,16 +19,17 @@ asks for.
 To reach edualcd from other machines, see the comments in `edualcd.service`. `edualcd --demo`
 serves the page to anyone, with a script in place of Claude Code, on a demo project.
 
-## Over Bluetooth (Linux host, Windows window)
+## Over Bluetooth (Linux or Windows host, Windows window)
 
-When two machines aren't on the same Wi-Fi, `edualcd` on Linux can also accept windows over
-Bluetooth Classic RFCOMM, with the same pinned TLS certificate and the same devices inside the
-Bluetooth stream:
+When two machines aren't on the same Wi-Fi, `edualcd` on Linux or Windows can also accept windows
+over Bluetooth Classic RFCOMM, with the same pinned TLS certificate and the same devices inside
+the Bluetooth stream:
 
-1. Pair the Linux and Windows machines once in your OS Bluetooth settings. (Note: if a machine
-   dual-boots Linux and Windows on the same Bluetooth adapter, re-pairing in one OS invalidates
-   the link key in the other.)
-2. On Linux, run `edualcd --bluetooth` (alone, or alongside `--listen`).
+1. Pair the two machines once in your OS Bluetooth settings. (Note: if a machine dual-boots Linux
+   and Windows on the same Bluetooth adapter, re-pairing in one OS invalidates the link key in
+   the other.)
+2. On the machine that runs your sessions, run `edualcd --bluetooth` (alone, or alongside
+   `--listen`).
 3. Print the pairing address with `edualcd --pair`: it prints one for each way edualcd serves,
    and `bt://AA:BB:CC:DD:EE:FF/#join=…&fingerprint=…` for Bluetooth.
 4. On Windows, pair with `edualc --pair "bt://…"`, then connect with `edualc --server <name>`.

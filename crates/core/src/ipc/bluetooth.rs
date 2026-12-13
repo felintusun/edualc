@@ -1,11 +1,15 @@
-//! Client-side Bluetooth Classic RFCOMM connection: opens a stream to an `edualcd --bluetooth`
-//! peer by its Bluetooth address and [`super::pairing::RFCOMM_UUID`].
+//! Bluetooth Classic RFCOMM streams: a window's connection to an `edualcd --bluetooth` peer by
+//! its Bluetooth address and [`super::pairing::RFCOMM_UUID`], and on Windows the byte stream
+//! either end carries.
 
 use super::pairing::BluetoothAddress;
 use super::stream;
 
 /// An open Bluetooth Classic RFCOMM byte stream.
 pub type RfcommStream = tokio::io::DuplexStream;
+
+#[cfg(windows)]
+pub use windows_rfcomm::bridge;
 
 /// Connects to `edualcd`'s RFCOMM service on `address`.
 ///
@@ -80,7 +84,13 @@ mod windows_rfcomm {
 
     /// Returns a byte stream that pumps to and from the connected `socket`; the socket closes
     /// once the stream is dropped or the socket's peer hangs up.
-    fn bridge(socket: StreamSocket) -> windows::core::Result<super::RfcommStream> {
+    ///
+    /// Call it within a Tokio runtime: the pumps are tasks of their own.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the socket's streams can't be read or written, as when it is closed.
+    pub fn bridge(socket: StreamSocket) -> windows::core::Result<super::RfcommStream> {
         let reader = DataReader::CreateDataReader(&socket.InputStream()?)?;
         reader.SetInputStreamOptions(InputStreamOptions::Partial)?;
         let writer = DataWriter::CreateDataWriter(&socket.OutputStream()?)?;
@@ -142,8 +152,8 @@ mod windows_rfcomm {
                     break;
                 }
             }
-            // The window let go of the line: closing the socket ends the reader's pending load
-            // too, rather than leaving the connection open until edualcd's next heartbeat.
+            // Our side let go of the line: closing the socket ends the reader's pending load too,
+            // rather than leaving the connection open until the peer's next heartbeat.
             if let Err(error) = closing.Close() {
                 tracing::debug!(%error, "Bluetooth RFCOMM socket already closed");
             }

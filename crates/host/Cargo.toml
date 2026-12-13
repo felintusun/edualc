@@ -69,6 +69,17 @@ windows-sys = { version = "0.61", features = [
 async-channel.workspace = true
 # A window's watches on the files it shows (ReadDirectoryChangesW), where Linux has inotify.
 notify = { version = "9", default-features = false }
+# The RFCOMM service windows reach over Bluetooth (`net::bluetooth`), where Linux has BlueZ.
+windows = { version = "0.101", features = [
+    "Devices_Bluetooth",
+    "Devices_Bluetooth_Rfcomm",
+    "Devices_Radios",
+    "Foundation",
+    "Foundation_Collections",
+    "Networking",
+    "Networking_Sockets",
+    "Storage_Streams",
+] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The Anthropic API key, kept in macOS' Keychain.

@@ -15,7 +15,7 @@ use edualc_host::net::{
 /// Why edualcd wasn't reached or didn't answer.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    // Only Linux serves over Bluetooth and has edualcd's systemd user service.
+    // Linux and Windows serve over Bluetooth; only Linux has edualcd's systemd user service.
     #[cfg_attr(
         target_os = "linux",
         error(
@@ -24,7 +24,11 @@ pub enum Error {
         )
     )]
     #[cfg_attr(
-        not(target_os = "linux"),
+        windows,
+        error("no edualcd runs here: start it with --listen or --bluetooth: {0}")
+    )]
+    #[cfg_attr(
+        not(any(target_os = "linux", windows)),
         error("no edualcd runs here: start it with --listen: {0}")
     )]
     NotRunning(#[source] ipc::Error),
@@ -48,7 +52,7 @@ pub enum Error {
     Refused(#[from] ipc::DevicesRefused),
     #[error(transparent)]
     State(#[from] net::state::Error),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[error(transparent)]
     Bluetooth(#[from] net::bluetooth::Error),
 }
@@ -184,7 +188,7 @@ pub fn invitations(
             port: address.port(),
         });
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if served.bluetooth {
         endpoints.push(Endpoint::Bluetooth(bluetooth_address()?));
     }
@@ -212,8 +216,8 @@ pub fn invitations(
 ///
 /// # Errors
 ///
-/// Fails if BlueZ isn't reached or no adapter is powered on.
-#[cfg(target_os = "linux")]
+/// Fails if the system's Bluetooth (BlueZ on Linux) isn't reached or no adapter is powered on.
+#[cfg(any(target_os = "linux", windows))]
 pub fn bluetooth_address()
 -> Result<edualc_core::ipc::pairing::BluetoothAddress, net::bluetooth::Error> {
     let runtime = tokio::runtime::Builder::new_current_thread()

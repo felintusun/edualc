@@ -3411,6 +3411,7 @@ dependencies = [
  "tokio-tungstenite 0.29.0",
  "tracing",
  "uuid",
+ "windows 0.101.0",
  "windows-sys 0.61.2",
  "zbus 6.6.0",
  "zeroize",

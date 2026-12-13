@@ -1,13 +1,13 @@
 //! edualcd's network side: windows on other machines reach the daemon over TLS at `/api/line`
 //! or over Bluetooth Classic RFCOMM, and their asks of this machine's desktop are refused.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub mod bluetooth;
 mod devices;
 mod line;
 mod listener;
 pub mod state;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod stream;
 
 pub use devices::Devices;

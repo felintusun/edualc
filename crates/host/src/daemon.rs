@@ -88,7 +88,7 @@ pub struct Options {
     pub network: Option<crate::net::Config>,
     /// The Bluetooth RFCOMM side, if enabled: the lines of devices that joined over Bluetooth
     /// are windows too.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub bluetooth: Option<crate::net::BluetoothConfig>,
 }
 
@@ -285,9 +285,9 @@ async fn serve(
     options: Options,
     claude: ClaudeHome,
 ) -> Result<(), ipc::Error> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     let lingers = options.network.is_some() || options.bluetooth.is_some();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     let lingers = options.network.is_some();
     // Without the devices, no line from elsewhere is let in.
     let devices = match crate::net::state::devices() {
@@ -303,9 +303,9 @@ async fn serve(
             .as_ref()
             .filter(|_| devices.is_ok())
             .map(|config| config.listen),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         bluetooth: options.bluetooth.is_some() && devices.is_ok(),
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         bluetooth: false,
     };
     let (remote_tx, remote_rx) = mpsc::channel(QUEUE);
@@ -325,7 +325,7 @@ async fn serve(
             }
         });
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if let (Some(config), Ok(devices)) = (options.bluetooth, &devices) {
         remote_active = true;
         let access =
