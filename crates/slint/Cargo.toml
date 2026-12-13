@@ -64,7 +64,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 # Notifications as toasts on Windows, from an app id registered for the user.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["UI_Notifications", "Data_Xml_Dom", "Foundation_Collections", "Win32_System_Registry"] }
+windows = { version = "0.101", features = ["UI_Notifications", "Data_Xml_Dom", "Foundation_Collections", "Win32_System_Registry"] }
 
 # The browser demo (`web/`): the window, drawn with WebGL into the page's canvas, with a scripted
 # daemon in place of Claude Code. No accessibility: AccessKit has no backend in a browser here.
