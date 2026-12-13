@@ -13,21 +13,51 @@ use super::pairing::Fingerprint;
 // `rustls-ring` crate, which tokio-rustls 0.26 can't take yet.
 
 /// A window's TLS, trusting only the certificate whose SHA-256 is `pinned`.
+#[must_use]
+pub fn client(pinned: Fingerprint) -> rustls::ClientConfig {
+    trusting(Trust::Pinned(pinned))
+}
+
+/// A window's TLS as it pairs with a short code, taking any certificate: the pairing's proofs
+/// then check it is the one of the edualcd that knows the code (`ipc::pake`).
+#[must_use]
+pub fn pairing_client() -> rustls::ClientConfig {
+    trusting(Trust::ProvedByPairing)
+}
+
 #[expect(
     clippy::disallowed_types,
     reason = "rustls takes a verifier of one's own only as an Arc<dyn ServerCertVerifier>"
 )]
-#[must_use]
-pub fn client(pinned: Fingerprint) -> rustls::ClientConfig {
+fn trusting(trust: Trust) -> rustls::ClientConfig {
     let builder = rustls::ClientConfig::builder();
     let verifier = Pinned {
-        fingerprint: pinned,
+        trust,
         algorithms: builder.crypto_provider().signature_verification_algorithms,
     };
     builder
         .dangerous()
         .with_custom_certificate_verifier(std::sync::Arc::new(verifier))
         .with_no_client_auth()
+}
+
+/// Which certificate a window's TLS takes.
+#[derive(Debug, Clone, Copy)]
+enum Trust {
+    /// The one whose SHA-256 this is.
+    Pinned(Fingerprint),
+    /// Any: the caller must check the certificate the handshake saw before it trusts the line.
+    ProvedByPairing,
+}
+
+/// Returns the fingerprint of the certificate `connection`'s server showed, once its handshake
+/// is done.
+#[must_use]
+pub fn seen(connection: &rustls::ClientConnection) -> Option<Fingerprint> {
+    connection
+        .peer_certificates()?
+        .first()
+        .map(|certificate| Fingerprint::of(certificate))
 }
 
 /// edualcd's TLS, with its certificate (DER) and that certificate's key (PKCS #8 DER).
@@ -40,12 +70,12 @@ pub fn server(certificate: &[u8], key: &[u8]) -> Result<rustls::ServerConfig, ru
         )
 }
 
-/// Trusts the one certificate paired with: its name and signer aren't looked at (it is
-/// edualcd's own, signed by itself), but the handshake is still checked to be signed with its
-/// key.
+/// Trusts the one certificate paired with, or any as a window pairs: its name and signer aren't
+/// looked at (it is edualcd's own, signed by itself), but the handshake is still checked to be
+/// signed with its key.
 #[derive(Debug)]
 struct Pinned {
-    fingerprint: Fingerprint,
+    trust: Trust,
     algorithms: WebPkiSupportedAlgorithms,
 }
 
@@ -58,12 +88,11 @@ impl ServerCertVerifier for Pinned {
         _ocsp_response: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        if Fingerprint::of(end_entity) == self.fingerprint {
-            Ok(ServerCertVerified::assertion())
-        } else {
-            Err(rustls::Error::InvalidCertificate(
-                CertificateError::ApplicationVerificationFailure,
-            ))
+        match self.trust {
+            Trust::Pinned(pinned) if Fingerprint::of(end_entity) != pinned => Err(
+                rustls::Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure),
+            ),
+            Trust::Pinned(_) | Trust::ProvedByPairing => Ok(ServerCertVerified::assertion()),
         }
     }
 

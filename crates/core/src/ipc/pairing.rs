@@ -193,6 +193,60 @@ pub enum Endpoint {
     Bluetooth(BluetoothAddress),
 }
 
+/// Shown as you type it to pair with a short code: `bt://` and the Bluetooth address, or
+/// `host:port`.
+impl fmt::Display for Endpoint {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Network { host, port } => formatter.write_str(&authority(host, *port)),
+            Self::Bluetooth(address) => write!(formatter, "bt://{address}"),
+        }
+    }
+}
+
+impl Endpoint {
+    /// Reads where an edualcd is, as you might type it to pair with a short code: `bt://` and a
+    /// Bluetooth address, or the address alone; `https://host:port`, or `host:port`. What
+    /// follows a `/` or `#` is passed over.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is neither a Bluetooth address nor a host and port.
+    pub fn parse(text: &str) -> Result<Self, PairingError> {
+        let text = text.trim();
+        if let Some(rest) = text.strip_prefix("bt://") {
+            let address = rest.split(['/', '#']).next().unwrap_or_default().parse()?;
+            return Ok(Self::Bluetooth(address));
+        }
+        if let Ok(address) = text.parse() {
+            return Ok(Self::Bluetooth(address));
+        }
+        let (host, port, _fragment) = split_address(text.strip_prefix("https://").unwrap_or(text))?;
+        Ok(Self::Network { host, port })
+    }
+
+    /// Returns the edualcd here as a device that joined it reaches it, with the certificate
+    /// `fingerprint`.
+    #[must_use]
+    pub fn joined(self, fingerprint: Fingerprint, Joined { device, token }: Joined) -> Server {
+        match self {
+            Self::Network { host, port } => Server::Paired(Pairing {
+                host,
+                port,
+                fingerprint,
+                device,
+                token,
+            }),
+            Self::Bluetooth(address) => Server::Bluetooth(BluetoothPairing {
+                address,
+                fingerprint,
+                device,
+                token,
+            }),
+        }
+    }
+}
+
 /// An address to pair with, as edualcd shows it: where edualcd is, its certificate, and a join
 /// code that lets one device join, once, within minutes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,27 +311,13 @@ impl Invitation {
 
     /// Returns the edualcd as this device reaches it once it has joined.
     #[must_use]
-    pub fn joined(self, Joined { device, token }: Joined) -> Server {
+    pub fn joined(self, joined: Joined) -> Server {
         let Self {
             endpoint,
             fingerprint,
             code: _used,
         } = self;
-        match endpoint {
-            Endpoint::Network { host, port } => Server::Paired(Pairing {
-                host,
-                port,
-                fingerprint,
-                device,
-                token,
-            }),
-            Endpoint::Bluetooth(address) => Server::Bluetooth(BluetoothPairing {
-                address,
-                fingerprint,
-                device,
-                token,
-            }),
-        }
+        endpoint.joined(fingerprint, joined)
     }
 }
 

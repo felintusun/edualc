@@ -14,7 +14,8 @@ use tokio_rustls::client::TlsStream;
 
 use super::frame::HEARTBEAT;
 use super::pairing::{BluetoothAddress, BluetoothPairing, Fingerprint};
-use super::{Admission, Auth, Deframer, Join, Joined, Opening};
+use super::pake::{PairFailed, Pairing};
+use super::{Admission, Auth, Deframer, DeviceName, Join, Joined, Opening, ShortCode};
 
 /// How long the TLS handshake and auth send may take once the underlying byte stream is open.
 const HANDSHAKE: Duration = Duration::from_secs(15);
@@ -46,6 +47,8 @@ pub enum Error {
     Unsupported,
     #[error("edualcd refused the join code: it was used or it expired; pair with a new one")]
     CodeRefused,
+    #[error(transparent)]
+    Pairing(#[from] PairFailed),
     #[error(
         "edualcd doesn't know this device any more: pair again with the address `edualcd \
          --pair` prints"
@@ -154,6 +157,46 @@ where
         }
     };
     tokio::time::timeout(HANDSHAKE, joined)
+        .await
+        .map_err(|_late| Error::Slow(authority))?
+}
+
+/// Pairs with edualcd as a new device over an already-connected byte stream to `address`, with
+/// the short code `code`, by the name `name`: returns the device's id and token, and the
+/// certificate to pin from then on.
+///
+/// # Errors
+///
+/// [`Error::Pairing`] if edualcd didn't take the code or doesn't know it, and as [`connect`]
+/// fails otherwise.
+pub async fn pair<S>(
+    stream: S,
+    address: BluetoothAddress,
+    code: &ShortCode,
+    name: DeviceName,
+) -> Result<(Joined, Fingerprint), Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let authority = address.to_string();
+    let paired = async {
+        let connector = connector(super::tls::pairing_client());
+        let mut tls = connector
+            .connect(server_name(), stream)
+            .await
+            .map_err(|error| refused_certificate(error, &authority))?;
+        let seen = super::tls::seen(tls.get_ref().1)
+            .ok_or_else(|| Error::Certificate(authority.clone()))?;
+        let (pairing, opening) = Pairing::start(code, name);
+        send(&mut tls, &opening).await?;
+        let mut buffer = vec![0; READ_BUFFER];
+        let answer = recv(&mut tls, &mut Deframer::default(), &mut buffer).await?;
+        let (confirming, proof) = pairing.answered(answer, seen)?;
+        send(&mut tls, &proof).await?;
+        let outcome = recv(&mut tls, &mut Deframer::default(), &mut buffer).await?;
+        Ok(confirming.outcome(outcome)?)
+    };
+    tokio::time::timeout(HANDSHAKE, paired)
         .await
         .map_err(|_late| Error::Slow(authority))?
 }

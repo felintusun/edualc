@@ -5,8 +5,9 @@ use std::path::PathBuf;
 
 use crate::folder::{Folder, FolderError};
 use crate::ids::SessionId;
-use crate::ipc::pairing::{Address, Server};
+use crate::ipc::pairing::{Address, Endpoint, PairingError, Server};
 use crate::ipc::servers::Servers;
+use crate::ipc::{NotAShortCode, ShortCode};
 use crate::provider::Backend;
 use crate::sessions::ClaudeHome;
 use crate::{app, connect, decode, desktop, sessions, windows};
@@ -45,11 +46,17 @@ struct Args {
     /// Open the window with a scripted demo project instead of real sessions.
     #[arg(long, conflicts_with_all = ["daemon", "standalone", "server", "pair"])]
     demo: bool,
-    /// Pair with a remote edualcd by the address `edualcd --pair` prints (`https://…` or
-    /// `bt://…`), keep it for `--server`, and exit. The address holds a join code, good for
-    /// one pairing within minutes.
-    #[arg(long, value_name = "URL", conflicts_with_all = ["daemon", "standalone", "demo", "server"])]
-    pair: Option<String>,
+    /// Pair with a remote edualcd, keep it for `--server`, and exit: by the address `edualcd
+    /// --pair` prints (`https://…` or `bt://…`), or by where it is (`bt://` and its Bluetooth
+    /// address, or `host:port`) and the short code it prints (as `7-acorn-ember`). Either code
+    /// is good for one pairing within minutes.
+    #[arg(
+        long,
+        num_args = 1..=2,
+        value_names = ["ADDRESS", "CODE"],
+        conflicts_with_all = ["daemon", "standalone", "demo", "server"]
+    )]
+    pair: Option<Vec<String>>,
     /// Connect to a remote edualcd instead of the local daemon: a name paired with `--pair`, or a
     /// demo's address (`http://…`).
     #[arg(long, value_name = "SERVER", conflicts_with_all = ["daemon", "standalone", "demo", "pair"])]
@@ -197,8 +204,8 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
     if args.daemon {
         return Ok(edualc_host::run(edualc_host::Options::default()));
     }
-    if let Some(url) = &args.pair {
-        return Ok(pair_remote(url));
+    if let Some(pairing) = &args.pair {
+        return Ok(pair_remote(pairing));
     }
     let remote_server = match &args.server {
         Some(spec) => match resolve_remote(spec) {
@@ -309,21 +316,46 @@ fn servers_path() -> Result<PathBuf, String> {
         .ok_or_else(|| "no state folder to keep paired edualcd servers in".to_owned())
 }
 
-/// Pairs with the remote `edualcd` named by `url`, joining it with the join code the address
-/// holds, and saves it to `pairings.json`.
-fn pair_remote(url: &str) -> std::process::ExitCode {
-    let server = match Address::parse(url) {
-        Ok(Address::Demo(demo)) => Server::Demo(demo),
-        Ok(Address::Invitation(invitation)) => match crate::line::join(invitation) {
-            Ok(server) => server,
-            Err(error) => {
-                eprintln!("edualc: {error}");
-                return std::process::ExitCode::FAILURE;
-            }
+/// Why `--pair` didn't pair.
+#[derive(Debug, thiserror::Error)]
+enum PairError {
+    /// What was given isn't an address or a code: as wrong arguments are.
+    #[error(transparent)]
+    Address(#[from] PairingError),
+    #[error(transparent)]
+    Code(#[from] NotAShortCode),
+    #[error(transparent)]
+    Line(#[from] crate::line::Error),
+}
+
+/// Pairs with the remote `edualcd` that `--pair` names: by an address that holds a join code, or
+/// by where it is and a short code. Returns the server to reach it by from then on.
+fn paired(given: &[String]) -> Result<Server, PairError> {
+    match given {
+        [address, code] => {
+            let endpoint = Endpoint::parse(address)?;
+            let code = code.parse::<ShortCode>()?;
+            Ok(crate::line::pair(endpoint, &code)?)
+        }
+        // clap takes one or two.
+        [url, ..] => match Address::parse(url)? {
+            Address::Demo(demo) => Ok(Server::Demo(demo)),
+            Address::Invitation(invitation) => Ok(crate::line::join(invitation)?),
         },
+        [] => Err(PairingError::NoAddress.into()),
+    }
+}
+
+/// Pairs with the remote `edualcd` that `--pair` names, and saves it to `pairings.json`.
+fn pair_remote(given: &[String]) -> std::process::ExitCode {
+    let server = match paired(given) {
+        Ok(server) => server,
         Err(error) => {
             eprintln!("edualc: {error}");
-            return std::process::ExitCode::from(2);
+            return match error {
+                PairError::Address(_) | PairError::Code(_) => std::process::ExitCode::from(2),
+                PairError::Line(_) => std::process::ExitCode::FAILURE,
+            };
         }
     };
     let path = match servers_path() {

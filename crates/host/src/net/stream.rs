@@ -9,9 +9,11 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_rustls::LazyConfigAcceptor;
 
-use super::line::{Access, Admitted, Entry};
+use super::line::{Access, Admitted, Entry, Pairing};
 use crate::daemon::Line;
-use crate::ipc::{self, Admission, Deframer, FromDaemon, Opening, PROTOCOL, ToDaemon};
+use crate::ipc::{
+    self, Admission, Deframer, FromDaemon, Opening, PROTOCOL, PairAnswer, PairProof, ToDaemon,
+};
 
 /// How long a stream has for its TLS handshake.
 const HANDSHAKE: Duration = Duration::from_secs(15);
@@ -49,7 +51,7 @@ where
         }
     };
     let mut leftover = Vec::new();
-    let opened = opening(&mut secured, &mut leftover).await;
+    let opened = before_in::<_, Opening>(&mut secured, &mut leftover).await;
     // A device's proof is answered: a refused one pairs again, rather than trying again.
     let proof = matches!(opened, Some(Opening::Device(_)));
     let entry = match opened {
@@ -72,6 +74,23 @@ where
                     }
                 }
                 Err(error) => tracing::warn!(%error, "a device that joined can't be told"),
+            }
+            hang_up(secured).await;
+            return;
+        }
+        Entry::Pairing(pairing) => {
+            // A window waits for edualcd's answer before it says more.
+            if leftover.is_empty() {
+                pair(&mut secured, pairing).await;
+            } else {
+                tracing::info!("a pairing device said more than its opening");
+            }
+            hang_up(secured).await;
+            return;
+        }
+        Entry::NotPairing(refused) => {
+            if let Err(error) = tell(&mut secured, &PairAnswer::Refused(refused)).await {
+                tracing::debug!(%error, "a device refused a pairing was gone before it was told");
             }
             hang_up(secured).await;
             return;
@@ -112,6 +131,28 @@ where
     Ok(stream.flush().await?)
 }
 
+/// Answers a device that pairs with a short code, checks its proof, and tells it its last
+/// word.
+async fn pair<S>(stream: &mut S, pairing: Pairing)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    if let Err(error) = tell(stream, pairing.answer()).await {
+        tracing::info!(%error, "a pairing device was gone before it was answered");
+        return;
+    }
+    let mut leftover = Vec::new();
+    // It tried no code: one that goes away isn't counted against the codes to come.
+    let Some(proof) = before_in::<_, PairProof>(stream, &mut leftover).await else {
+        tracing::info!("a pairing device went away before its proof");
+        return;
+    };
+    let outcome = pairing.finish(proof).await;
+    if let Err(error) = tell(stream, &outcome).await {
+        tracing::info!(%error, "a pairing device was gone before it was told");
+    }
+}
+
 /// Closes the TLS stream, which a joining device takes as its code refused, unless it was told
 /// it joined first.
 async fn hang_up<S>(mut stream: S)
@@ -123,11 +164,13 @@ where
     }
 }
 
-/// Reads the first COBS frame within [`AUTH_WITHIN`] and [`MOST_AUTH`], the opening. Any bytes
-/// that arrived after the first `0` terminator are returned in `leftover`.
-async fn opening<S>(stream: &mut S, leftover: &mut Vec<u8>) -> Option<Opening>
+/// Reads a COBS frame said before the line is let in, as its opening, within [`AUTH_WITHIN`]
+/// and [`MOST_AUTH`]. Any bytes that arrived after the frame's `0` terminator are returned in
+/// `leftover`.
+async fn before_in<S, T>(stream: &mut S, leftover: &mut Vec<u8>) -> Option<T>
 where
     S: AsyncRead + Unpin,
+    T: serde::de::DeserializeOwned,
 {
     let mut raw = Vec::new();
     let mut buf = [0u8; 256];
@@ -159,7 +202,7 @@ where
         tracing::info!("a stream line let go of: it said nothing in time");
         return None;
     }
-    ipc::deframe::<Opening>(&raw).ok()
+    ipc::deframe::<T>(&raw).ok()
 }
 
 /// Carries COBS-framed messages over `stream` until it closes, goes silent, or `admitted` is
@@ -254,7 +297,11 @@ async fn carry_on<S>(
 mod tests {
     use super::*;
     use crate::ipc::pairing::{BluetoothAddress, BluetoothPairing, Fingerprint};
-    use crate::ipc::{DeviceName, Join, Joined, Token, stream as client_stream};
+    use crate::ipc::pake::PairFailed;
+    use crate::ipc::{
+        DeviceName, DevicesRefused, Join, Joined, PairRefused, ShortCode, Token,
+        stream as client_stream,
+    };
     use crate::net::Devices;
     use crate::net::devices::Scratch;
 
@@ -352,6 +399,105 @@ mod tests {
 
         drop(client);
         server.await.expect("server ended");
+    }
+
+    /// Returns a code in `right`'s slot with other words.
+    fn other_than(right: &ShortCode) -> ShortCode {
+        let words = if right.to_string().ends_with("-zoom-zoom") {
+            "abacus-abacus"
+        } else {
+            "zoom-zoom"
+        };
+        format!("{}-{words}", right.slot())
+            .parse()
+            .expect("a short code")
+    }
+
+    async fn pair(
+        served: &Served,
+        code: &ShortCode,
+    ) -> Result<(Joined, Fingerprint), client_stream::Error> {
+        let (client_io, server) = served.stream();
+        let paired = client_stream::pair(
+            client_io,
+            ADDRESS,
+            code,
+            DeviceName::parse("laptop").expect("a name"),
+        )
+        .await;
+        server.await.expect("server ended");
+        paired
+    }
+
+    #[tokio::test]
+    async fn a_device_pairs_with_the_short_code_and_reaches_the_daemon() {
+        let mut served = Served::new("stream-short");
+        let short = served.devices.invite().await.expect("codes").short;
+        let (joined, pinned) = pair(&served, &short).await.expect("paired");
+        assert_eq!(pinned, served.fingerprint);
+        let pairing = served.pairing(joined);
+        let (client_io, server) = served.stream();
+        let mut client = client_stream::connect(client_io, &pairing)
+            .await
+            .expect("connected");
+        client_stream::send(&mut client, &ToDaemon::Hello { protocol: PROTOCOL })
+            .await
+            .expect("hello sent");
+        let mut line = served.lines.recv().await.expect("admitted line");
+        let hello = line.requests.recv().await.expect("hello arrived");
+        assert!(matches!(hello, ToDaemon::Hello { protocol: PROTOCOL }));
+        drop(client);
+        server.await.expect("server ended");
+    }
+
+    #[tokio::test]
+    async fn a_wrong_short_code_is_told_so_and_spent() {
+        let served = Served::new("stream-short-wrong");
+        let right = served.devices.invite().await.expect("codes").short;
+        let wrong = pair(&served, &other_than(&right)).await;
+        assert!(
+            matches!(
+                wrong,
+                Err(client_stream::Error::Pairing(PairFailed::WrongCode))
+            ),
+            "{wrong:?}"
+        );
+        let spent = pair(&served, &right).await;
+        assert!(
+            matches!(
+                spent,
+                Err(client_stream::Error::Pairing(PairFailed::Refused(
+                    PairRefused::NoCode
+                )))
+            ),
+            "{spent:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn pairing_is_refused_after_wrong_codes_in_a_row() {
+        let served = Served::new("stream-short-blocked");
+        for _ in 0..3 {
+            let right = served.devices.invite().await.expect("codes").short;
+            pair(&served, &other_than(&right))
+                .await
+                .expect_err("a wrong code");
+        }
+        assert!(matches!(
+            served.devices.invite().await,
+            Err(DevicesRefused::Blocked { .. })
+        ));
+        let any = "1-acorn-ember".parse().expect("a short code");
+        let refused = pair(&served, &any).await;
+        assert!(
+            matches!(
+                refused,
+                Err(client_stream::Error::Pairing(PairFailed::Refused(
+                    PairRefused::Blocked
+                )))
+            ),
+            "{refused:?}"
+        );
     }
 
     #[tokio::test]

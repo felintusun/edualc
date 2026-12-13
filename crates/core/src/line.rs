@@ -14,8 +14,8 @@ use crate::app::Event;
 use crate::ids::SessionId;
 use crate::ipc::pairing::{Endpoint, Invitation, Server};
 use crate::ipc::{
-    self, ActId, Answer, Deframer, DeviceName, FromDaemon, Join, PROTOCOL, Read, ToDaemon,
-    bluetooth, stream, ws,
+    self, ActId, Answer, Deframer, DeviceName, FromDaemon, Join, PROTOCOL, Read, ShortCode,
+    ToDaemon, bluetooth, stream, ws,
 };
 use crate::link::{self, Greeting, Inbox, Link, NotGreeted, QUEUE};
 use crate::sessions::Saved;
@@ -56,6 +56,7 @@ impl Error {
             Self::Line(
                 ws::Error::Token
                 | ws::Error::CodeRefused
+                | ws::Error::Pairing(_)
                 | ws::Error::Version(_)
                 | ws::Error::Certificate(_),
             )
@@ -63,6 +64,7 @@ impl Error {
                 stream::Error::Certificate(_)
                 | stream::Error::Unsupported
                 | stream::Error::CodeRefused
+                | stream::Error::Pairing(_)
                 | stream::Error::Refused,
             )
             | Self::Ungreeted(_)
@@ -285,6 +287,34 @@ pub fn join(invitation: Invitation) -> Result<Server, Error> {
         }
     })?;
     Ok(invitation.joined(joined))
+}
+
+/// Pairs with the edualcd at `endpoint` with the short code `code`, by this machine's name, and
+/// returns the server to reach it by from then on. Blocking: on a thread of the window's own.
+///
+/// # Errors
+///
+/// `Pairing` of [`ws::Error`] or [`stream::Error`] if edualcd didn't take the code or doesn't
+/// know it, [`Error::Unnamed`] if this machine has no name to join by, and as [`connect`]
+/// fails otherwise.
+pub fn pair(endpoint: Endpoint, code: &ShortCode) -> Result<Server, Error> {
+    let name = DeviceName::of_this_machine().ok_or(Error::Unnamed)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(Error::Runtime)?;
+    let (joined, fingerprint) = runtime.block_on(async {
+        match &endpoint {
+            Endpoint::Network { host, port } => {
+                Ok::<_, Error>(ws::pair(host, *port, code, name).await?)
+            }
+            Endpoint::Bluetooth(address) => {
+                let rfcomm = bluetooth::connect(*address).await?;
+                Ok(stream::pair(rfcomm, *address, code, name).await?)
+            }
+        }
+    })?;
+    Ok(endpoint.joined(fingerprint, joined))
 }
 
 /// Goes through the handshakes and the token, then takes the hello and the sessions edualcd

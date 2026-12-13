@@ -106,16 +106,24 @@ pub fn main() -> std::process::ExitCode {
     }
     if pair {
         return match Local::reach().and_then(|mut local| local::invitations(&mut local, name)) {
-            Ok((invitations, until)) => {
-                for invitation in invitations {
+            Ok(local::Invitations {
+                addresses,
+                short,
+                until,
+            }) => {
+                for invitation in &addresses {
                     println!("{}", invitation.url());
+                }
+                eprintln!("edualcd: or, on the other machine:");
+                for invitation in &addresses {
+                    eprintln!("  edualc --pair {} {short}", invitation.endpoint);
                 }
                 let minutes = until
                     .duration_since(std::time::SystemTime::now())
                     .unwrap_or_default()
                     .as_secs()
                     .div_ceil(60);
-                eprintln!("edualcd: the address pairs one window, within {minutes} minutes");
+                eprintln!("edualcd: either pairs one window, within {minutes} minutes");
                 std::process::ExitCode::SUCCESS
             }
             Err(error) => {

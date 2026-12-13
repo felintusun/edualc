@@ -6,6 +6,7 @@ use secrecy::{ExposeSecret, SecretString};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+use super::code::Slot;
 use super::device::{DeviceId, DeviceName};
 use super::pairing::Fingerprint;
 
@@ -156,6 +157,73 @@ pub struct Joined {
     pub token: Token,
 }
 
+/// A new device's request to pair with a short code, which its line says first: the code's
+/// slot, which isn't secret, and its SPAKE2 message made with the code's words.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pair {
+    pub protocol: u32,
+    pub slot: Slot,
+    pub name: DeviceName,
+    pub message: PakeMessage,
+}
+
+/// One side's SPAKE2 message: a point of Ed25519, compressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PakeMessage(pub(crate) [u8; 32]);
+
+/// edualcd's answer to a [`Pair`]: its own SPAKE2 message, or why it doesn't try the code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PairAnswer {
+    Go(PakeMessage),
+    Refused(PairRefused),
+}
+
+/// Why edualcd doesn't try a short code.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error,
+)]
+pub enum PairRefused {
+    #[error("edualcd has no code with that number waiting: it may have run out")]
+    NoCode,
+    #[error("edualcd takes no codes for now, after wrong ones in a row")]
+    Blocked,
+    #[error("edualcd couldn't keep the device that joined: its log says why")]
+    NotKept,
+}
+
+/// A side's proof that it knows the code and sees edualcd's certificate: an HMAC-SHA256 under
+/// the key SPAKE2 gave. The window sends its own after [`PairAnswer::Go`]; edualcd answers
+/// with its own only if the window's holds.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub struct PairProof(pub(crate) [u8; 32]);
+
+impl PartialEq for PairProof {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ct_eq(&other.0).into()
+    }
+}
+
+impl Eq for PairProof {}
+
+impl std::fmt::Debug for PairProof {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PairProof(..)")
+    }
+}
+
+/// edualcd's last word on a pairing, after which it hangs up.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum PairOutcome {
+    /// The window's proof held: edualcd's own, and the device it is now.
+    Joined { proof: PairProof, joined: Joined },
+    /// The window's proof didn't hold: the code was wrong, and is spent.
+    WrongCode,
+    /// The window's proof held, but the code ran out meanwhile, or the device wasn't kept.
+    Refused(PairRefused),
+}
+
 /// What a line says first, and nothing else until edualcd has let it in.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -164,6 +232,8 @@ pub enum Opening {
     Device(Auth),
     /// A new device redeems a join code.
     Join(Join),
+    /// A new device pairs with a short code.
+    Pair(Pair),
     /// A window of the demo, which holds no secret.
     Demo { protocol: u32 },
 }
@@ -187,6 +257,7 @@ impl Opening {
         match self {
             Self::Device(Auth { protocol, .. })
             | Self::Join(Join { protocol, .. })
+            | Self::Pair(Pair { protocol, .. })
             | Self::Demo { protocol } => *protocol,
         }
     }

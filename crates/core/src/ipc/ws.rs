@@ -15,7 +15,10 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
 use super::pairing::{self, Fingerprint, Server};
-use super::{Deframer, Join, Joined, MAX_FRAME, OPENING_REFUSED as REFUSED, Opening};
+use super::pake::{PairFailed, Pairing};
+use super::{
+    Deframer, DeviceName, Join, Joined, MAX_FRAME, OPENING_REFUSED as REFUSED, Opening, ShortCode,
+};
 
 /// How long reaching edualcd may take: the connection, TLS and the WebSocket's handshake.
 const REACH: Duration = Duration::from_secs(10);
@@ -43,6 +46,8 @@ pub enum Error {
     Token,
     #[error("edualcd refused the join code: it was used or it expired; pair with a new one")]
     CodeRefused,
+    #[error(transparent)]
+    Pairing(#[from] PairFailed),
     #[error("edualcd runs another version of edualc ({0})")]
     Version(String),
     /// Something other than edualcd's line answered (a proxy in front of it, say, while it
@@ -108,7 +113,7 @@ pub async fn connect(server: &Server, addresses: &[SocketAddr]) -> Result<Line, 
         Server::Bluetooth(_) => return Err(Error::NotNetwork(authority)),
     };
     let opening = server.opening();
-    let reached = open(&authority, addresses, line_url, tls, &opening);
+    let reached = open(&authority, addresses, line_url, pinned_to(tls), &opening);
     tokio::time::timeout(REACH, reached)
         .await
         .map_err(|_elapsed| Error::Slow(authority))?
@@ -135,7 +140,7 @@ pub async fn join(
             &authority,
             &addresses,
             line_url,
-            Some(fingerprint),
+            pinned_to(Some(fingerprint)),
             &opening,
         )
         .await?;
@@ -149,13 +154,56 @@ pub async fn join(
         .map_err(|_elapsed| Error::Slow(authority))?
 }
 
-/// Opens a line at `line_url` on one of `addresses`: over TLS trusting the certificate whose
-/// SHA-256 is `pinned` alone, or, to a demo, in plain. Its first frame is `opening`.
+/// Pairs with the edualcd at `host:port` as a new device, with the short code `code`, by the
+/// name `name`: returns the device's id and token, and the certificate to pin from then on.
+///
+/// # Errors
+///
+/// [`Error::Pairing`] if edualcd didn't take the code or doesn't know it, and as [`connect`]
+/// fails otherwise.
+pub async fn pair(
+    host: &str,
+    port: u16,
+    code: &ShortCode,
+    name: DeviceName,
+) -> Result<(Joined, Fingerprint), Error> {
+    let authority = pairing::authority(host, port);
+    let paired = async {
+        let addresses = lookup_host(host, port).await?;
+        let (pairing, opening) = Pairing::start(code, name);
+        let tls = Connector::Rustls(super::tls::pairing_client().into());
+        let line_url = pairing::line_url(host, port);
+        let mut socket = open(&authority, &addresses, line_url, tls, &opening).await?;
+        let MaybeTlsStream::Rustls(secured) = socket.get_ref() else {
+            return Err(Error::Certificate(authority.clone()));
+        };
+        let seen = super::tls::seen(secured.get_ref().1)
+            .ok_or_else(|| Error::Certificate(authority.clone()))?;
+        let answer = recv(&mut socket, &mut Deframer::default()).await?;
+        let (confirming, proof) = pairing.answered(answer, seen)?;
+        send(&mut socket, &proof).await?;
+        let outcome = recv(&mut socket, &mut Deframer::default()).await?;
+        Ok(confirming.outcome(outcome)?)
+    };
+    tokio::time::timeout(REACH, paired)
+        .await
+        .map_err(|_elapsed| Error::Slow(authority))?
+}
+
+/// Returns the TLS of a line to the edualcd whose certificate is `pinned`, or, to a demo, none.
+fn pinned_to(pinned: Option<Fingerprint>) -> Connector {
+    match pinned {
+        Some(fingerprint) => Connector::Rustls(super::tls::client(fingerprint).into()),
+        None => Connector::Plain,
+    }
+}
+
+/// Opens a line at `line_url` on one of `addresses`, with `tls`. Its first frame is `opening`.
 async fn open(
     authority: &str,
     addresses: &[SocketAddr],
     line_url: String,
-    pinned: Option<Fingerprint>,
+    tls: Connector,
     opening: &Opening,
 ) -> Result<Line, Error> {
     let stream = tokio::net::TcpStream::connect(addresses)
@@ -165,10 +213,6 @@ async fn open(
             source,
         })?;
     stream.set_nodelay(true).map_err(Error::Io)?;
-    let tls = match pinned {
-        Some(fingerprint) => Connector::Rustls(super::tls::client(fingerprint).into()),
-        None => Connector::Plain,
-    };
     let opened = tokio_tungstenite::client_async_tls_with_config(
         line_url,
         stream,

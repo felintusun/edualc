@@ -2,6 +2,7 @@
 
 use web_time::SystemTime;
 
+use super::code::ShortCode;
 use super::token::JoinCode;
 
 /// edualcd's id for a device paired with it.
@@ -126,12 +127,15 @@ pub struct Device {
     pub lines: u32,
 }
 
-/// A join code edualcd made, and when it stops taking it.
+/// The codes edualcd made for a device to join with, and when it stops taking them: the join
+/// code that an address carries, and the short code you type. Either is taken, once.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Invited {
     pub code: JoinCode,
+    #[cfg_attr(test, generator(super::code::generator()))]
+    pub short: ShortCode,
     #[cfg_attr(test, generator(super::generate::system_time()))]
     pub until: SystemTime,
 }
@@ -139,6 +143,7 @@ pub struct Invited {
 /// Why edualcd didn't list, invite or forget devices.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error)]
+#[serde(deny_unknown_fields)]
 pub enum DevicesRefused {
     #[error("only a window on edualcd's own machine manages its devices")]
     NotThisMachine,
@@ -150,6 +155,11 @@ pub enum DevicesRefused {
     Stopped,
     #[error("the system gave edualcd no random numbers for a join code")]
     NoRandom,
+    #[error("edualcd makes no codes for now, after wrong ones in a row")]
+    Blocked {
+        #[cfg_attr(test, generator(super::generate::system_time()))]
+        until: SystemTime,
+    },
     #[error("couldn't keep edualcd's devices: {0}")]
     Unkept(super::Unkept),
 }

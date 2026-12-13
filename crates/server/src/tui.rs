@@ -4,7 +4,7 @@
 use std::time::{Duration, SystemTime};
 
 use edualc_core::ipc::pairing::Invitation;
-use edualc_core::ipc::{self, Answer, Device, DeviceId, DevicesRefused, Read};
+use edualc_core::ipc::{self, Answer, Device, DeviceId, DevicesRefused, Read, ShortCode};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize as _};
@@ -51,6 +51,7 @@ enum Pairing {
 
 struct Shown {
     invitations: Vec<Invitation>,
+    short: ShortCode,
     /// The first address as a QR code, in block characters.
     qr: Result<String, qrcode::types::QrError>,
     until: SystemTime,
@@ -320,10 +321,15 @@ impl Pairing {
     /// Asks edualcd for a join code, at the addresses it serves.
     fn ask(local: &mut Local, newest: Option<DeviceId>) -> Self {
         match local::invitations(local, None) {
-            Ok((invitations, until)) => match invitations.first() {
+            Ok(local::Invitations {
+                addresses,
+                short,
+                until,
+            }) => match addresses.first() {
                 Some(first) => Self::Shown(Shown {
                     qr: qr(first),
-                    invitations,
+                    invitations: addresses,
+                    short,
                     until,
                     newest,
                 }),
@@ -360,6 +366,13 @@ impl Shown {
         let mut text = Text::default();
         for invitation in &self.invitations {
             text.push_line(invitation.url());
+        }
+        text.push_line("Or, on the other machine:");
+        for invitation in &self.invitations {
+            text.push_line(format!(
+                "  edualc --pair {} {}",
+                invitation.endpoint, self.short
+            ));
         }
         text.push_line(format!(
             "Pairs one device, for {}:{:02} more. A new code shows once it is used.",
@@ -454,6 +467,7 @@ mod tests {
         let first = DeviceId::default().next();
         let shown = Shown {
             invitations: Vec::new(),
+            short: "1-acorn-ember".parse().expect("a short code"),
             qr: Ok(String::new()),
             until: made + Duration::from_secs(300),
             newest: Some(first),

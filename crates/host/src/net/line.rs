@@ -17,8 +17,10 @@ use super::devices::Devices;
 use super::listener::Hearing;
 use crate::daemon::{Caller, Line};
 use crate::ipc::pairing::Fingerprint;
+use crate::ipc::pake::Answering;
 use crate::ipc::{
-    self, Deframer, DeviceId, FromDaemon, Joined, MAX_FRAME, Opening, PROTOCOL, ToDaemon,
+    self, Deframer, DeviceId, DeviceName, FromDaemon, Joined, MAX_FRAME, Opening, PROTOCOL, Pair,
+    PairAnswer, PairOutcome, PairProof, PairRefused, ShortCode, ToDaemon,
 };
 
 /// How long a line has to say its opening.
@@ -60,7 +62,50 @@ pub(super) enum Entry {
     In(Admitted),
     /// A device joined: it is told so, and the line ends.
     Joined(Joined),
+    /// A device pairs with a short code: it is answered, its proof checked, and the line ends.
+    Pairing(Pairing),
+    /// A device's short code isn't tried: it is told why, and the line ends.
+    NotPairing(PairRefused),
     Refused,
+}
+
+/// A device pairing with a short code: edualcd's answer to send it, and what checks its proof.
+#[derive(Debug)]
+pub(super) struct Pairing {
+    answering: Answering,
+    answer: PairAnswer,
+    code: ShortCode,
+    name: DeviceName,
+    devices: Devices,
+}
+
+impl Pairing {
+    /// Returns edualcd's answer, to send the device first.
+    pub(super) const fn answer(&self) -> &PairAnswer {
+        &self.answer
+    }
+
+    /// Checks the device's proof, and returns edualcd's last word to it: the device it is now,
+    /// if its proof holds; if not, the code is spent and counted as wrong.
+    pub(super) async fn finish(self, proof: PairProof) -> PairOutcome {
+        let Self {
+            answering,
+            code,
+            name,
+            devices,
+            ..
+        } = self;
+        match answering.check(proof) {
+            Some(proof) => match devices.paired(code, name).await {
+                Ok(joined) => PairOutcome::Joined { proof, joined },
+                Err(refused) => PairOutcome::Refused(refused),
+            },
+            None => {
+                devices.wrong(code).await;
+                PairOutcome::WrongCode
+            }
+        }
+    }
 }
 
 impl Access {
@@ -107,9 +152,43 @@ impl Access {
                 .join(join)
                 .await
                 .map_or(Entry::Refused, Entry::Joined),
+            (
+                Gate::Devices {
+                    devices,
+                    fingerprint,
+                },
+                Opening::Pair(Pair {
+                    slot,
+                    name,
+                    message,
+                    ..
+                }),
+            ) => {
+                let code = match devices.code(slot).await {
+                    Ok(code) => code,
+                    Err(refused) => return Entry::NotPairing(refused),
+                };
+                match Answering::start(&code, &message, *fingerprint) {
+                    Ok((answering, answer)) => Entry::Pairing(Pairing {
+                        answering,
+                        answer,
+                        code,
+                        name,
+                        devices: devices.clone(),
+                    }),
+                    // Not a guess anyone can learn from, but no honest window sends it.
+                    Err(error) => {
+                        tracing::info!(%error, "a pairing device's message isn't one");
+                        devices.wrong(code).await;
+                        Entry::Refused
+                    }
+                }
+            }
             (Gate::Demo, Opening::Demo { .. }) => Entry::In(Admitted::Demo),
             (Gate::Devices { .. }, Opening::Demo { .. })
-            | (Gate::Demo, Opening::Device(_) | Opening::Join(_)) => Entry::Refused,
+            | (Gate::Demo, Opening::Device(_) | Opening::Join(_) | Opening::Pair(_)) => {
+                Entry::Refused
+            }
         }
     }
 
@@ -187,7 +266,7 @@ async fn line(
 
 /// Lets a line in, tells a device that joined, or closes it; then carries a line let in.
 async fn carry(mut socket: WebSocket, heard: Option<Hearing>, protocol: u32, access: Access) {
-    let entry = match opening(&mut socket).await {
+    let entry = match before_in::<Opening>(&mut socket).await {
         Ok(opening) => access.open(opening, protocol).await,
         Err(Unadmitted::Refused) => Entry::Refused,
         // Not closed as refused: a window told so pairs again, and a slow network is no reason.
@@ -201,6 +280,16 @@ async fn carry(mut socket: WebSocket, heard: Option<Hearing>, protocol: u32, acc
         Entry::Joined(joined) => {
             if let Err(error) = send(&mut socket, &joined).await {
                 tracing::info!(%error, "a device that joined was gone before it was told");
+            }
+            return;
+        }
+        Entry::Pairing(pairing) => {
+            pair(&mut socket, pairing).await;
+            return;
+        }
+        Entry::NotPairing(refused) => {
+            if let Err(error) = send(&mut socket, &PairAnswer::Refused(refused)).await {
+                tracing::debug!(%error, "a device refused a pairing was gone before it was told");
             }
             return;
         }
@@ -220,6 +309,27 @@ async fn carry(mut socket: WebSocket, heard: Option<Hearing>, protocol: u32, acc
     {
         tracing::info!("a forgotten device's line cut");
         refuse(&mut socket).await;
+    }
+}
+
+/// Answers a device that pairs with a short code, checks its proof, and tells it its last
+/// word.
+async fn pair(socket: &mut WebSocket, pairing: Pairing) {
+    if let Err(error) = send(socket, pairing.answer()).await {
+        tracing::info!(%error, "a pairing device was gone before it was answered");
+        return;
+    }
+    match before_in::<PairProof>(socket).await {
+        Ok(proof) => {
+            let outcome = pairing.finish(proof).await;
+            if let Err(error) = send(socket, &outcome).await {
+                tracing::info!(%error, "a pairing device was gone before it was told");
+            }
+        }
+        // It tried no code: one that goes away isn't counted against the codes to come.
+        Err(Unadmitted::Refused | Unadmitted::Silent) => {
+            tracing::info!("a pairing device went away before its proof");
+        }
     }
 }
 
@@ -259,8 +369,10 @@ enum Unadmitted {
     Silent,
 }
 
-/// Reads the line's first frame, its opening, in time and within its size.
-async fn opening(socket: &mut WebSocket) -> Result<Opening, Unadmitted> {
+/// Reads a frame said before the line is let in, as its opening, in time and within its size.
+async fn before_in<T: serde::de::DeserializeOwned>(
+    socket: &mut WebSocket,
+) -> Result<T, Unadmitted> {
     let first = tokio::time::timeout(AUTH_WITHIN, socket.recv())
         .await
         .map_err(|_late| Unadmitted::Silent)?;
@@ -274,7 +386,7 @@ async fn opening(socket: &mut WebSocket) -> Result<Opening, Unadmitted> {
     if frame.len() > MOST_AUTH {
         return Err(Unadmitted::Refused);
     }
-    ipc::deframe::<Opening>(&frame).map_err(|_unreadable| Unadmitted::Refused)
+    ipc::deframe::<T>(&frame).map_err(|_unreadable| Unadmitted::Refused)
 }
 
 /// Why a line that was let in ended.

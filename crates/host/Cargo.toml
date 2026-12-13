@@ -29,7 +29,7 @@ sha2.workspace = true
 # The changes' snapshots walk a session's folder as git sees it: `.gitignore` and its kin, as
 # ripgrep reads them.
 ignore = "0.4"
-getrandom = { version = "0.4", features = ["std"] }
+getrandom.workspace = true
 subtle.workspace = true
 # An ACP session's adapter's command line.
 clap.workspace = true

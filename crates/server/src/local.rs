@@ -5,7 +5,7 @@ use std::net::IpAddr;
 
 use edualc_core::ipc::pairing::{Endpoint, Invitation};
 use edualc_core::ipc::{
-    self, Act, ActId, Answer, Channel, Deframer, FromDaemon, PROTOCOL, Read, ToDaemon,
+    self, Act, ActId, Answer, Channel, Deframer, FromDaemon, PROTOCOL, Read, ShortCode, ToDaemon,
 };
 use edualc_host::net::{
     self,
@@ -158,19 +158,26 @@ pub fn serving(local: &mut Local) -> Result<ipc::Serving, Error> {
     Ok(serving)
 }
 
+/// What a device joins edualcd with: an address for each way edualcd serves, each holding the
+/// join code, and the short code to type with any of their places; either code is taken once.
+#[derive(Debug)]
+pub struct Invitations {
+    pub addresses: Vec<Invitation>,
+    pub short: ShortCode,
+    pub until: std::time::SystemTime,
+}
+
 /// Asks edualcd for a join code, and returns the addresses that hold it, one for each way it
-/// serves, with when the code expires. A network address names edualcd by `name`, else by the
-/// name it was started with, else by the address it listens at. Everything else the addresses
-/// hold is read first: a code is asked for only once they can be made.
+/// serves, with the short code and when they expire. A network address names edualcd by
+/// `name`, else by the name it was started with, else by the address it listens at.
+/// Everything else the addresses hold is read first: a code is asked for only once they can be
+/// made.
 ///
 /// # Errors
 ///
 /// Fails if edualcd isn't reached, serves neither the network nor Bluetooth or refuses, its
 /// certificate isn't read, or Bluetooth has no adapter.
-pub fn invitations(
-    local: &mut Local,
-    name: Option<String>,
-) -> Result<(Vec<Invitation>, std::time::SystemTime), Error> {
+pub fn invitations(local: &mut Local, name: Option<String>) -> Result<Invitations, Error> {
     let served = serving(local)?;
     let network = match served.network {
         Some(address) => {
@@ -200,8 +207,8 @@ pub fn invitations(
         None => certificate_names(IpAddr::from([127, 0, 0, 1]), None),
     };
     let fingerprint = State::load(&cert_names)?.fingerprint();
-    let ipc::Invited { code, until } = local.invite()?;
-    let invitations = endpoints
+    let ipc::Invited { code, short, until } = local.invite()?;
+    let addresses = endpoints
         .into_iter()
         .map(|endpoint| Invitation {
             endpoint,
@@ -209,7 +216,11 @@ pub fn invitations(
             code: code.clone(),
         })
         .collect();
-    Ok((invitations, until))
+    Ok(Invitations {
+        addresses,
+        short,
+        until,
+    })
 }
 
 /// Returns the address of this machine's Bluetooth adapter.
