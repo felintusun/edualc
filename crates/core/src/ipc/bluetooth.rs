@@ -75,19 +75,20 @@ mod windows_rfcomm {
             .map_err(unreachable)?
             .await
             .map_err(unreachable)?;
+        bridge(socket).map_err(unreachable)
+    }
 
-        let reader = DataReader::CreateDataReader(&socket.InputStream().map_err(unreachable)?)
-            .map_err(unreachable)?;
-        reader
-            .SetInputStreamOptions(InputStreamOptions::Partial)
-            .map_err(unreachable)?;
-        let writer = DataWriter::CreateDataWriter(&socket.OutputStream().map_err(unreachable)?)
-            .map_err(unreachable)?;
+    /// Returns a byte stream that pumps to and from the connected `socket`; the socket closes
+    /// once the stream is dropped or the socket's peer hangs up.
+    fn bridge(socket: StreamSocket) -> windows::core::Result<super::RfcommStream> {
+        let reader = DataReader::CreateDataReader(&socket.InputStream()?)?;
+        reader.SetInputStreamOptions(InputStreamOptions::Partial)?;
+        let writer = DataWriter::CreateDataWriter(&socket.OutputStream()?)?;
 
         let (client_end, bridge_end) = tokio::io::duplex(DUPLEX_BUFFER);
         let (mut from_app, mut to_app) = tokio::io::split(bridge_end);
+        let closing = socket.clone();
 
-        // Keep `socket` alive for the lifetime of the reader pump; closing either side ends both.
         tokio::spawn(async move {
             let _keep_socket = socket;
             loop {
@@ -141,8 +142,77 @@ mod windows_rfcomm {
                     break;
                 }
             }
+            // The window let go of the line: closing the socket ends the reader's pending load
+            // too, rather than leaving the connection open until edualcd's next heartbeat.
+            if let Err(error) = closing.Close() {
+                tracing::debug!(%error, "Bluetooth RFCOMM socket already closed");
+            }
         });
 
         Ok(client_end)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::time::Duration;
+
+        use windows::Networking::HostName;
+        use windows::core::HSTRING;
+
+        use super::*;
+
+        /// A TCP `StreamSocket` stands in for RFCOMM: the pumps see only the socket's streams.
+        async fn bridged_to_a_peer() -> (super::super::RfcommStream, tokio::net::TcpStream) {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("a loopback port");
+            let port = listener.local_addr().expect("its address").port();
+            let socket = StreamSocket::new().expect("a socket");
+            let host = HostName::CreateHostName(&HSTRING::from("127.0.0.1")).expect("a host");
+            let connecting = socket
+                .ConnectAsync(&host, &HSTRING::from(port.to_string()))
+                .expect("connecting");
+            let (connected, accepted) = tokio::join!(connecting, listener.accept());
+            connected.expect("connected");
+            let (peer, _) = accepted.expect("accepted");
+            (bridge(socket).expect("bridged"), peer)
+        }
+
+        #[tokio::test]
+        async fn bytes_cross_both_ways() {
+            let (mut line, mut peer) = bridged_to_a_peer().await;
+            line.write_all(b"to edualcd").await.expect("written");
+            let mut heard = [0u8; 10];
+            peer.read_exact(&mut heard).await.expect("the peer reads");
+            assert_eq!(&heard, b"to edualcd");
+            peer.write_all(b"to the window").await.expect("answered");
+            let mut answer = [0u8; 13];
+            line.read_exact(&mut answer)
+                .await
+                .expect("the window reads");
+            assert_eq!(&answer, b"to the window");
+        }
+
+        #[tokio::test]
+        async fn dropping_the_line_hangs_up_on_the_peer() {
+            let (line, mut peer) = bridged_to_a_peer().await;
+            drop(line);
+            let mut rest = Vec::new();
+            let read = tokio::time::timeout(Duration::from_secs(5), peer.read_to_end(&mut rest))
+                .await
+                .expect("the peer sees the line end, without a heartbeat to fail on");
+            assert_eq!(read.expect("read to its end"), 0);
+        }
+
+        #[tokio::test]
+        async fn the_peer_hanging_up_ends_the_line() {
+            let (mut line, peer) = bridged_to_a_peer().await;
+            drop(peer);
+            let mut rest = Vec::new();
+            let read = tokio::time::timeout(Duration::from_secs(5), line.read_to_end(&mut rest))
+                .await
+                .expect("the line ends");
+            assert_eq!(read.expect("read to its end"), 0);
+        }
     }
 }
