@@ -216,7 +216,9 @@ pub fn invitations(
 ///
 /// # Errors
 ///
-/// Fails if the system's Bluetooth (BlueZ on Linux) isn't reached or no adapter is powered on.
+/// On Linux, fails if BlueZ isn't reached or its first adapter is missing or powered off. On
+/// Windows, fails if there is no default adapter, it has no Bluetooth Classic, its radio is off,
+/// or Windows' Bluetooth service can't be asked. [`net::bluetooth::Error`] says which.
 #[cfg(any(target_os = "linux", windows))]
 pub fn bluetooth_address()
 -> Result<edualc_core::ipc::pairing::BluetoothAddress, net::bluetooth::Error> {

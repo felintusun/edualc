@@ -27,8 +27,8 @@ const SDP_NAMED_EDUALCD: [u8; 9] = [(4 << 3) | 5, 7, b'e', b'd', b'u', b'a', b'l
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("no Bluetooth adapter on this machine: {0}")]
-    NoAdapter(#[source] windows::core::Error),
+    #[error("no Bluetooth adapter on this machine")]
+    NoAdapter,
     #[error("the Bluetooth adapter has no Bluetooth Classic, which RFCOMM needs")]
     NoClassic,
     #[error("the Bluetooth adapter's radio is off")]
@@ -45,12 +45,22 @@ pub enum Error {
 ///
 /// # Errors
 ///
-/// Fails if there is no adapter, it has no Bluetooth Classic, or its radio is off.
+/// [`Error::NoAdapter`] if Windows has no default adapter, [`Error::NoClassic`] if it has no
+/// Bluetooth Classic, [`Error::PoweredOff`] if its radio is off, and [`Error::Adapter`] if
+/// Windows can't be asked, as when its Bluetooth service is stopped.
 pub async fn local_address() -> Result<BluetoothAddress, Error> {
     let adapter = BluetoothAdapter::GetDefaultAsync()
         .map_err(Error::Adapter)?
         .await
-        .map_err(Error::NoAdapter)?;
+        .map_err(|error| {
+            // windows-rs gives a null result, Windows' answer when there is no adapter, as the
+            // empty error.
+            if error == windows::core::Error::empty() {
+                Error::NoAdapter
+            } else {
+                Error::Adapter(error)
+            }
+        })?;
     if !adapter.IsClassicSupported().map_err(Error::Adapter)? {
         return Err(Error::NoClassic);
     }
