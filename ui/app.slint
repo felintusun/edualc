@@ -932,9 +932,9 @@ component PromptBar inherits Rectangle {
                         HorizontalLayout {
                             spacing: Theme.space-m;
                             // One stop for Tab: Up and Down go through the options and Space
-                            // picks one. Enter advances or confirms only after an explicit
-                            // selection (or picks after keyboard navigation, without auto-submitting
-                            // option 0 on a single raw Enter). Left and Right go between questions.
+                            // picks one. Enter picks the option the keys are on and goes on, as
+                            // in the terminal, but a stray Enter before any key or pick doesn't
+                            // answer with the first option. Left and Right go between questions.
                             options := FocusScope {
                                 property <int> at: 0;
                                 property <bool> interacted: false;
@@ -994,10 +994,14 @@ component PromptBar inherits Rectangle {
                                         return accept;
                                     }
                                     if event.text == Key.Return {
-                                        if question.answered {
+                                        if self.interacted && !question.multi {
+                                            // Picking the picked one again would unpick it.
+                                            if !question.options[self.at].selected {
+                                                self.pick();
+                                            }
                                             self.go-on();
-                                        } else if self.interacted && !question.multi {
-                                            self.pick();
+                                        } else if question.answered {
+                                            self.go-on();
                                         }
                                         return accept;
                                     }
