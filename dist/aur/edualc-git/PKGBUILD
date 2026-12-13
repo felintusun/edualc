@@ -48,7 +48,7 @@ build() {
   dx bundle --frozen -p edualc-server --fullstack @client --platform web --profile web @server --platform server --release
   cp target/dx/edualcd/release/web/server target/release/edualcd
   rm -rf target/release/public
-  cp -r target/dx/edualcd/release/web/public target/release/public
+  cp -R target/dx/edualcd/release/web/public target/release/public
 }
 
 check() {
@@ -63,7 +63,7 @@ package() {
   install -Dm0755 target/release/edualc "$pkgdir"/usr/bin/edualc
   install -Dm0755 target/release/edualcd "$pkgdir"/usr/bin/edualcd
   install -Dm0644 assets/edualcd.service "$pkgdir"/usr/lib/systemd/user/edualcd.service
-  mkdir -p "$pkgdir"/usr/share/edualc/public && cp -r target/release/public/. "$pkgdir"/usr/share/edualc/public/ && find "$pkgdir"/usr/share/edualc/public -type d -exec chmod 0755 {} + && find "$pkgdir"/usr/share/edualc/public -type f -exec chmod 0644 {} +
+  mkdir -p "$pkgdir"/usr/share/edualc/public && cp -R target/release/public/. "$pkgdir"/usr/share/edualc/public/ && find "$pkgdir"/usr/share/edualc/public -type d -exec chmod 0755 {} + && find "$pkgdir"/usr/share/edualc/public -type f -exec chmod 0644 {} +
   install -Dm0644 assets/io.github.felintusun.edualc.desktop "$pkgdir"/usr/share/applications/io.github.felintusun.edualc.desktop
   install -Dm0644 assets/io.github.felintusun.edualc.svg "$pkgdir"/usr/share/icons/hicolor/scalable/apps/io.github.felintusun.edualc.svg
   install -Dm0644 assets/io.github.felintusun.edualc.metainfo.xml "$pkgdir"/usr/share/metainfo/io.github.felintusun.edualc.metainfo.xml
