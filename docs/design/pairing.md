@@ -33,7 +33,7 @@ fingerprint (`Opening::Device(Auth)`).
 Two changes take the address away, and a third puts pairing into the windows.
 
 1. The window finds edualcd rather than being told where it is.
-2. A short code that edualcd shows, such as `7-castle-ember`, checked with a PAKE, replaces the
+2. A short code that edualcd shows, such as `7-acorn-ember`, checked with a PAKE, replaces the
    join code and the fingerprint.
 3. Both windows get pairing screens.
 
@@ -67,24 +67,35 @@ Wormhole pairs the same way.
 
 The exchange, over a line opened without a pinned certificate:
 
-1. The window opens TLS to edualcd and accepts whatever certificate it is shown, for now. It
-   sends `Opening::Pair` with the protocol and the device's name.
-2. Both sides run SPAKE2 over the line with the code as the password. Each ends with a key `K`;
-   the keys are equal only if both used the same code.
-3. Both sides prove `K`, bound to this TLS session: each sends a MAC under `K` of the TLS
-   exporter value (RFC 5705, which rustls offers as `export_keying_material`). A machine in
-   between that ends TLS on both sides sees two different TLS sessions, so the proofs can't
-   match even if it passes the SPAKE2 messages along.
-4. If the proofs match, edualcd sends the certificate fingerprint and the `Joined` answer
-   (device id and token), and the window keeps them as it keeps a pairing today. From then on
-   nothing changes: the device connects with its pinned fingerprint and its token.
-5. If they don't match, edualcd spends the code, hangs up, and logs the failed attempt.
+1. The window opens TLS to edualcd and accepts whatever certificate it is shown, for now; TLS
+   still checks the handshake is signed with that certificate's key. It sends `Opening::Pair`
+   with the protocol, the code's slot, the device's name and its SPAKE2 message.
+2. edualcd answers with its own SPAKE2 message. Each side ends with a key `K`; the keys are equal
+   only if both used the same code.
+3. The window proves `K` over the fingerprint of the certificate it saw: a MAC under `K` of
+   that fingerprint. edualcd takes the proof only if the fingerprint is its own. A machine in
+   between would have to show the window a certificate of its own, as it lacks edualcd's key,
+   so the proof doesn't hold even if it passes the SPAKE2 messages along.
+4. If the proof holds, edualcd answers with its own proof over its fingerprint and the `Joined`
+   answer (device id and token). The window checks edualcd's proof, so that whoever answered
+   knows the code, and keeps the fingerprint it saw and the device as it keeps a pairing today.
+   From then on nothing changes: the device connects with its pinned fingerprint and its token.
+5. If the window's proof doesn't hold, edualcd spends the code, says the code was wrong, and
+   hangs up. edualcd sends its proof only after the window's holds, so a wrong guess teaches
+   nothing to test other codes against.
+
+We bind to the certificate rather than to the TLS session (RFC 5705's exporter): a native window
+reaches edualcd over the network as a WebSocket behind axum, where the exporter isn't at hand,
+and the certificate is what the window pins from then on anyway.
 
 The code is a number for the slot and two words from the EFF's large diceware list, as
-`7-castle-ember`. The list has 7776 words, so two words are about 26 bits. A guess succeeds with
-a chance of about one in 60 million, and only one guess is possible per code. The list is
-licensed CC BY 3.0 US, and THIRD_PARTY_LICENSES.md credits it through `about.hbs`. Codes keep today's limits: 5
-minutes, single use, at most 8 waiting.
+`7-acorn-ember`. The list has 7776 words; we leave out the four with a hyphen (drop-down,
+felt-tip, t-shirt, yo-yo), as the code's parts are joined by hyphens. Two of the 7772 words are
+about 26 bits. A guess succeeds with a chance of about one in 60 million, and only one guess is
+possible per code. The list is licensed CC BY 3.0 US, and THIRD_PARTY_LICENSES.md credits it
+through `about.hbs`. Codes keep today's limits: 5 minutes, single use, at most 8 waiting. An
+invitation holds both codes, the long one an address carries and the short one, and either
+spends both.
 
 Failed attempts block. After 3 failed attempts in a row, edualcd voids the codes waiting and
 hands out no new ones for 15 minutes. A window on edualcd's machine, `edualcd --pair` and
@@ -121,8 +132,21 @@ crates edualc builds on, rather than from a one-person crate or a company's fork
 ends of the line are ours, nothing needs to match another implementation, so following draft 10
 costs nothing. Its README warns that SPAKE2 must be bound to the channel it protects, or an
 attacker can take over the channel after the exchange; step 3 of the exchange above does that
-with the TLS exporter. We pin it and read its source as part of this work. It adds
-`curve25519-dalek`, which edualc doesn't build yet, and pulls in neither `ring` nor `aws-lc-sys`.
+with the certificate's fingerprint. We pin it (`=0.4.0`). It adds `curve25519-dalek` 4, and
+pulls in neither `ring` nor `aws-lc-sys`.
+
+What reading its source found, and what `ipc::pake` does about it:
+
+- It uses the RFC's constants M and N for Ed25519, and hashes the transcript as draft 10 does.
+- It doesn't check that the other side's message is in the prime-order group, nor multiply the
+  key by the cofactor as RFC 9382 has it. A point with a small-order part could tell its sender
+  bits of our one-time scalar, though still allow one guess at the code. `ipc::pake` refuses
+  any message that isn't torsion-free, or is the identity, before `spake2` sees it.
+- It copies the password into a `Vec` it doesn't clear. Our code and key are `Zeroizing`.
+- `cargo deny` flags `curve25519-dalek` 4.1.3 for RUSTSEC-2026-0620, a wrong result in its
+  AVX-512 backend. 4.x picks that backend only when built on nightly; edualc builds on stable,
+  which the advisory names as the workaround. No fixed 4.x exists, and `spake2` 0.5, on
+  `curve25519-dalek` 5, is a pre-release.
 
 ### 3. Pairing screens
 
@@ -149,10 +173,10 @@ window connected to it; switching the line under a running window is left for la
 ## Order of work
 
 1. The PAKE exchange in edualcd and the window, used from the command line:
-   `edualcd --pair` prints the short code, and `edualc --pair bt://F8:CF:52:45:D5:D4 7-castle-ember`
+   `edualcd --pair` prints the short code, and `edualc --pair bt://F8:CF:52:45:D5:D4 7-acorn-ember`
    pairs with it. Tests from the contract: a wrong code fails and spends the code, a relayed
    exchange fails, a right code yields a working pairing.
-2. Finding edualcd over Bluetooth, so `edualc --pair 7-castle-ember` needs no address.
+2. Finding edualcd over Bluetooth, so `edualc --pair 7-acorn-ember` needs no address.
 3. Pair a device in Settings → Devices, with the QR code.
 4. Connect to another edualcd in the window, with the Bluetooth settings button on Windows.
 

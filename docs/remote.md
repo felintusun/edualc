@@ -30,10 +30,12 @@ the Bluetooth stream:
    the other.)
 2. On the machine that runs your sessions, run `edualcd --bluetooth` (alone, or alongside
    `--listen`).
-3. Print the pairing address with `edualcd --pair`: it prints one for each way edualcd serves,
-   and `bt://AA:BB:CC:DD:EE:FF/#join=…&fingerprint=…` for Bluetooth.
-4. On Windows, pair with `edualc --pair "bt://…"`, then connect with `edualc --server <name>`.
-   `https://…` addresses pair the same way.
+3. Run `edualcd --pair`. It prints an address for each way edualcd serves, as
+   `bt://AA:BB:CC:DD:EE:FF/#join=…&fingerprint=…` for Bluetooth, and a short code to type, as
+   `7-acorn-ember`, with the command that pairs with it.
+4. On the other machine, pair with `edualc --pair bt://AA:BB:CC:DD:EE:FF 7-acorn-ember`, or with
+   `edualc --pair "bt://…#join=…"`, then connect with `edualc --server <name>`. Over the network,
+   `host:port` takes the place of `bt://…`.
 
 ## On Android
 
@@ -67,6 +69,12 @@ device of its own, with a token of its own:
   `https://host:port/#join=…&fingerprint=…`. The code is in the fragment, which is never sent to
   a server. edualcd keeps it in memory alone; it lets one device join, once, within 5 minutes,
   and only the 8 newest are taken.
+- It prints a short code too, a number and two words from the EFF's large word list, for a
+  window to pair with where typing the address is too much. The window and edualcd check it with
+  SPAKE2, which shows neither side the code: each then proves the key it gave over the
+  certificate the window saw, so no one between them can pass the exchange along, and the
+  window pins that certificate. A wrong code is spent; after 3 wrong ones in a row, edualcd
+  voids every code and makes none for 15 minutes. Either code of one `--pair` is taken once.
 - A device joins by showing the code, with a name: its host's for a window, "Android" for the
   app, the browser's platform for the page. edualcd answers with the device's id and a new token,
   and keeps them in `devices.json` in its folder. The window keeps them with the edualcds it
