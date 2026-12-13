@@ -197,8 +197,11 @@ async fn asked(
 
 fn parse_rfc3339(text: Option<&str>) -> Option<std::time::SystemTime> {
     let text = text?;
-    match text.parse::<jiff::Timestamp>() {
-        Ok(timestamp) => Some(timestamp.into()),
+    match text
+        .parse::<jiff::Timestamp>()
+        .and_then(std::time::SystemTime::try_from)
+    {
+        Ok(time) => Some(time),
         Err(error) => {
             tracing::debug!(%error, text, "a session's updatedAt that isn't a time");
             None

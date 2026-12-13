@@ -256,7 +256,7 @@ pub(super) fn reset_text(at: jiff::Timestamp, with_time_left: bool) -> String {
 /// Writes a time to come on the local clock: "15:00" within a day, "Mon 15:00" later.
 pub(crate) fn clock(at: jiff::Timestamp) -> String {
     let seconds = at.as_second() - jiff::Timestamp::now().as_second();
-    let local = at.to_zoned(jiff::tz::TimeZone::system());
+    let local = at.to_zoned_datetime(jiff::tz::TimeZone::system());
     if seconds < 86_400 {
         local.strftime("%H:%M").to_string()
     } else {
