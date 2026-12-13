@@ -15,15 +15,31 @@ use edualc_host::net::{
 /// Why edualcd wasn't reached or didn't answer.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error(
-        "no edualcd runs here: start it with --listen or --bluetooth (systemctl --user start \
-         edualcd): {0}"
+    // Only Linux serves over Bluetooth and has edualcd's systemd user service.
+    #[cfg_attr(
+        target_os = "linux",
+        error(
+            "no edualcd runs here: start it with --listen or --bluetooth (systemctl --user start \
+             edualcd): {0}"
+        )
+    )]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        error("no edualcd runs here: start it with --listen: {0}")
     )]
     NotRunning(#[source] ipc::Error),
     #[error("the line to edualcd broke: {0}")]
     Line(#[source] ipc::Error),
-    #[error(
-        "the edualcd that runs is another version: restart it (systemctl --user restart edualcd)"
+    #[cfg_attr(
+        target_os = "linux",
+        error(
+            "the edualcd that runs is another version: restart it (systemctl --user restart \
+             edualcd)"
+        )
+    )]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        error("the edualcd that runs is another version: restart it")
     )]
     Version,
     #[error("edualcd answered another question than the one asked")]
