@@ -310,7 +310,7 @@ fn decode_window(
     let mut last_token: Option<u32> = None;
     for step in 0..MAX_TOKENS {
         let input = Tensor::new(tokens.as_slice(), device)?.unsqueeze(0)?;
-        let ys = model.decoder.forward(&input, &audio_features, step == 0)?;
+        let ys = model.decoder.forward(&input, audio_features, step == 0)?;
         let (_, seq_len, _) = ys.dims3()?;
         let logits = model
             .decoder

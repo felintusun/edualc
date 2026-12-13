@@ -55,7 +55,7 @@ feedback package filter="":
 scan:
     ast-grep scan --report-style short
 
-[doc('Format check, ast-grep, clippy (workspace + server), present-gen, and docs.')]
+[doc('Format check, ast-grep, clippy (workspace, server, speech), present-gen, and docs.')]
 [group('check')]
 lint: fmt-check && doc
     ast-grep test
@@ -63,6 +63,7 @@ lint: fmt-check && doc
     cargo clippy --locked --all-targets -- -D warnings
     cargo run --locked --quiet -p present-gen -- --check
     cargo clippy --locked -p edualc-server --features server --all-targets -- -D warnings
+    cargo clippy --locked -p edualc-speech --all-targets -- -D warnings
 
 [doc('Clippy on the wasm32 browser builds.')]
 [group('check')]
@@ -70,11 +71,12 @@ lint-wasm:
     cargo clippy --locked -p edualc-core -p edualc --target wasm32-unknown-unknown -- -D warnings -A dead_code
     cargo clippy --locked -p edualc-server --features web --target wasm32-unknown-unknown -- -D warnings -A dead_code
 
-[doc('Run workspace and server tests.')]
+[doc('Run workspace, server and speech tests.')]
 [group('check')]
 test:
     python3 -c 'import os, sys; os.closerange(3, os.sysconf("SC_OPEN_MAX")); os.execvp(sys.argv[1], sys.argv[1:])' cargo test --locked --quiet
     cargo test --locked --quiet -p edualc-server --features server
+    cargo test --locked --quiet -p edualc-speech
 
 [doc('Run the Android app on an emulator against an edualcd of its own (Podman, /dev/kvm).')]
 [group('check')]

@@ -67,6 +67,8 @@ jobs:
       - run: >-
           python3 -c 'import os, sys; os.closerange(3, os.sysconf("SC_OPEN_MAX"));
           os.execvp(sys.argv[1], sys.argv[1:])' cargo test --locked
+      # edualc-speech isn't a default member: built alone, for its audio preparation's tests.
+      - run: cargo test --locked -p edualc-speech
 
   # The window and edualcd as Windows builds them, with MSVC (rustup's default there). The rules
   # and formatting are the same on every system, so the lint job checks them once.
