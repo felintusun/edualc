@@ -7,12 +7,27 @@ use jni::{JNIEnv, JavaVM};
 
 /// Why Android didn't do what was asked.
 #[derive(Debug, thiserror::Error)]
-#[error("Android refused: {0}")]
-pub struct Refused(String);
+pub enum Refused {
+    #[error("Android refused: {0}")]
+    Jni(#[from] jni::errors::Error),
+    #[error("Android has no {} service", .0.name())]
+    NoService(Service),
+}
 
-impl From<jni::errors::Error> for Refused {
-    fn from(error: jni::errors::Error) -> Self {
-        Self(error.to_string())
+/// A system service the app asks Android for.
+#[derive(Debug, Clone, Copy)]
+pub enum Service {
+    Clipboard,
+    Notification,
+}
+
+impl Service {
+    /// Returns its name, as `Context.CLIPBOARD_SERVICE` and its kin give it.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Clipboard => "clipboard",
+            Self::Notification => "notification",
+        }
     }
 }
 
@@ -87,13 +102,13 @@ fn beside_logged(work: impl Work<()>, what: Beside) {
     });
 }
 
-/// Returns a system service by its name, such as `Context.CLIPBOARD_SERVICE`'s.
+/// Returns a system service.
 fn service<'local>(
     env: &mut JNIEnv<'local>,
     activity: &JObject<'_>,
-    name: &str,
+    asked: Service,
 ) -> Result<JObject<'local>, Refused> {
-    let name = env.new_string(name)?;
+    let name = env.new_string(asked.name())?;
     let service = env
         .call_method(
             activity,
@@ -103,7 +118,7 @@ fn service<'local>(
         )?
         .l()?;
     if service.is_null() {
-        return Err(Refused("no such service".to_owned()));
+        return Err(Refused::NoService(asked));
     }
     Ok(service)
 }
@@ -170,7 +185,7 @@ pub fn has_keyboard(done: impl FnOnce(Result<bool, Refused>) + Send + 'static) {
 /// Puts `copied` on the clipboard.
 pub fn copy(copied: String) {
     let work = move |env: &mut JNIEnv<'_>, activity: &JObject<'_>| {
-        let manager = service(env, activity, "clipboard")?;
+        let manager = service(env, activity, Service::Clipboard)?;
         let label = env.new_string("edualc")?;
         let copied = env.new_string(copied)?;
         let clip = env
@@ -199,7 +214,7 @@ pub fn clipboard_image(
     done: impl FnOnce(Result<Option<Vec<u8>>, Refused>) + Send + 'static,
 ) {
     let work = move |env: &mut JNIEnv<'_>, activity: &JObject<'_>| {
-        let manager = service(env, activity, "clipboard")?;
+        let manager = service(env, activity, Service::Clipboard)?;
         let clip = env
             .call_method(
                 &manager,
@@ -341,7 +356,7 @@ pub fn notify(summary: String, body: String) {
         if sdk >= ASKS_TO_NOTIFY && !may_notify(env, activity)? {
             return Ok(());
         }
-        let manager = service(env, activity, "notification")?;
+        let manager = service(env, activity, Service::Notification)?;
         let builder = if sdk >= 26 {
             let id = env.new_string(CHANNEL)?;
             let name = env.new_string("Claude Code")?;
