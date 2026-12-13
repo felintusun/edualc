@@ -43,8 +43,8 @@ pub struct Capabilities {
     pub rename: bool,
 }
 
-/// The program a session runs: Claude Code, Google's Antigravity CLI, or opencode. edualcd's
-/// ACP adapter runs the last two.
+/// The program a session runs: Claude Code, Google's Antigravity CLI, opencode, or Cursor's
+/// CLI. edualcd's ACP adapter runs the last three.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug,
@@ -67,11 +67,12 @@ pub enum Backend {
     Claude,
     Agy,
     Opencode,
+    Cursor,
 }
 
 impl Backend {
     /// Every program edualc runs, in tab order.
-    pub const ALL: [Self; 3] = [Self::Claude, Self::Agy, Self::Opencode];
+    pub const ALL: [Self; 4] = [Self::Claude, Self::Agy, Self::Opencode, Self::Cursor];
 
     /// Returns who answers and asks, as the window names it.
     pub fn agent(self) -> &'static str {
@@ -79,6 +80,7 @@ impl Backend {
             Self::Claude => "Claude",
             Self::Agy => "agy",
             Self::Opencode => "opencode",
+            Self::Cursor => "Cursor",
         }
     }
 
@@ -88,6 +90,7 @@ impl Backend {
             Self::Claude => "Claude Code",
             Self::Agy => "agy",
             Self::Opencode => "opencode",
+            Self::Cursor => "Cursor CLI",
         }
     }
 
@@ -95,7 +98,7 @@ impl Backend {
     pub fn is_acp(self) -> bool {
         match self {
             Self::Claude => false,
-            Self::Agy | Self::Opencode => true,
+            Self::Agy | Self::Opencode | Self::Cursor => true,
         }
     }
 
@@ -154,6 +157,27 @@ impl Backend {
                 effort: false,
                 rename: false,
             },
+            Self::Cursor => Capabilities {
+                // `session/list` and `session/load`, as Cursor CLI 2026.12.10 answers `initialize`.
+                transcripts: true,
+                fork: false,
+                side_questions: false,
+                inline_shell: false,
+                plan_limits: false,
+                // It reads `.cursor/rules`, `.cursor/mcp.json` and the folder's hooks.
+                folder_trust: true,
+                api_key_sign_in: false,
+                terminal_sign_in: false,
+                plan_comments: false,
+                fixed_modes: false,
+                deferred_mode_switch: true,
+                editable_queue: true,
+                // Its CLI deletes no chat; "Clean up sessions" has it remove them.
+                delete_session: false,
+                // A model's effort is part of its name (`gpt-5.3-codex-high`).
+                effort: false,
+                rename: false,
+            },
         }
     }
 
@@ -183,6 +207,10 @@ impl Backend {
                 "Try again. If it keeps failing, sign in with this in a terminal.",
                 "opencode",
             ),
+            Self::Cursor => (
+                "Sign in with this in a terminal, then try again.",
+                "cursor-agent login",
+            ),
         }
     }
 
@@ -191,7 +219,7 @@ impl Backend {
         match (self, sign_in) {
             (Self::Opencode, _) => "No usage limits",
             (Self::Claude, SignInWith::ApiKey) => "API key",
-            (Self::Claude, SignInWith::Account) | (Self::Agy, _) => "Usage",
+            (Self::Claude, SignInWith::Account) | (Self::Agy | Self::Cursor, _) => "Usage",
         }
     }
 }
@@ -204,16 +232,18 @@ pub enum Program {
     ClaudeApiKey,
     Agy,
     Opencode,
+    Cursor,
 }
 
 impl Program {
-    /// agy and opencode sign in themselves, so their sign-in doesn't matter.
+    /// agy, opencode and Cursor's CLI sign in themselves, so their sign-in doesn't matter.
     pub fn of(backend: Backend, sign_in: SignInWith) -> Self {
         match (backend, sign_in) {
             (Backend::Claude, SignInWith::Account) => Self::Claude,
             (Backend::Claude, SignInWith::ApiKey) => Self::ClaudeApiKey,
             (Backend::Agy, _) => Self::Agy,
             (Backend::Opencode, _) => Self::Opencode,
+            (Backend::Cursor, _) => Self::Cursor,
         }
     }
 }

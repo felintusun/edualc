@@ -11,7 +11,9 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::sync::mpsc;
 
 use crate::app::PermissionMode;
-use crate::external::acp::{AgyUserSettings, OpencodeAgentInfo, OpencodeUserSettings};
+use crate::external::acp::{
+    AgyUserSettings, CursorCliConfig, OpencodeAgentInfo, OpencodeUserSettings,
+};
 use crate::external::claude_files::ClaudeUserSettings;
 use crate::external::wire::{ControlRequest, ControlResponse, Initialized, Input, Message};
 use crate::ids::RequestId;
@@ -55,6 +57,8 @@ pub(crate) enum ProgramDefaultError {
         #[source]
         source: std::io::Error,
     },
+    #[error("{} keeps its defaults itself: change them there", .0.program())]
+    KeptByProgram(Backend),
 }
 
 /// Why a program didn't list the models or modes it offers.
@@ -99,6 +103,9 @@ enum ProbeError {
 /// program is asked for the choices it offers.
 trait ProgramSettings: 'static {
     const BACKEND: Backend;
+    /// Whether edualc writes the defaults you pick to the file; a program that keeps them in a
+    /// form of its own only has them shown.
+    const WRITABLE: bool = true;
     /// Where the default model is in the file, key by key.
     const MODEL: &'static [&'static str];
     /// Where the default mode is.
@@ -209,6 +216,49 @@ impl ProgramSettings for Opencode {
     }
 }
 
+/// Cursor's CLI: `cli-config.json` in its config folder, where it keeps its default model as an
+/// object of its own (see [`CursorCliConfig`]); its modes aren't saved.
+struct Cursor;
+
+impl ProgramSettings for Cursor {
+    const BACKEND: Backend = Backend::Cursor;
+    const WRITABLE: bool = false;
+    const MODEL: &'static [&'static str] = &[];
+    const MODE: &'static [&'static str] = &[];
+    type Saved = CursorCliConfig;
+
+    /// As Cursor CLI 2026.12.10 finds it: `$CURSOR_CONFIG_DIR`, else `$XDG_CONFIG_HOME/cursor`,
+    /// else `~/.cursor`, an empty variable as none.
+    fn path(_claude: &ClaudeHome) -> Result<PathBuf, ProgramDefaultError> {
+        let set = |name: &str| {
+            std::env::var_os(name)
+                .filter(|value| !value.to_string_lossy().trim().is_empty())
+                .map(PathBuf::from)
+        };
+        let folder = match (set("CURSOR_CONFIG_DIR"), set("XDG_CONFIG_HOME")) {
+            (Some(config), _) => config,
+            (None, Some(xdg)) => xdg.join("cursor"),
+            (None, None) => dirs::home_dir()
+                .ok_or(ProgramDefaultError::NoFolder)?
+                .join(".cursor"),
+        };
+        Ok(folder.join("cli-config.json"))
+    }
+
+    fn saved(saved: CursorCliConfig) -> (Option<String>, Option<String>) {
+        (saved.model.and_then(|model| model.model_id), None)
+    }
+
+    async fn models() -> Result<Vec<DefaultOption>, ProbeError> {
+        let stdout = run_cli(Backend::Cursor, &["--list-models"]).await?;
+        Ok(parse_cursor_models(&stdout))
+    }
+
+    async fn modes() -> Result<Vec<DefaultOption>, ProbeError> {
+        Ok(cursor_modes())
+    }
+}
+
 /// Reads `backend`'s own default model and mode from its settings file and asks the program for
 /// the choices it offers.
 pub(crate) async fn read_program_defaults(claude: ClaudeHome, backend: Backend) -> ProgramDefaults {
@@ -216,6 +266,7 @@ pub(crate) async fn read_program_defaults(claude: ClaudeHome, backend: Backend) 
         Backend::Claude => read_defaults::<Claude>(claude).await,
         Backend::Agy => read_defaults::<Agy>(claude).await,
         Backend::Opencode => read_defaults::<Opencode>(claude).await,
+        Backend::Cursor => read_defaults::<Cursor>(claude).await,
     }
 }
 
@@ -225,6 +276,7 @@ async fn read_defaults<Program: ProgramSettings>(claude: ClaudeHome) -> ProgramD
         return ProgramDefaults {
             backend,
             available: false,
+            writable: false,
             model: None,
             models: Vec::new(),
             mode: None,
@@ -253,10 +305,17 @@ async fn read_defaults<Program: ProgramSettings>(claude: ClaudeHome) -> ProgramD
         })
     };
     let (models, modes) = (offered(models), offered(modes));
+    if !Program::WRITABLE {
+        notes.push(format!(
+            "{} keeps its defaults itself: change them there.",
+            backend.program()
+        ));
+    }
     let note = (!notes.is_empty()).then(|| notes.join(" "));
     ProgramDefaults {
         backend,
         available: true,
+        writable: Program::WRITABLE,
         model,
         models,
         mode,
@@ -316,6 +375,7 @@ fn write_program_default(
         Backend::Claude => write_default::<Claude>(claude, change),
         Backend::Agy => write_default::<Agy>(claude, change),
         Backend::Opencode => write_default::<Opencode>(claude, change),
+        Backend::Cursor => write_default::<Cursor>(claude, change),
     }
 }
 
@@ -331,6 +391,9 @@ fn write_default_at<Program: ProgramSettings>(
     path: &Path,
     change: ProgramDefaultChange,
 ) -> Result<(), ProgramDefaultError> {
+    if !Program::WRITABLE {
+        return Err(ProgramDefaultError::KeptByProgram(Program::BACKEND));
+    }
     match change {
         ProgramDefaultChange::Model(model) => {
             edit_settings(path, Program::MODEL, clean(model).as_deref())
@@ -634,9 +697,18 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, ProbeError> {
     }
 }
 
-/// Runs `backend`'s program with `args`, and returns what it printed.
+/// Runs `backend`'s program, as edualcd found it, with `args`, and returns what it printed.
 async fn run_cli(backend: Backend, args: &[&str]) -> Result<String, ProbeError> {
-    let mut command = crate::spawn::command(<&'static str>::from(backend));
+    let program = match crate::usage::found(backend) {
+        crate::ipc::ProgramFound::At(path) => path,
+        crate::ipc::ProgramFound::NotOnPath => {
+            return Err(ProbeError::Start {
+                backend,
+                source: std::io::ErrorKind::NotFound.into(),
+            });
+        }
+    };
+    let mut command = crate::spawn::command(program);
     command
         .args(args)
         .current_dir(std::env::temp_dir())
@@ -682,6 +754,48 @@ fn parse_agy_models(stdout: &str) -> Vec<DefaultOption> {
             })
         })
         .collect()
+}
+
+/// Reads `cursor-agent --list-models`: a line `<id> - <name>` for each model, under a heading.
+/// Cursor CLI 2026.12.10 ends some names in zero-width spaces, which are dropped.
+fn parse_cursor_models(stdout: &str) -> Vec<DefaultOption> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let line: String = line
+                .chars()
+                .filter(|&character| !matches!(character, '\u{200b}'..='\u{200d}' | '\u{feff}'))
+                .collect();
+            let (id, name) = line.split_once(" - ")?;
+            let (id, name) = (id.trim(), name.trim());
+            let fits = !id.is_empty() && !name.is_empty() && !id.contains(char::is_whitespace);
+            fits.then(|| DefaultOption {
+                value: id.to_owned(),
+                label: name.to_owned(),
+                detail: id.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// The modes Cursor's CLI offers a session, as its help names them; it saves none as a default.
+fn cursor_modes() -> Vec<DefaultOption> {
+    [
+        (
+            "agent",
+            "Agent",
+            "Edits and runs commands, asking as its settings say",
+        ),
+        ("plan", "Plan", "Reads and plans before editing"),
+        ("ask", "Ask", "Answers questions without editing"),
+    ]
+    .into_iter()
+    .map(|(value, label, detail)| DefaultOption {
+        value: value.to_owned(),
+        label: label.to_owned(),
+        detail: detail.to_owned(),
+    })
+    .collect()
 }
 
 async fn probe_opencode_models() -> Result<Vec<DefaultOption>, ProbeError> {
@@ -982,5 +1096,47 @@ mod tests {
             oc_agents.first().map(|opt| opt.value.as_str()),
             Some("build")
         );
+    }
+
+    /// Lines as `cursor-agent --list-models` printed them (2026.12.10), a zero-width space
+    /// pair after one name included.
+    #[test]
+    fn cursor_models_are_read_from_its_list() {
+        let listed = parse_cursor_models(
+            "Available models\n\nauto - Auto (default)\ngpt-5.3-codex - Codex 5.3\n\
+             grok-4.7-low-fast - Grok 4.7 Low Fast\u{200b}\u{200b}\n",
+        );
+        let read: Vec<(&str, &str)> = listed
+            .iter()
+            .map(|option| (option.value.as_str(), option.label.as_str()))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("auto", "Auto (default)"),
+                ("gpt-5.3-codex", "Codex 5.3"),
+                ("grok-4.7-low-fast", "Grok 4.7 Low Fast"),
+            ]
+        );
+    }
+
+    /// Cursor's CLI writes its default model as an object; edualc reads its id and writes
+    /// nothing.
+    #[test]
+    fn cursor_s_default_model_is_read_and_left_as_it_is() {
+        let dir = scratch("cursor");
+        let path = dir.join("cli-config.json");
+        let written = r#"{"version":1,"model":{"modelId":"gpt-5.3-codex","displayName":"Codex 5.3"},"hasChangedDefaultModel":true,"approvalMode":"allowlist"}"#;
+        std::fs::write(&path, written).expect("write");
+        assert_eq!(
+            read_saved_at::<Cursor>(&path).expect("read"),
+            (Some("gpt-5.3-codex".to_owned()), None)
+        );
+        assert!(matches!(
+            write_default_at::<Cursor>(&path, ProgramDefaultChange::Model(Some("auto".to_owned()))),
+            Err(ProgramDefaultError::KeptByProgram(Backend::Cursor))
+        ));
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), written);
+        std::fs::remove_dir_all(&dir).expect("scratch cleaned");
     }
 }

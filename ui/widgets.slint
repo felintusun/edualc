@@ -795,12 +795,12 @@ export component AgentCount inherits HorizontalLayout {
     }
 }
 
-// What a session runs, beside its title: agy, opencode, or Claude Code with the API key;
+// What a session runs, beside its title: agy, opencode, Cursor, or Claude Code with the API key;
 // nothing for Claude Code on your own sign-in. Drawn only: the enclosing row's label speaks it.
 export component ProgramMark inherits VerticalLayout {
     in property <Program> program;
     alignment: center;
-    if root.program == Program.agy || root.program == Program.opencode: Rectangle {
+    if root.program == Program.agy || root.program == Program.opencode || root.program == Program.cursor: Rectangle {
         border-radius: Theme.radius-s;
         border-width: 1px;
         border-color: Theme.control-border;
@@ -808,7 +808,7 @@ export component ProgramMark inherits VerticalLayout {
             padding-left: Theme.space-xs;
             padding-right: Theme.space-xs;
             Text {
-                text: root.program == Program.agy ? "agy" : "opencode";
+                text: root.program == Program.agy ? "agy" : root.program == Program.opencode ? "opencode" : "Cursor";
                 font-size: 1rem * Theme.caption;
                 color: Theme.text-tertiary;
                 vertical-alignment: center;

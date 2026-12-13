@@ -11,20 +11,21 @@ use crate::provider::Backend;
 use crate::sessions::ClaudeHome;
 use crate::{app, connect, decode, desktop, sessions, windows};
 
-/// A native desktop window for coding agents: Claude Code, agy and opencode.
+/// A native desktop window for coding agents: Claude Code, agy, opencode and Cursor's CLI.
 ///
 /// Its arguments work like claude's own: the folder to work in, the model, a session to
 /// continue, and a first prompt. It needs the program it runs on the PATH: claude (Claude Code)
-/// by default, agy or opencode with --backend.
+/// by default, agy, opencode or cursor-agent with --backend.
 #[derive(Debug, clap::Parser)]
 #[command(name = "edualc", version, about)]
 struct Args {
-    /// The program to work with: claude (Claude Code), agy (Google's Antigravity CLI), or
-    /// opencode.
+    /// The program to work with: claude (Claude Code), agy (Google's Antigravity CLI),
+    /// opencode, or cursor (Cursor's CLI, cursor-agent).
     #[arg(long, value_name = "PROGRAM", default_value = "claude", value_parser = backends())]
     backend: Backend,
     /// The model: for claude an alias such as sonnet, or a full name; for agy a name that
-    /// `agy models` lists; for opencode one it offers once it runs.
+    /// `agy models` lists; for opencode one it offers once it runs; for cursor one that
+    /// `cursor-agent --list-models` lists.
     #[arg(short, long)]
     model: Option<String>,
     /// The permission mode to start in.

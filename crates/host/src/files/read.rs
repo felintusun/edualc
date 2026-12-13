@@ -436,7 +436,7 @@ fn merge_sessions(
 fn keeps_brain(backend: Backend) -> bool {
     match backend {
         Backend::Agy => true,
-        Backend::Claude | Backend::Opencode => false,
+        Backend::Claude | Backend::Opencode | Backend::Cursor => false,
     }
 }
 
@@ -482,7 +482,7 @@ fn add_open(
         }
         let found = match kept.backend {
             Backend::Claude => sessions::one(home, &kept.folder, &kept.session),
-            Backend::Agy | Backend::Opencode => external
+            Backend::Agy | Backend::Opencode | Backend::Cursor => external
                 .iter()
                 .find(|ext| ext.id == kept.session)
                 .map(external_info),

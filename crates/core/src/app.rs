@@ -784,7 +784,7 @@ impl Status {
         match self.backend {
             provider::Backend::Claude => Some(self.limits.claude),
             provider::Backend::Agy => Some(self.limits.agy),
-            provider::Backend::Opencode => None,
+            provider::Backend::Opencode | provider::Backend::Cursor => None,
         }
     }
 
@@ -801,7 +801,7 @@ impl Status {
         match self.backend {
             provider::Backend::Claude => Some(&mut self.limits.claude),
             provider::Backend::Agy => Some(&mut self.limits.agy),
-            provider::Backend::Opencode => None,
+            provider::Backend::Opencode | provider::Backend::Cursor => None,
         }
     }
 
@@ -949,7 +949,7 @@ impl PlanLimits {
         match backend {
             provider::Backend::Claude => Some(self.claude),
             provider::Backend::Agy => Some(self.agy),
-            provider::Backend::Opencode => None,
+            provider::Backend::Opencode | provider::Backend::Cursor => None,
         }
     }
 
@@ -957,7 +957,7 @@ impl PlanLimits {
         match backend {
             provider::Backend::Claude => Some(&mut self.claude),
             provider::Backend::Agy => Some(&mut self.agy),
-            provider::Backend::Opencode => None,
+            provider::Backend::Opencode | provider::Backend::Cursor => None,
         }
     }
 }
@@ -1007,6 +1007,7 @@ pub struct UsagePanel {
     pub claude: ProviderUsageState,
     pub agy: ProviderUsageState,
     pub opencode: ProviderUsageState,
+    pub cursor: ProviderUsageState,
 }
 
 impl UsagePanel {
@@ -1015,6 +1016,7 @@ impl UsagePanel {
             provider::Backend::Claude => &self.claude,
             provider::Backend::Agy => &self.agy,
             provider::Backend::Opencode => &self.opencode,
+            provider::Backend::Cursor => &self.cursor,
         }
     }
 
@@ -1023,6 +1025,7 @@ impl UsagePanel {
             provider::Backend::Claude => &mut self.claude,
             provider::Backend::Agy => &mut self.agy,
             provider::Backend::Opencode => &mut self.opencode,
+            provider::Backend::Cursor => &mut self.cursor,
         }
     }
 
@@ -1030,6 +1033,7 @@ impl UsagePanel {
         self.claude.waiting = 0;
         self.agy.waiting = 0;
         self.opencode.waiting = 0;
+        self.cursor.waiting = 0;
     }
 }
 
@@ -6277,6 +6281,7 @@ mod tests {
         test.send(Event::ProgramDefaultsRead(ipc::ProgramDefaults {
             backend: provider::Backend::Claude,
             available: true,
+            writable: true,
             model: Some("opus[1m]".to_owned()),
             models: vec![ipc::DefaultOption {
                 value: "sonnet".to_owned(),

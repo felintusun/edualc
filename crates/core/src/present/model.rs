@@ -128,6 +128,7 @@ pub enum Program {
     ClaudeApiKey,
     Agy,
     Opencode,
+    Cursor,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -672,6 +673,7 @@ pub struct UsageTab {
 pub struct ProgramDefaultRow {
     pub program: Program,
     pub label: String,
+    pub writable: bool,
     pub loading: bool,
     pub models: Vec<MenuItem>,
     pub model_index: i32,

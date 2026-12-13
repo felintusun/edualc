@@ -2137,6 +2137,8 @@ component TrustBar inherits Rectangle {
                 ? "Without its settings, no MCP servers or claude.ai connectors run either, yours included. Trusting it also trusts it for Claude Code in the terminal."
                 : Session.program == "opencode"
                 ? "Without its settings, this folder's opencode.json and .opencode/ don't apply."
+                : Session.program == "Cursor CLI"
+                ? "Cursor's CLI has no option to skip this folder's settings; open another folder if you don't trust it."
                 : "agy has no option to skip this folder's settings; open another folder if you don't trust it.";
             wrap: word-wrap;
         }
@@ -2438,7 +2440,7 @@ component NewSessionDialog inherits Rectangle {
                     text: "Program";
                 }
                 if Sessions.new-programs.length == 0: Small {
-                    text: "None of Claude Code, agy and opencode is on PATH.";
+                    text: "None of Claude Code, agy, opencode and Cursor's CLI is on PATH.";
                     wrap: word-wrap;
                 }
                 for item[index] in Sessions.new-programs: Choice {

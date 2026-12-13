@@ -226,6 +226,8 @@ pub(crate) enum DeleteError {
     Protocol(#[from] ListingError),
     #[error("{0}")]
     CliFailed(String),
+    #[error("{0} has no way to delete a session")]
+    NoWay(Agent),
 }
 
 /// Deletes the saved session `id` through `agent`'s own clean deletion path: `agy conversations
@@ -286,6 +288,8 @@ pub(crate) async fn delete_session(agent: Agent, id: &SessionId) -> Result<(), D
             }
             deleted.map_err(|_late| DeleteError::TimedOut)?
         }
+        // Neither its CLI (2026.12.10) nor its ACP `initialize` offers a deletion.
+        Agent::Cursor => Err(DeleteError::NoWay(agent)),
     }
 }
 
@@ -349,12 +353,12 @@ async fn delete_opencode_session(
 }
 
 /// Returns the agent's id for session `id`'s conversation, if it keeps one. agy's is the same
-/// id, which its records are kept under; opencode's is the one `session/list` gives for that
-/// window id.
+/// id, which its records are kept under; opencode's and Cursor's are the ones `session/list`
+/// gives for that window id.
 ///
 /// # Errors
 ///
-/// When opencode's sessions couldn't be listed (see [`list_sessions`]).
+/// When their sessions couldn't be listed (see [`list_sessions`]).
 pub(super) async fn resolve_conversation(
     agent: Agent,
     id: &SessionId,
@@ -366,7 +370,7 @@ pub(super) async fn resolve_conversation(
                 .is_dir()
                 .then(|| id.as_str().to_owned())
         })),
-        Agent::Opencode => Ok(list_sessions(agent)
+        Agent::Opencode | Agent::Cursor => Ok(list_sessions(agent)
             .await?
             .into_iter()
             .find(|session| &session.id == id)

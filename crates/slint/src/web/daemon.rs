@@ -188,13 +188,14 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
             crate::provider::Backend::Claude => {
                 crate::ipc::ProviderUsage::noted("The browser demo shows no live usage.")
             }
-            crate::provider::Backend::Agy | crate::provider::Backend::Opencode => {
-                crate::ipc::ProviderUsage::Unavailable
-            }
+            crate::provider::Backend::Agy
+            | crate::provider::Backend::Opencode
+            | crate::provider::Backend::Cursor => crate::ipc::ProviderUsage::Unavailable,
         }),
         Read::ProgramDefaults { backend } => Answer::ProgramDefaults(crate::ipc::ProgramDefaults {
             backend,
             available: false,
+            writable: false,
             model: None,
             models: Vec::new(),
             mode: None,

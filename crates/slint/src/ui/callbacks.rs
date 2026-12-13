@@ -416,6 +416,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
             Program::ClaudeApiKey => (Backend::Claude, SignInWith::ApiKey),
             Program::Agy => (Backend::Agy, SignInWith::Account),
             Program::Opencode => (Backend::Opencode, SignInWith::Account),
+            Program::Cursor => (Backend::Cursor, SignInWith::Account),
         };
         Action::NewSession(backend, sign_in)
     };
@@ -432,6 +433,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
                 Program::ClaudeApiKey => (Backend::Claude, SignInWith::ApiKey),
                 Program::Agy => (Backend::Agy, SignInWith::Account),
                 Program::Opencode => (Backend::Opencode, SignInWith::Account),
+                Program::Cursor => (Backend::Cursor, SignInWith::Account),
             };
             actions.send(Action::NewSessionInProject(backend, sign_in));
         }
@@ -449,6 +451,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
                 Program::Claude | Program::ClaudeApiKey => Backend::Claude,
                 Program::Agy => Backend::Agy,
                 Program::Opencode => Backend::Opencode,
+                Program::Cursor => Backend::Cursor,
             };
             actions.send(Action::CleanUpSessions(backend));
         }
@@ -494,6 +497,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
                 Program::Claude | Program::ClaudeApiKey => crate::provider::Backend::Claude,
                 Program::Agy => crate::provider::Backend::Agy,
                 Program::Opencode => crate::provider::Backend::Opencode,
+                Program::Cursor => crate::provider::Backend::Cursor,
             };
             actions.send(Action::SetProgramDefaultModel { backend, index });
         }
@@ -508,6 +512,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
                 Program::Claude | Program::ClaudeApiKey => crate::provider::Backend::Claude,
                 Program::Agy => crate::provider::Backend::Agy,
                 Program::Opencode => crate::provider::Backend::Opencode,
+                Program::Cursor => crate::provider::Backend::Cursor,
             };
             actions.send(Action::SetProgramDefaultMode { backend, index });
         }

@@ -151,8 +151,8 @@ export enum SignInState { unknown, signed-in, signed-out }
 export enum SessionRowKind { heading, running, earlier, toggle }
 
 // The program a session runs: Claude Code (with the user's sign-in, or with the Anthropic API
-// key in the keyring), Google's Antigravity CLI, or opencode.
-export enum Program { claude, claude-api-key, agy, opencode }
+// key in the keyring), Google's Antigravity CLI, opencode, or Cursor's CLI.
+export enum Program { claude, claude-api-key, agy, opencode, cursor }
 
 // One program a dialog offers: New session's, or Clean up sessions' with how many earlier
 // sessions it holds.
@@ -509,6 +509,8 @@ export struct UsageTab {
 export struct ProgramDefaultRow {
     program: Program,
     label: string,
+    // Whether a choice is written to the program's own file; otherwise the defaults are shown.
+    writable: bool,
     loading: bool,
     models: [MenuItem],
     model-index: int,

@@ -202,6 +202,7 @@ impl<F: Frontend> Presenter<F> {
                 }
                 Backend::Agy => offered.push(Program::Agy),
                 Backend::Opencode => offered.push(Program::Opencode),
+                Backend::Cursor => offered.push(Program::Cursor),
             }
         }
         let choices: Vec<ProgramChoice> = offered
@@ -212,6 +213,7 @@ impl<F: Frontend> Presenter<F> {
                     Program::ClaudeApiKey => ("Claude Code with the API key…", "Billed per token"),
                     Program::Agy => ("agy", ""),
                     Program::Opencode => ("opencode", ""),
+                    Program::Cursor => ("Cursor CLI", ""),
                 };
                 ProgramChoice {
                     program: program_shown(program),
@@ -925,10 +927,12 @@ impl<F: Frontend> Presenter<F> {
                     crate::provider::Backend::Claude => model::Program::Claude,
                     crate::provider::Backend::Agy => model::Program::Agy,
                     crate::provider::Backend::Opencode => model::Program::Opencode,
+                    crate::provider::Backend::Cursor => model::Program::Cursor,
                 };
                 model::ProgramDefaultRow {
                     program,
                     label: entry.backend.program().to_owned(),
+                    writable: entry.writable,
                     loading: entry.loading,
                     models,
                     model_index: i32::try_from(model_index).unwrap_or(0),
@@ -1348,6 +1352,7 @@ fn program_shown(program: crate::provider::Program) -> model::Program {
         crate::provider::Program::ClaudeApiKey => model::Program::ClaudeApiKey,
         crate::provider::Program::Agy => model::Program::Agy,
         crate::provider::Program::Opencode => model::Program::Opencode,
+        crate::provider::Program::Cursor => model::Program::Cursor,
     }
 }
 

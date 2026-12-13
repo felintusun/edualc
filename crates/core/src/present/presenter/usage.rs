@@ -125,7 +125,7 @@ pub(super) fn limits_section(
     // The plan as Claude Code names it ("max"), its first letter raised: "Max plan".
     let plan = match backend {
         Backend::Claude => status.claude_subscription.as_str(),
-        Backend::Agy | Backend::Opencode => "",
+        Backend::Agy | Backend::Opencode | Backend::Cursor => "",
     };
     let note = plan.chars().next().map_or_else(String::new, |first| {
         let rest = plan.get(first.len_utf8()..).unwrap_or_default();

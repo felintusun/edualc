@@ -52,7 +52,9 @@ impl<F: Frontend> App<F> {
             // Trusted here: is it for Claude Code too, unless you said not to?
             let claude_code = match self.status.backend {
                 crate::provider::Backend::Claude => true,
-                crate::provider::Backend::Agy | crate::provider::Backend::Opencode => false,
+                crate::provider::Backend::Agy
+                | crate::provider::Backend::Opencode
+                | crate::provider::Backend::Cursor => false,
             };
             if claude_code
                 && trust::trusted_in_edualc(&cwd, &self.settings)

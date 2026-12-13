@@ -688,6 +688,9 @@ fn ProgramDefaultsSettings() -> Element {
                     edualc_core::present::model::Program::Opencode => {
                         edualc_core::provider::Backend::Opencode
                     }
+                    edualc_core::present::model::Program::Cursor => {
+                        edualc_core::provider::Backend::Cursor
+                    }
                 };
                 rsx! {
                     h4 { key: "{row.label}", class: "settings-heading spaced", "{row.label}" }
@@ -699,6 +702,7 @@ fn ProgramDefaultsSettings() -> Element {
                                 span { class: "label", "Model" }
                                 select {
                                     class: "field",
+                                    disabled: !row.writable,
                                     value: "{row.model_index}",
                                     onchange: move |event| {
                                         if let Ok(index) = event.value().parse::<usize>() {
@@ -719,6 +723,7 @@ fn ProgramDefaultsSettings() -> Element {
                                 span { class: "label", "Mode" }
                                 select {
                                     class: "field",
+                                    disabled: !row.writable,
                                     value: "{row.mode_index}",
                                     onchange: move |event| {
                                         if let Ok(index) = event.value().parse::<usize>() {

@@ -4,15 +4,15 @@ This page describes everything the window does.
 
 ## The programs it runs
 
-A session runs Claude Code, agy (Google's Antigravity CLI) or opencode; **New session** asks
-which. edualc offers only those on your PATH (Claude Code also where `CLAUDE_BIN` names it), as
+A session runs Claude Code, agy (Google's Antigravity CLI), opencode or Cursor's CLI
+(`cursor-agent`); **New session** asks which. edualc offers only those on your PATH (Claude Code also where `CLAUDE_BIN` names it), as
 its daemon finds them when the window connects: the others don't show in **New session**, **Clean
 up sessions**, the usage panel or settings. Settings → Doctor shows where each was found.
 Each is the same program you run in a terminal, with your rights, your sign-in and your
 settings (`~/.claude`, `~/.gemini`, opencode's own). edualc adds no sandbox of its own, and
 Claude Code's sandbox for its commands (bubblewrap) and Remote Control work as they do in a
-terminal. Some features need what only one program offers; [agy and opencode](#agy-and-opencode)
-lists what differs.
+terminal. Some features need what only one program offers; [agy, opencode and Cursor's
+CLI](#agy-opencode-and-cursors-cli) lists what differs.
 
 Claude in Chrome is on in a Claude Code session here when you turned it on by default
 (`claudeInChromeDefaultEnabled` in `.claude.json`), as in the terminal: edualc passes `--chrome`,
@@ -464,12 +464,12 @@ The settings are in six tabs:
   editor, and where `config.toml` and `state.json` are. **Open config.toml** opens it in your
   editor, from a window on the daemon's machine.
 
-## agy and opencode
+## agy, opencode and Cursor's CLI
 
-`edualc --backend agy DIR` or `--backend opencode` runs that program instead of Claude Code. In
-the window, **New session here**,
-**New session**, or **Ctrl+N** inside a project or session asks whether to start Claude Code, agy
-or opencode (on the start page, **Ctrl+N** opens New project). The window shows their sessions
+`edualc --backend agy DIR`, `--backend opencode` or `--backend cursor` runs that program instead
+of Claude Code. In the window, **New session here**,
+**New session**, or **Ctrl+N** inside a project or session asks whether to start Claude Code, agy,
+opencode or Cursor's CLI (on the start page, **Ctrl+N** opens New project). The window shows their sessions
 like Claude Code's: streamed text and thinking, tool cards, permission requests, and the model
 menu from the program. A tool card shows a call as the program describes it: its own title for
 the call, the files it works on, the change an edit makes, and what the call printed once the
@@ -513,6 +513,21 @@ edualc runs `opencode acp` in the project. Its sessions list, continue and fork 
 Code's, with the models and modes opencode offers. A session's history is shown as opencode
 replays it when the session opens; edualc keeps no copy. opencode doesn't report usage limits, and
 it has no shell commands (`!`) or side questions (`/btw`).
+
+On Windows a killed session ends every process its program started, Node behind opencode's and
+Cursor's launchers included; one that ends by itself, also when edualc ends an idle session,
+leaves what the program started on purpose, such as a dev server, running.
+
+### Cursor's CLI
+
+edualc runs `cursor-agent acp` in the project, as you signed in with `cursor-agent login`. Its
+sessions list and continue like opencode's, with the models and modes it offers; a session's
+history is shown as Cursor replays it, and edualc keeps no copy. Cursor keeps its default model in
+its own `cli-config.json`, so Settings shows it without changing it. Its CLI deletes no chat:
+**Clean up sessions** has it list and remove them, after you approve. It doesn't report usage
+limits, can't fork a session, and has no shell commands (`!`) or side questions (`/btw`). Its own
+questions and plans (`cursor/ask_question`, `cursor/create_plan`) aren't shown yet: edualc
+answers that it doesn't serve them.
 
 ## Look
 

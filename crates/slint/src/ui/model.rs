@@ -169,6 +169,7 @@ impl ToSlint for present::Program {
             Self::ClaudeApiKey => slint_ui::Program::ClaudeApiKey,
             Self::Agy => slint_ui::Program::Agy,
             Self::Opencode => slint_ui::Program::Opencode,
+            Self::Cursor => slint_ui::Program::Cursor,
         }
     }
 }
@@ -982,6 +983,7 @@ impl ToSlint for present::ProgramDefaultRow {
         slint_ui::ProgramDefaultRow {
             program: self.program.to_slint(images),
             label: self.label.to_slint(images),
+            writable: self.writable.to_slint(images),
             loading: self.loading.to_slint(images),
             models: self.models.to_slint(images),
             model_index: self.model_index.to_slint(images),

@@ -135,7 +135,9 @@ impl<F: Frontend> App<F> {
                 },
                 Acting::Desktop,
             ),
-            crate::provider::Backend::Agy | crate::provider::Backend::Opencode => {}
+            crate::provider::Backend::Agy
+            | crate::provider::Backend::Opencode
+            | crate::provider::Backend::Cursor => {}
         }
         self.change_settings(settings::Change::Trust(cwd));
         self.launch(resume, FolderConfiguration::Read);
@@ -218,6 +220,9 @@ impl<F: Frontend> App<F> {
             }
             crate::provider::Backend::Agy => {
                 "Started with this folder's settings: agy has no option to skip them."
+            }
+            crate::provider::Backend::Cursor => {
+                "Started with this folder's settings: Cursor's CLI has no option to skip them."
             }
         };
         self.chat.info(note);

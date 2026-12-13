@@ -12,6 +12,8 @@ use super::{Acting, App, Reading};
 pub(crate) struct ProgramDefaultState {
     pub backend: Backend,
     pub available: bool,
+    /// Whether a choice is written to the program's file (see [`ProgramDefaults::writable`]).
+    pub writable: bool,
     pub loading: bool,
     pub model: Option<String>,
     pub models: Vec<DefaultOption>,
@@ -25,6 +27,7 @@ impl ProgramDefaultState {
         Self {
             backend,
             available,
+            writable: false,
             loading: false,
             model: None,
             models: Vec::new(),
@@ -94,6 +97,7 @@ impl<F: Frontend> App<F> {
     pub(super) fn program_defaults_read(&mut self, defaults: ProgramDefaults) {
         if let Some(entry) = self.program_defaults.for_backend_mut(defaults.backend) {
             entry.available = defaults.available;
+            entry.writable = defaults.writable;
             entry.loading = false;
             entry.model = defaults.model;
             entry.models = defaults.models;
@@ -106,7 +110,11 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn set_program_default_model(&mut self, backend: Backend, index: usize) {
-        let Some(entry) = self.program_defaults.for_backend_mut(backend) else {
+        let Some(entry) = self
+            .program_defaults
+            .for_backend_mut(backend)
+            .filter(|entry| entry.writable)
+        else {
             return;
         };
         let next = if index == 0 {
@@ -131,7 +139,11 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn set_program_default_mode(&mut self, backend: Backend, index: usize) {
-        let Some(entry) = self.program_defaults.for_backend_mut(backend) else {
+        let Some(entry) = self
+            .program_defaults
+            .for_backend_mut(backend)
+            .filter(|entry| entry.writable)
+        else {
             return;
         };
         let next = if index == 0 {

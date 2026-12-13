@@ -58,6 +58,12 @@ fn provider_steps(backend: Backend) -> &'static str {
              - After I approve specific sessions, remove them with `opencode session delete <sessionID>` (which removes child sessions too).\n\
              - Do not edit or delete files under `~/.local/share/opencode` directly."
         }
+        Backend::Cursor => {
+            "How to inspect and clean up Cursor CLI sessions:\n\
+             - Run `cursor-agent ls` to see this project's chats, or read them where Cursor keeps them: `chats/<MD5 of the project's absolute path>/<chat id>/store.db` in Cursor's config folder (`$CURSOR_CONFIG_DIR`, else `~/.cursor`).\n\
+             - Each chat's transcript, notes and large tool output are under `projects/<the project's path, non-alphanumerics as dashes>/` (`agent-transcripts/`, `agent-notes/`, `agent-tools/`) in Cursor's data folder (`$CURSOR_DATA_DIR`, else `~/.cursor`).\n\
+             - Cursor's CLI has no command to delete a chat. For each chat I approve removing, list every file and folder that belongs to it first, then remove them together; leave anything you can't tie to an approved chat."
+        }
         Backend::Claude => {
             "How to inspect and clean up Claude Code sessions:\n\
              - Inspect this project's saved transcripts under `~/.claude/projects/`.\n\
@@ -91,6 +97,10 @@ mod tests {
         assert!(opencode.contains("opencode session list --format json"));
         assert!(opencode.contains("opencode session delete"));
         assert!(opencode.contains("Never modify or delete any currently running session."));
+
+        let cursor = prompt(Backend::Cursor, folder, &[]);
+        assert!(cursor.contains("Cursor CLI sessions"));
+        assert!(cursor.contains("CURSOR_CONFIG_DIR"));
 
         let claude = prompt(Backend::Claude, folder, &running);
         assert!(claude.contains("cleanupPeriodDays"));

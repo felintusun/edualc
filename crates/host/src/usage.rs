@@ -41,6 +41,8 @@ fn program_path(backend: Backend) -> Option<PathBuf> {
         Backend::Claude => find_executable(&claude::program()),
         Backend::Agy => find_executable(OsStr::new("agy")),
         Backend::Opencode => find_executable(OsStr::new("opencode")),
+        // Cursor's installer puts `agent` beside it, a name other CLIs take too.
+        Backend::Cursor => find_executable(OsStr::new("cursor-agent")),
     }
 }
 
@@ -69,6 +71,9 @@ pub(crate) async fn query(backend: Backend, cwd: Option<PathBuf>) -> ProviderUsa
         Backend::Claude => query_claude(dir).await,
         Backend::Agy => query_agy(dir).await,
         Backend::Opencode => ProviderUsage::noted("opencode doesn't report usage or plan limits."),
+        Backend::Cursor => {
+            ProviderUsage::noted("Cursor's CLI doesn't report usage or plan limits to edualc.")
+        }
     }
 }
 

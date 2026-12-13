@@ -24,6 +24,7 @@ const AGY_START: &str = "mcp_edualc_start_session";
 pub(crate) enum Agent {
     Agy,
     Opencode,
+    Cursor,
 }
 
 impl Agent {
@@ -32,6 +33,8 @@ impl Agent {
         match self {
             Self::Agy => "agy",
             Self::Opencode => "opencode",
+            // Its installer puts `agent` beside it, a name other CLIs take too.
+            Self::Cursor => "cursor-agent",
         }
     }
 
@@ -39,7 +42,7 @@ impl Agent {
     fn arguments(self) -> &'static [&'static str] {
         match self {
             Self::Agy => &["acp", "--disable-telemetry"],
-            Self::Opencode => &["acp"],
+            Self::Opencode | Self::Cursor => &["acp"],
         }
     }
 
@@ -48,6 +51,7 @@ impl Agent {
         match self {
             Self::Agy => "install it from antigravity.google",
             Self::Opencode => "install it from opencode.ai",
+            Self::Cursor => "install it from cursor.com/cli",
         }
     }
 
@@ -55,7 +59,7 @@ impl Agent {
     /// edualc can continue it.
     pub(super) fn loads_sessions(self) -> bool {
         match self {
-            Self::Agy | Self::Opencode => true,
+            Self::Agy | Self::Opencode | Self::Cursor => true,
         }
     }
 
@@ -68,6 +72,7 @@ impl Agent {
         match self {
             Self::Agy => crate::provider::Backend::Agy,
             Self::Opencode => crate::provider::Backend::Opencode,
+            Self::Cursor => crate::provider::Backend::Cursor,
         }
     }
 
@@ -76,7 +81,7 @@ impl Agent {
     pub(super) fn keeps_subagents(self) -> bool {
         match self {
             Self::Agy => true,
-            Self::Opencode => false,
+            Self::Opencode | Self::Cursor => false,
         }
     }
 
@@ -85,7 +90,7 @@ impl Agent {
     pub(super) fn quotas_arguments(self) -> Option<&'static [&'static str]> {
         match self {
             Self::Agy => Some(&["-p", "/usage", "--output-format", "json"]),
-            Self::Opencode => None,
+            Self::Opencode | Self::Cursor => None,
         }
     }
 
@@ -99,7 +104,7 @@ impl Agent {
     /// sends the working folder first.
     pub(super) fn early_arguments(self) -> &'static [&'static str] {
         match self {
-            Self::Agy => &[],
+            Self::Agy | Self::Cursor => &[],
             Self::Opencode => &["cwd"],
         }
     }
@@ -153,8 +158,10 @@ impl Agent {
                     _ => None,
                 }
             }
-            // Its question, to-do list and subagents are read by the translator's names.
-            Self::Opencode => None,
+            // opencode's question, to-do list and subagents are read by the translator's names;
+            // Cursor's question and plan come as methods of its own (`cursor/ask_question`,
+            // `cursor/create_plan`), not as tool calls.
+            Self::Opencode | Self::Cursor => None,
         }
     }
 
@@ -169,7 +176,7 @@ impl Agent {
                         || error.message.contains("not logged into Antigravity")
                         || error.message.contains("Authentication required")
                 }
-                Self::Opencode => false,
+                Self::Opencode | Self::Cursor => false,
             }
     }
 }

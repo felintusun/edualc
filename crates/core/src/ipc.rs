@@ -159,7 +159,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 75;
+pub const PROTOCOL: u32 = 76;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -612,6 +612,9 @@ pub struct DefaultOption {
 pub struct ProgramDefaults {
     pub backend: crate::provider::Backend,
     pub available: bool,
+    /// Whether edualc writes the defaults you pick to the program's file; a program that keeps
+    /// them in a form of its own (Cursor's CLI) is shown, not changed.
+    pub writable: bool,
     pub model: Option<String>,
     pub models: Vec<DefaultOption>,
     pub mode: Option<String>,

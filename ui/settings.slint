@@ -585,6 +585,7 @@ export component SettingsPanel inherits Rectangle {
                                         heading: row.label + " default model";
                                         icon: @image-url("@lucide/sparkles.svg");
                                         max-width: 18rem;
+                                        enabled: row.writable;
                                         model: row.models;
                                         current-index: row.model-index;
                                         selected(index) => {
@@ -600,6 +601,7 @@ export component SettingsPanel inherits Rectangle {
                                         heading: row.label + " default mode";
                                         icon: @image-url("@lucide/shield.svg");
                                         max-width: 18rem;
+                                        enabled: row.writable;
                                         model: row.modes;
                                         current-index: row.mode-index;
                                         selected(index) => {

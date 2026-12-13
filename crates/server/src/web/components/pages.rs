@@ -553,6 +553,7 @@ fn program_choice(program: Program) -> (&'static str, &'static str, &'static str
         ),
         Program::Agy => ("new-program-agy", "agy", ""),
         Program::Opencode => ("new-program-opencode", "opencode", ""),
+        Program::Cursor => ("new-program-cursor", "Cursor CLI", ""),
     }
 }
 
@@ -664,6 +665,7 @@ fn CleanUp(onclose: EventHandler<()>) -> Element {
                 Program::Claude | Program::ClaudeApiKey => edualc_core::provider::Backend::Claude,
                 Program::Agy => edualc_core::provider::Backend::Agy,
                 Program::Opencode => edualc_core::provider::Backend::Opencode,
+                Program::Cursor => edualc_core::provider::Backend::Cursor,
             };
             view.act(Action::CleanUpSessions(backend));
         }

@@ -1036,6 +1036,21 @@ pub struct OpencodeUserSettings {
     pub default_agent: Option<String>,
 }
 
+/// What edualc reads of Cursor's CLI `cli-config.json`: the default model, an object Cursor CLI
+/// 2026.12.10 writes itself (`model.modelId` beside its names and `hasChangedDefaultModel`).
+#[derive(Debug, Default, Deserialize)]
+pub struct CursorCliConfig {
+    #[serde(default)]
+    pub model: Option<CursorModel>,
+}
+
+/// A model as Cursor's CLI keeps it in `cli-config.json`.
+#[derive(Debug, Default, Deserialize)]
+pub struct CursorModel {
+    #[serde(default, rename = "modelId")]
+    pub model_id: Option<String>,
+}
+
 /// One agent returned by `opencode debug agents`.
 #[derive(Debug, Default, Deserialize)]
 pub struct OpencodeAgentInfo {

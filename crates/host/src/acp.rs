@@ -377,7 +377,8 @@ async fn starting(
                 .ok_or_else(|| Error::NoConversation(agent, id.clone()))?;
             let start = match agent {
                 Agent::Agy => Start::Resume(conversation),
-                Agent::Opencode => Start::ResumeReplay(conversation),
+                // Their histories edualc doesn't read: `session/load` replays them.
+                Agent::Opencode | Agent::Cursor => Start::ResumeReplay(conversation),
             };
             Ok((id, start))
         }

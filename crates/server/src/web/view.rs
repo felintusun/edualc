@@ -142,6 +142,7 @@ impl View {
             model::Program::ClaudeApiKey => (Backend::Claude, SignInWith::ApiKey),
             model::Program::Agy => (Backend::Agy, SignInWith::Account),
             model::Program::Opencode => (Backend::Opencode, SignInWith::Account),
+            model::Program::Cursor => (Backend::Cursor, SignInWith::Account),
         };
         self.act(Action::NewSession(backend, sign_in));
     }

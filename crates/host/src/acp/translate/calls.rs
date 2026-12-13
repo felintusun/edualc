@@ -409,6 +409,8 @@ fn extra_tool(agent: Agent, name: &str, call: &ToolCall, raw: &Value) -> Option<
     match agent {
         Agent::Agy => agy_extra_tool(name, call, raw),
         Agent::Opencode => opencode_extra_tool(name, call, raw),
+        // Its tools are drawn from ACP's tool kinds alone, until a run shows names of its own.
+        Agent::Cursor => None,
     }
 }
 

@@ -223,7 +223,11 @@ fn spawn_acp(
             crate::provider::Backend::Opencode => {
                 command.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
             }
-            crate::provider::Backend::Claude | crate::provider::Backend::Agy => {}
+            // agy and Cursor's CLI have no option to leave them out; Claude Code isn't started
+            // here.
+            crate::provider::Backend::Claude
+            | crate::provider::Backend::Agy
+            | crate::provider::Backend::Cursor => {}
         }
     }
     for variable in INHERITED_SESSION {

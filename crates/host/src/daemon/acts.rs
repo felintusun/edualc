@@ -126,6 +126,9 @@ pub(super) async fn delete_session(
         Backend::Opencode => acp::delete_session(acp::Agent::Opencode, &session)
             .await
             .map_err(|error| ActFailure::DeleteSession(error.to_string())),
+        Backend::Cursor => Err(ActFailure::DeleteSession(
+            "Cursor's CLI has no command to delete a chat; use Clean up instead.".to_owned(),
+        )),
     };
     if result.is_ok() {
         files::invalidate_catalog(&catalog).await;

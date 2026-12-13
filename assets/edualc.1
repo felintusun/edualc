@@ -12,15 +12,15 @@ edualc \- Native desktop window for coding agents: Claude Code, agy and opencode
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
-A native desktop window for coding agents: Claude Code, agy and opencode.
+A native desktop window for coding agents: Claude Code, agy, opencode and Cursor\*(Aqs CLI.
 .PP
-Its arguments work like claude\*(Aqs own: the folder to work in, the model, a session to continue, and a first prompt. It needs the program it runs on the PATH: claude (Claude Code) by default, agy or opencode with \-\-backend.
+Its arguments work like claude\*(Aqs own: the folder to work in, the model, a session to continue, and a first prompt. It needs the program it runs on the PATH: claude (Claude Code) by default, agy, opencode or cursor\-agent with \-\-backend.
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH OPTIONS
 .TP
 \fB\-\-backend\fR \fI<PROGRAM>\fR [default: claude]
-The program to work with: claude (Claude Code), agy (Google\*(Aqs Antigravity CLI), or opencode
+The program to work with: claude (Claude Code), agy (Google\*(Aqs Antigravity CLI), opencode, or cursor (Cursor\*(Aqs CLI, cursor\-agent)
 .br
 
 .br
@@ -32,10 +32,12 @@ claude
 agy
 .IP \(bu 2
 opencode
+.IP \(bu 2
+cursor
 .RE
 .TP
 \fB\-m\fR, \fB\-\-model\fR \fI<MODEL>\fR
-The model: for claude an alias such as sonnet, or a full name; for agy a name that `agy models` lists; for opencode one it offers once it runs
+The model: for claude an alias such as sonnet, or a full name; for agy a name that `agy models` lists; for opencode one it offers once it runs; for cursor one that `cursor\-agent \-\-list\-models` lists
 .TP
 \fB\-\-permission\-mode\fR \fI<MODE>\fR
 The permission mode to start in
