@@ -90,10 +90,8 @@ pub struct Offered {
 
 impl Offered {
     /// Serves the connections the service takes, over TLS, for as long as it is offered.
-    pub async fn serve(mut self, tls: rustls::ServerConfig, access: Access) {
-        while let Some(socket) = self.incoming.recv().await {
-            accept(socket, &tls, &access);
-        }
+    pub async fn serve(self, tls: rustls::ServerConfig, access: Access) {
+        crate::net::stream::serve_streams(self.incoming, tls, access, prepare).await;
     }
 }
 
@@ -160,8 +158,8 @@ fn send_connections(
     Ok(())
 }
 
-/// Carries a connected socket as a window's line.
-fn accept(socket: StreamSocket, tls: &rustls::ServerConfig, access: &Access) {
+/// Prepares a connected socket to carry a window's line over TLS.
+fn prepare(socket: StreamSocket) -> Option<edualc_core::ipc::bluetooth::RfcommStream> {
     let peer = socket
         .Information()
         .and_then(|information| information.RemoteHostName())
@@ -174,15 +172,10 @@ fn accept(socket: StreamSocket, tls: &rustls::ServerConfig, access: &Access) {
         }
     }
     match edualc_core::ipc::bluetooth::bridge(socket) {
-        Ok(stream) => {
-            tokio::spawn(crate::net::stream::carry_stream(
-                stream,
-                tls.clone(),
-                access.clone(),
-            ));
-        }
+        Ok(stream) => Some(stream),
         Err(error) => {
             tracing::warn!(%error, "couldn't prepare incoming Bluetooth RFCOMM socket");
+            None
         }
     }
 }

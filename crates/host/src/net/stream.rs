@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_rustls::LazyConfigAcceptor;
 
@@ -17,6 +18,8 @@ use crate::ipc::{
 
 /// How long a stream has for its TLS handshake.
 const HANDSHAKE: Duration = Duration::from_secs(15);
+/// How many stream handshakes and openings are under way at once.
+const MOST_HANDSHAKES: usize = 16;
 /// How long a stream has to say its opening after TLS completes.
 const AUTH_WITHIN: Duration = Duration::from_secs(5);
 /// Maximum size of the opening's frame.
@@ -27,9 +30,68 @@ const SILENT: Duration = Duration::from_secs(45);
 /// Read buffer size for incoming TLS chunks.
 const READ_BUFFER: usize = 16 * 1024;
 
+/// A stream whose TLS handshake and opening succeeded, ready to be handed to the daemon.
+struct OpenedStream<S> {
+    secured: tokio_rustls::server::TlsStream<S>,
+    leftover: Vec<u8>,
+    admitted: Admitted,
+}
+
+/// Serves incoming raw byte streams (such as Bluetooth RFCOMM) over TLS, bounding how many
+/// unauthenticated handshakes and openings run at once to [`MOST_HANDSHAKES`]. Once admitted,
+/// each line runs on a task of its own.
+pub async fn serve_streams<I, S>(
+    mut incoming: mpsc::Receiver<I>,
+    tls: rustls::ServerConfig,
+    access: Access,
+    mut prepare: impl FnMut(I) -> Option<S>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let mut shaking: JoinSet<Option<OpenedStream<S>>> = JoinSet::new();
+    loop {
+        tokio::select! {
+            connection = incoming.recv() => match connection {
+                Some(raw) if shaking.len() < MOST_HANDSHAKES => {
+                    if let Some(stream) = prepare(raw) {
+                        shaking.spawn(handshake_and_open(stream, tls.clone(), access.clone()));
+                    }
+                }
+                Some(_raw) => {
+                    tracing::warn!("too many stream handshakes: dropped");
+                }
+                None => return,
+            },
+            Some(done) = shaking.join_next() => match done {
+                Ok(Some(opened)) => {
+                    tokio::spawn(carry_opened(opened, access.clone()));
+                }
+                Ok(None) => {}
+                Err(error) => tracing::error!(%error, "a stream handshake's task failed"),
+            },
+        }
+    }
+}
+
 /// Runs the TLS handshake and takes the opening; then carries a line let in until it closes,
 /// goes silent or its device is forgotten, or tells a device that joined.
+#[cfg(test)]
 pub async fn carry_stream<S>(stream: S, tls: rustls::ServerConfig, access: Access)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    if let Some(opened) = handshake_and_open(stream, tls, access.clone()).await {
+        carry_opened(opened, access).await;
+    }
+}
+
+/// Runs the TLS handshake and handles the opening frame; returns the admitted stream when a
+/// paired device is let in, or `None` once pairing, joining, or refusal is finished.
+async fn handshake_and_open<S>(
+    stream: S,
+    tls: rustls::ServerConfig,
+    access: Access,
+) -> Option<OpenedStream<S>>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -43,11 +105,11 @@ where
         Ok(Ok(secured)) => secured,
         Ok(Err(error)) => {
             tracing::debug!(%error, "a stream TLS handshake failed");
-            return;
+            return None;
         }
         Err(_late) => {
             tracing::debug!("a stream TLS handshake took too long");
-            return;
+            return None;
         }
     };
     let mut leftover = Vec::new();
@@ -62,7 +124,7 @@ where
         Entry::In(admitted) => {
             if proof && let Err(error) = tell(&mut secured, &Admission::In).await {
                 tracing::info!(%error, "a device let in was gone before it was told");
-                return;
+                return None;
             }
             admitted
         }
@@ -76,7 +138,7 @@ where
                 Err(error) => tracing::warn!(%error, "a device that joined can't be told"),
             }
             hang_up(secured).await;
-            return;
+            return None;
         }
         Entry::Pairing(pairing) => {
             // A window waits for edualcd's answer before it says more.
@@ -86,14 +148,14 @@ where
                 tracing::info!("a pairing device said more than its opening");
             }
             hang_up(secured).await;
-            return;
+            return None;
         }
         Entry::NotPairing(refused) => {
             if let Err(error) = tell(&mut secured, &PairAnswer::Refused(refused)).await {
                 tracing::debug!(%error, "a device refused a pairing was gone before it was told");
             }
             hang_up(secured).await;
-            return;
+            return None;
         }
         Entry::Refused => {
             tracing::info!("a stream line refused: neither a device's proof nor a join code");
@@ -101,9 +163,25 @@ where
                 tracing::debug!(%error, "a refused device was gone before it was told");
             }
             hang_up(secured).await;
-            return;
+            return None;
         }
     };
+    Some(OpenedStream {
+        secured,
+        leftover,
+        admitted,
+    })
+}
+
+async fn carry_opened<S>(opened: OpenedStream<S>, access: Access)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let OpenedStream {
+        secured,
+        leftover,
+        admitted,
+    } = opened;
     let (line, asks, says) = Line::pair_for(admitted.caller());
     if !access.admit(line).await {
         tracing::debug!("the daemon takes no lines");
@@ -565,5 +643,38 @@ mod tests {
             matches!(refused, Err(client_stream::Error::Refused)),
             "{refused:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn too_many_stalled_stream_handshakes_are_dropped() {
+        let served = Served::new("stream-cap");
+        let (tx, rx) = mpsc::channel(MOST_HANDSHAKES + 4);
+        let server = tokio::spawn(serve_streams(
+            rx,
+            served.tls.clone(),
+            served.access.clone(),
+            Some,
+        ));
+        let mut held = Vec::new();
+        for _ in 0..MOST_HANDSHAKES {
+            let (client, server_end) = tokio::io::duplex(256);
+            tx.send(server_end).await.expect("queued");
+            held.push(client);
+        }
+        // Let the server take all MOST_HANDSHAKES stalled connections into its JoinSet.
+        for _ in 0..=MOST_HANDSHAKES {
+            tokio::task::yield_now().await;
+        }
+        let (mut overflow, server_end) = tokio::io::duplex(256);
+        tx.send(server_end).await.expect("queued overflow");
+        let mut buf = [0u8; 8];
+        let read = tokio::time::timeout(Duration::from_secs(2), overflow.read(&mut buf))
+            .await
+            .expect("overflow dropped immediately")
+            .expect("eof");
+        assert_eq!(read, 0);
+        drop(tx);
+        drop(held);
+        server.await.expect("server stopped");
     }
 }

@@ -86,21 +86,17 @@ pub struct Offered {
 
 impl Offered {
     /// Serves the connections BlueZ hands the profile, over TLS, for as long as it is registered.
-    pub async fn serve(mut self, tls: rustls::ServerConfig, access: Access) {
-        while let Some(fd) = self.incoming.recv().await {
+    pub async fn serve(self, tls: rustls::ServerConfig, access: Access) {
+        crate::net::stream::serve_streams(self.incoming, tls, access, |fd| {
             match rfcomm_stream(fd) {
-                Ok(stream) => {
-                    tokio::spawn(crate::net::stream::carry_stream(
-                        stream,
-                        tls.clone(),
-                        access.clone(),
-                    ));
-                }
+                Ok(stream) => Some(stream),
                 Err(error) => {
                     tracing::warn!(%error, "couldn't prepare incoming Bluetooth RFCOMM socket");
+                    None
                 }
             }
-        }
+        })
+        .await;
     }
 }
 
