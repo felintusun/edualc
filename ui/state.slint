@@ -466,6 +466,9 @@ export global Side {
 export global Nav {
     // The name the window paired with edualcd's machine as; empty on that machine itself.
     in property <string> machine;
+    // The paired machine has colours of its own, chosen in this window.
+    in property <bool> machine-look;
+    callback use-usual-look;
     in property <PlaceView> view: PlaceView.start;
     in property <string> project-name;
     in property <string> project-folder;

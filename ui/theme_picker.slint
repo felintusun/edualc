@@ -1,7 +1,8 @@
 // The colour theme and dark/light appearance popover, anchored below the top bar's palette button.
 
 import { Appearance, Look, Theme } from "theme.slint";
-import { Bevel, Caption, Icon, Pressable } from "widgets.slint";
+import { Bevel, Caption, Icon, Pressable, TextButton } from "widgets.slint";
+import { Nav } from "state.slint";
 
 component ModeButton inherits Pressable {
     in property <Appearance> mode;
@@ -164,6 +165,20 @@ export component ThemePicker inherits VerticalLayout {
     Rectangle {
         height: 1px;
         background: Theme.divider;
+    }
+    // A window on a paired machine chooses that machine's colours, so you see where you are.
+    if Nav.machine != "": HorizontalLayout {
+        spacing: Theme.space-s;
+        Caption {
+            text: "Colours for " + Nav.machine;
+            color: Theme.text-tertiary;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if Nav.machine-look: TextButton {
+            text: "Use your usual";
+            clicked => { Nav.use-usual-look(); }
+        }
     }
     Flickable {
         vertical-stretch: 1;

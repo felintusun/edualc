@@ -1328,6 +1328,11 @@ impl<F: Frontend> Presenter<F> {
         name.clone_into(&mut self.nav.machine);
     }
 
+    /// Says whether the paired machine this window reaches has colours of its own.
+    pub(crate) fn set_machine_look(&mut self, own: bool) {
+        self.nav.machine_look = own;
+    }
+
     pub fn render_nav(
         &mut self,
         view: PlaceView,

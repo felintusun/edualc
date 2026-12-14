@@ -929,6 +929,7 @@ pub struct Side {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Nav {
     pub machine: String,
+    pub machine_look: bool,
     pub view: PlaceView,
     pub project_name: String,
     pub project_folder: String,

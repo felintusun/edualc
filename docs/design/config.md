@@ -1,6 +1,6 @@
 # Window settings and edualcd's settings in one config.toml
 
-Status: decided 2026-12-14, not built yet.
+Status: decided and built 2026-12-14. The page in a browser keeps no window settings yet.
 
 ## Where it stands
 

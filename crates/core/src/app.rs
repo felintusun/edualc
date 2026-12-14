@@ -603,8 +603,10 @@ pub enum Action {
     /// Opens the session's worktree in this window.
     OpenWorktree,
     Zoom(Zoom),
-    /// Sets the window's colour theme.
+    /// Sets the window's colour theme; in a window on a paired machine, that machine's.
     ChooseLook(settings::Look),
+    /// Gives a window on a paired machine the colours of every other window again.
+    UseUsualLook,
     /// Sets whether dark/light follows the desktop or stays dark or light.
     ChooseAppearance(settings::Appearance),
     /// Colours the code again, after the look or the desktop's dark or light changed.
@@ -1648,8 +1650,17 @@ impl<F: Frontend> App<F> {
         app
     }
 
+    /// Returns the colours chosen for the paired machine this window reaches, if any were.
+    fn machine_look(&self) -> Option<settings::Look> {
+        match &self.reached {
+            Reached::ThisMachine(_) => None,
+            Reached::Paired(machine) => self.settings.machine_looks.get(machine).copied(),
+        }
+    }
+
     /// Shows the settings as they are now, everywhere they are shown.
     fn show_settings(&mut self) {
+        let machine_look = self.machine_look();
         let settings = &self.settings;
         let view = &mut self.view;
         let projects_dir = settings
@@ -1660,7 +1671,8 @@ impl<F: Frontend> App<F> {
         view.set_composer_height(settings.composer_height_px);
         view.set_new_projects_in(&projects_dir);
         view.set_new_project_parent(&projects_dir);
-        view.set_look(settings.look);
+        view.set_look(machine_look.unwrap_or(settings.look));
+        view.set_machine_look(machine_look.is_some());
         view.set_appearance(settings.appearance);
         view.set_send_key(settings.send_with);
         view.set_peer_messages(settings.peer_messages);
@@ -2287,9 +2299,29 @@ impl<F: Frontend> App<F> {
                 self.change_settings(settings::Change::ZoomPercent(self.settings.zoom_percent));
             }
             Action::ChooseLook(look) => {
-                self.settings.look = look;
                 self.view.set_look(look);
-                self.change_settings(settings::Change::Look(look));
+                match &self.reached {
+                    Reached::ThisMachine(_) => self.change_settings(settings::Change::Look(look)),
+                    Reached::Paired(machine) => {
+                        let machine = machine.clone();
+                        self.view.set_machine_look(true);
+                        self.change_settings(settings::Change::MachineLook {
+                            machine,
+                            look: Some(look),
+                        });
+                    }
+                }
+            }
+            Action::UseUsualLook => {
+                if let Reached::Paired(machine) = &self.reached {
+                    let machine = machine.clone();
+                    self.view.set_look(self.settings.look);
+                    self.view.set_machine_look(false);
+                    self.change_settings(settings::Change::MachineLook {
+                        machine,
+                        look: None,
+                    });
+                }
             }
             Action::ChooseAppearance(appearance) => {
                 self.settings.appearance = appearance;
@@ -2993,7 +3025,20 @@ pub enum Reached {
 }
 
 /// The name a window paired with another machine's edualcd as.
-#[derive(Debug, Clone, PartialEq, Eq, derive_more::Display, derive_more::From)]
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    derive_more::Display,
+    derive_more::From,
+)]
+#[serde(transparent)]
 pub struct MachineName(String);
 
 impl Desktop {
@@ -6168,6 +6213,42 @@ mod tests {
             test.app.settings.trusted_folders,
             [PathBuf::from("/work/app")]
         );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_window_on_a_paired_machine_chooses_that_machines_colours() {
+        let desktop = MachineName::from("desktop".to_owned());
+        let mut test = TestApp::start_on(
+            None,
+            Settings::default(),
+            Vec::new(),
+            Reached::Paired(desktop.clone()),
+        );
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        test.drain_seats();
+
+        test.send(Event::Action(Action::ChooseLook(settings::Look::Nord)));
+        assert_eq!(
+            test.drain_seats(),
+            [Seat::KeepSetting(settings::Change::MachineLook {
+                machine: desktop.clone(),
+                look: Some(settings::Look::Nord),
+            })]
+        );
+        assert_eq!(test.app.settings.look, settings::Look::default());
+        assert!(test.latest_nav().machine_look);
+
+        test.send(Event::Action(Action::UseUsualLook));
+        assert_eq!(
+            test.drain_seats(),
+            [Seat::KeepSetting(settings::Change::MachineLook {
+                machine: desktop,
+                look: None,
+            })]
+        );
+        assert!(test.app.settings.machine_looks.is_empty());
+        assert!(!test.latest_nav().machine_look);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

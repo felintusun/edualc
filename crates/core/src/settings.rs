@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::app::MachineName;
 use crate::cjk::CjkLanguage;
 use crate::editor::Editor;
 use crate::ids::SessionId;
@@ -86,6 +87,9 @@ pub struct Settings {
     /// The sessions you have open, in the order you opened them. One stays until you close it,
     /// whether its process runs or not, so the start page lists it after a restart too.
     pub open_sessions: Vec<OpenSession>,
+    /// The colours chosen for a window reaching a paired machine, by the name it was paired as;
+    /// one with none has `look`.
+    pub machine_looks: BTreeMap<MachineName, Look>,
 }
 
 /// Which optional speech string a [`Settings::speech_text`] entry holds.
@@ -229,6 +233,7 @@ impl Default for Settings {
             show_all_projects: false,
             recent_projects: Vec::new(),
             open_sessions: Vec::new(),
+            machine_looks: BTreeMap::new(),
         }
     }
 }
@@ -405,6 +410,11 @@ pub enum Change {
     KeepOpen(OpenSession),
     /// A session you closed: off the list of open ones.
     Close(SessionId),
+    /// The colours of a window reaching `machine`; `None` for those of every other window.
+    MachineLook {
+        machine: MachineName,
+        look: Option<Look>,
+    },
 }
 
 /// How many folders opened or created are kept; the oldest go first.
@@ -434,7 +444,8 @@ impl Change {
             | Self::SttLanguage(_)
             | Self::SttDomain(_)
             | Self::SttCommand(_)
-            | Self::ProjectSort(_) => true,
+            | Self::ProjectSort(_)
+            | Self::MachineLook { .. } => true,
             Self::ComposerHeight(_)
             | Self::NewProjectsIn(_)
             | Self::Trust(_)
@@ -477,8 +488,10 @@ impl Settings {
             stt_domain,
             speech_text,
             project_sort,
+            machine_looks,
             ..
         } = local;
+        self.machine_looks.clone_from(machine_looks);
         self.zoom_percent = *zoom_percent;
         self.look = *look;
         self.appearance = *appearance;
@@ -578,6 +591,18 @@ impl Settings {
                 }
             }
             Change::Close(session) => self.open_sessions.retain(|kept| kept.session != session),
+            Change::MachineLook {
+                machine,
+                look: Some(look),
+            } => {
+                self.machine_looks.insert(machine, look);
+            }
+            Change::MachineLook {
+                machine,
+                look: None,
+            } => {
+                self.machine_looks.remove(&machine);
+            }
         }
     }
 }
@@ -610,6 +635,17 @@ struct Config {
     stt_domain: SttDomain,
     stt_command: Option<String>,
     project_sort: ProjectSort,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    servers: BTreeMap<MachineName, Server>,
+}
+
+/// What `config.toml` holds for a window reaching a paired machine, under `[servers.NAME]`.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Server {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    look: Option<Look>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -646,6 +682,11 @@ impl From<&Settings> for Config {
             stt_domain: settings.stt_domain,
             stt_command: settings.stt_command().map(str::to_owned),
             project_sort: settings.project_sort,
+            servers: settings
+                .machine_looks
+                .iter()
+                .map(|(machine, look)| (machine.clone(), Server { look: Some(*look) }))
+                .collect(),
         }
     }
 }
@@ -677,6 +718,7 @@ enum ConfigKey {
     SttDomain,
     SttCommand,
     ProjectSort,
+    Servers,
 }
 
 /// What `state.json` holds: what edualc keeps for itself.
@@ -752,6 +794,11 @@ impl Settings {
             show_all_projects: state.show_all_projects,
             recent_projects: state.recent_projects,
             open_sessions: state.open_sessions,
+            machine_looks: config
+                .servers
+                .into_iter()
+                .filter_map(|(machine, server)| server.look.map(|look| (machine, look)))
+                .collect(),
         };
         settings.set_speech_value(SpeechText::TtsVoice, config.tts_voice);
         settings.set_speech_value(SpeechText::TtsCommand, config.tts_command);
@@ -790,6 +837,7 @@ impl Change {
             Self::SttDomain(_) => Some(ConfigKey::SttDomain),
             Self::SttCommand(_) => Some(ConfigKey::SttCommand),
             Self::ProjectSort(_) => Some(ConfigKey::ProjectSort),
+            Self::MachineLook { .. } => Some(ConfigKey::Servers),
             Self::ComposerHeight(_)
             | Self::Trust(_)
             | Self::NotForClaudeCode(_)
@@ -890,6 +938,7 @@ impl From<Legacy> for Settings {
             show_all_projects: legacy.show_all_projects,
             recent_projects: legacy.recent_projects,
             open_sessions: Vec::new(),
+            machine_looks: BTreeMap::new(),
         }
     }
 }
@@ -1120,26 +1169,56 @@ fn change_at(paths: &Paths, change: Change) -> Result<Settings, Error> {
 }
 
 /// Puts `key` in `doc` as `config` has it, or takes it out if `config` has none, keeping the
-/// comments around it.
+/// comments around a value. A table (`[servers]`) is written anew whole.
 #[cfg(not(target_arch = "wasm32"))]
 fn set_key(doc: &mut toml_edit::DocumentMut, key: ConfigKey, config: &Config) -> Result<(), Error> {
     let name: &'static str = key.into();
     let mut fresh = toml_edit::ser::to_document(config).map_err(Error::EncodeToml)?;
-    match fresh.remove(name).and_then(|item| item.into_value().ok()) {
-        Some(mut value) => match doc.get_mut(name).and_then(toml_edit::Item::as_value_mut) {
-            Some(written) => {
-                *value.decor_mut() = written.decor().clone();
-                *written = value;
+    match fresh.remove(name).map(as_tables) {
+        Some(toml_edit::Item::Value(mut value)) => {
+            match doc.get_mut(name).and_then(toml_edit::Item::as_value_mut) {
+                Some(written) => {
+                    *value.decor_mut() = written.decor().clone();
+                    *written = value;
+                }
+                None => {
+                    doc.insert(name, toml_edit::Item::Value(value));
+                }
             }
-            None => {
-                doc.insert(name, toml_edit::Item::Value(value));
-            }
-        },
+        }
+        Some(item) => {
+            doc.insert(name, item);
+        }
         None => {
             doc.remove(name);
         }
     }
     Ok(())
+}
+
+/// Returns `item` with its inline tables written as tables, `[servers.desktop]` as the docs
+/// show it rather than `servers = { desktop = { … } }`.
+#[cfg(not(target_arch = "wasm32"))]
+fn as_tables(item: toml_edit::Item) -> toml_edit::Item {
+    match item {
+        toml_edit::Item::Value(toml_edit::Value::InlineTable(inline)) => {
+            let mut table = inline.into_table();
+            let names: Vec<String> = table.iter().map(|(name, _)| name.to_owned()).collect();
+            for name in names {
+                if let Some(inner) = table.remove(&name) {
+                    table.insert(&name, as_tables(inner));
+                }
+            }
+            // A table of tables alone gets no header of its own.
+            let only_tables = table.iter().all(|(_, inner)| inner.is_table());
+            table.set_implicit(only_tables);
+            toml_edit::Item::Table(table)
+        }
+        other @ (toml_edit::Item::None
+        | toml_edit::Item::Value(_)
+        | toml_edit::Item::Table(_)
+        | toml_edit::Item::ArrayOfTables(_)) => other,
+    }
 }
 
 /// Returns `lock` opened and locked, for as long as it is held.
@@ -1390,6 +1469,31 @@ zoom_percent = 120
         assert_eq!(
             load_at(&paths).expect("reloads").into_settings(),
             Settings::default()
+        );
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
+    }
+
+    #[test]
+    fn a_machines_look_is_kept_under_its_name_until_taken_back() {
+        let (dir, paths) = scratch("machine-looks");
+        let desktop = MachineName::from("desktop".to_owned());
+        let look_for = |look| Change::MachineLook {
+            machine: desktop.clone(),
+            look,
+        };
+        change_at(&paths, look_for(Some(Look::Nord))).expect("chosen");
+        change_at(&paths, Change::SendWith(SendKey::CtrlEnter)).expect("changed");
+        assert_eq!(
+            std::fs::read_to_string(&paths.config).expect("read"),
+            "send_with = \"ctrl_enter\"\n[servers.desktop]\nlook = \"nord\"\n"
+        );
+        let kept = load_at(&paths).expect("reloads").into_settings();
+        assert_eq!(kept.machine_looks.get(&desktop), Some(&Look::Nord));
+
+        change_at(&paths, look_for(None)).expect("taken back");
+        assert_eq!(
+            std::fs::read_to_string(&paths.config).expect("read"),
+            "send_with = \"ctrl_enter\"\n"
         );
         std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
