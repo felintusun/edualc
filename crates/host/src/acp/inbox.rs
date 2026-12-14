@@ -3,7 +3,7 @@
 //! pipe.
 
 #[cfg(unix)]
-use std::os::unix::fs::DirBuilderExt as _;
+use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use sha2::Digest as _;
@@ -264,12 +264,13 @@ struct Listener(UnixListener);
 impl Listener {
     /// Opens the inbox of process `pid` where Claude Code opens one, and returns where it is.
     fn open(pid: u32) -> Result<(PathBuf, Self), Error> {
-        let folder = super::outbox::inbox_folder().ok_or(Error::NoRuntime)?;
-        private_folder(&folder).map_err(Error::Socket)?;
+        let folder = open_private_inbox_folder()?;
         let socket = folder.join(format!("{pid}.sock"));
         // A socket left by an earlier process with this pid.
         crate::files::remove(&socket);
         let listener = UnixListener::bind(&socket).map_err(Error::Socket)?;
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))
+            .map_err(Error::Socket)?;
         Ok((socket, Self(listener)))
     }
 
@@ -286,6 +287,62 @@ impl Listener {
         let pid = cred.pid().and_then(|pid| u32::try_from(pid).ok());
         Ok((stream, pid))
     }
+}
+
+/// Opens the inbox folder as one owned by this user and closed to others, refusing links.
+/// On macOS, where `/tmp/cc-socks` is in shared `/tmp`, falls back to `/tmp/cc-socks-<uid>`
+/// if another user already holds `/tmp/cc-socks`.
+#[cfg(unix)]
+fn open_private_inbox_folder() -> Result<PathBuf, Error> {
+    let primary = super::outbox::inbox_folder().ok_or(Error::NoRuntime)?;
+    match ensure_owned_folder(&primary) {
+        Ok(()) => Ok(primary),
+        Err(error) if cfg!(target_os = "macos") => {
+            let uid = rustix::process::getuid().as_raw();
+            let fallback = PathBuf::from(format!("/tmp/cc-socks-{uid}"));
+            tracing::warn!(
+                %error,
+                primary = %primary.display(),
+                fallback = %fallback.display(),
+                "primary inbox folder isn't ours; falling back to per-user folder"
+            );
+            ensure_owned_folder(&fallback).map_err(Error::Socket)?;
+            Ok(fallback)
+        }
+        Err(error) => Err(Error::Socket(error)),
+    }
+}
+
+/// Ensures `folder` exists as a real directory (never a symlink) owned by this user with mode
+/// `0o700`.
+#[cfg(unix)]
+fn ensure_owned_folder(folder: &Path) -> std::io::Result<()> {
+    use rustix::fs::{Mode, OFlags};
+
+    if let Some(parent) = folder.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match rustix::fs::mkdir(folder, Mode::RWXU) {
+        Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+        Err(error) => return Err(std::io::Error::from(error)),
+    }
+    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY;
+    let fd = rustix::fs::open(folder, flags, Mode::empty()).map_err(std::io::Error::from)?;
+    let stat = rustix::fs::fstat(&fd).map_err(std::io::Error::from)?;
+    if stat.st_uid != rustix::process::getuid().as_raw() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is owned by uid {}, not this user",
+                folder.display(),
+                stat.st_uid
+            ),
+        ));
+    }
+    if Mode::from_raw_mode(stat.st_mode).intersects(Mode::RWXG | Mode::RWXO) {
+        rustix::fs::fchmod(&fd, Mode::RWXU).map_err(std::io::Error::from)?;
+    }
+    Ok(())
 }
 
 /// The inbox's pipe.
@@ -464,5 +521,30 @@ mod tests {
     #[cfg(windows)]
     fn hex_of(bytes: &[u8]) -> String {
         bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ensure_owned_folder_refuses_symlinks_and_tightens_permissions() {
+        let dir = std::env::temp_dir().join(format!("edualc-inbox-priv-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).expect("old scratch removed");
+        }
+        let real = dir.join("real");
+        std::fs::create_dir_all(&real).expect("real dir");
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755))
+            .expect("loose mode");
+        ensure_owned_folder(&real).expect("owned dir tightened");
+        let mode = std::fs::metadata(&real).expect("meta").permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        assert!(
+            ensure_owned_folder(&link).is_err(),
+            "symlink must be refused"
+        );
+
+        std::fs::remove_dir_all(&dir).expect("cleaned");
     }
 }
