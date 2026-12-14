@@ -27,8 +27,97 @@ pub(crate) enum WavProblem {
     UnsupportedFormat,
     #[error("only 16-bit PCM WAV is supported")]
     UnsupportedBitDepth,
+    #[error("only 16 kHz and 48 kHz recordings are supported, not {0} Hz")]
+    UnsupportedRate(u32),
+    #[error("the fmt chunk names no channels")]
+    NoChannels,
+    #[error("missing fmt chunk")]
+    MissingFmt,
     #[error("missing data chunk")]
     MissingData,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SampleRate {
+    Khz16,
+    Khz48,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WavFormat {
+    channels: u16,
+    rate: SampleRate,
+}
+
+impl WavFormat {
+    /// Reads a `fmt ` chunk's body.
+    fn read(chunk: &[u8]) -> Result<Self, WavProblem> {
+        let u16_at = |at: usize| {
+            chunk
+                .get(at..at + 2)
+                .and_then(|field| field.try_into().ok())
+                .map(u16::from_le_bytes)
+                .ok_or(WavProblem::TruncatedFmt)
+        };
+        let rate_bytes: [u8; 4] = chunk
+            .get(4..8)
+            .and_then(|field| field.try_into().ok())
+            .ok_or(WavProblem::TruncatedFmt)?;
+        if u16_at(0)? != 1 {
+            return Err(WavProblem::UnsupportedFormat);
+        }
+        if u16_at(14)? != 16 {
+            return Err(WavProblem::UnsupportedBitDepth);
+        }
+        let channels = u16_at(2)?;
+        if channels == 0 {
+            return Err(WavProblem::NoChannels);
+        }
+        let rate = match u32::from_le_bytes(rate_bytes) {
+            16_000 => SampleRate::Khz16,
+            48_000 => SampleRate::Khz48,
+            other => return Err(WavProblem::UnsupportedRate(other)),
+        };
+        Ok(Self { channels, rate })
+    }
+}
+
+/// Returns a WAV's format and its sample bytes, whichever chunk comes first.
+fn wav_parts(bytes: &[u8]) -> Result<(WavFormat, &[u8]), WavProblem> {
+    if bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
+        return Err(WavProblem::MissingHeader);
+    }
+    let mut format = None;
+    let mut data = None;
+    let mut rest = bytes.get(12..).ok_or(WavProblem::MissingHeader)?;
+    while !rest.is_empty() {
+        let (header, after_header) = rest.split_at_checked(8).ok_or(WavProblem::TruncatedChunk)?;
+        let (id, len_bytes) = header.split_at(4);
+        let len = len_bytes
+            .try_into()
+            .ok()
+            .map(u32::from_le_bytes)
+            .and_then(|len| usize::try_from(len).ok())
+            .ok_or(WavProblem::TruncatedChunk)?;
+        let (chunk, after_chunk) = match after_header.split_at_checked(len) {
+            Some(parts) => parts,
+            // Recorders that write as they go may leave the data length larger than what
+            // follows; we take the samples there are.
+            None if id == b"data" => (after_header, &[][..]),
+            None => return Err(WavProblem::TruncatedChunk),
+        };
+        match id {
+            b"fmt " => format = Some(WavFormat::read(chunk)?),
+            b"data" => data = Some(chunk),
+            _ => {}
+        }
+        // RIFF pads a chunk of odd length with one byte, which a file's last chunk may lack.
+        rest = after_chunk.get(len % 2..).unwrap_or(&[]);
+    }
+    Ok((
+        format.ok_or(WavProblem::MissingFmt)?,
+        data.ok_or(WavProblem::MissingData)?,
+    ))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -379,69 +468,11 @@ fn token_id(tokenizer: &Tokenizer, token: &str) -> Result<u32, Error> {
 /// Decodes a 16-bit PCM WAV file into 16 kHz mono `f32` samples in `[-1.0, 1.0]`, applying the
 /// appropriate stereo/mono 48 kHz or 16 kHz speech front-end before Whisper.
 fn decode_wav_f32(bytes: &[u8]) -> Result<Vec<f32>, Error> {
-    if bytes.len() < 44 || bytes.get(0..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
-        return Err(WavProblem::MissingHeader.into());
-    }
-    let mut pos = 12usize;
-    let mut channels = 1u16;
-    let mut sample_rate = 16_000u32;
-    let mut bits_per_sample = 16u16;
-    let mut data_slice: Option<&[u8]> = None;
-
-    while pos + 8 <= bytes.len() {
-        let id = bytes.get(pos..pos + 4).unwrap_or(&[]);
-        let len_bytes: [u8; 4] = bytes
-            .get(pos + 4..pos + 8)
-            .and_then(|s| s.try_into().ok())
-            .ok_or(WavProblem::TruncatedChunk)?;
-        let chunk_len = usize::try_from(u32::from_le_bytes(len_bytes)).unwrap_or(0);
-        let chunk_start = pos + 8;
-        let chunk_end = chunk_start.saturating_add(chunk_len).min(bytes.len());
-        let chunk = bytes.get(chunk_start..chunk_end).unwrap_or(&[]);
-
-        if id == b"fmt " {
-            if chunk.len() < 16 {
-                return Err(WavProblem::TruncatedFmt.into());
-            }
-            let fmt_tag_bytes: [u8; 2] = chunk
-                .get(0..2)
-                .and_then(|s| s.try_into().ok())
-                .ok_or(WavProblem::TruncatedFmt)?;
-            if u16::from_le_bytes(fmt_tag_bytes) != 1 {
-                return Err(WavProblem::UnsupportedFormat.into());
-            }
-            let ch_bytes: [u8; 2] = chunk
-                .get(2..4)
-                .and_then(|s| s.try_into().ok())
-                .ok_or(WavProblem::TruncatedFmt)?;
-            let sr_bytes: [u8; 4] = chunk
-                .get(4..8)
-                .and_then(|s| s.try_into().ok())
-                .ok_or(WavProblem::TruncatedFmt)?;
-            let bps_bytes: [u8; 2] = chunk
-                .get(14..16)
-                .and_then(|s| s.try_into().ok())
-                .ok_or(WavProblem::TruncatedFmt)?;
-            channels = u16::from_le_bytes(ch_bytes).max(1);
-            sample_rate = u32::from_le_bytes(sr_bytes);
-            bits_per_sample = u16::from_le_bytes(bps_bytes);
-        } else if id == b"data" {
-            data_slice = Some(chunk);
-            break;
-        }
-
-        // RIFF chunks are word-aligned (padded to even byte boundary).
-        pos = chunk_end + (chunk_len % 2);
-    }
-
-    if bits_per_sample != 16 {
-        return Err(WavProblem::UnsupportedBitDepth.into());
-    }
-    let data = data_slice.ok_or(WavProblem::MissingData)?;
+    let (WavFormat { channels, rate }, data) = wav_parts(bytes)?;
     let frame_bytes = usize::from(channels) * 2;
     let frame_count = data.len() / frame_bytes;
 
-    if sample_rate == 48_000 && channels == 2 {
+    if rate == SampleRate::Khz48 && channels == 2 {
         let mut left = Vec::with_capacity(frame_count);
         let mut right = Vec::with_capacity(frame_count);
         for frame in data.as_chunks::<4>().0 {
@@ -463,7 +494,7 @@ fn decode_wav_f32(bytes: &[u8]) -> Result<Vec<f32>, Error> {
         }
         samples.push(sum / f32::from(channels));
     }
-    if sample_rate == 48_000 {
+    if rate == SampleRate::Khz48 {
         return Ok(crate::audio_prep::clean_mono_48k_for_stt(&mut samples));
     }
     crate::audio_prep::clean_for_stt(&mut samples);
@@ -527,4 +558,99 @@ fn mel_filterbank(n_mels: usize) -> Vec<f32> {
         }
     }
     weights
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fmt(channels: u16, rate_hz: u32, bits: u16) -> (&'static [u8; 4], Vec<u8>) {
+        let block_align = channels * bits / 8;
+        let mut body = Vec::new();
+        body.extend_from_slice(&1u16.to_le_bytes());
+        body.extend_from_slice(&channels.to_le_bytes());
+        body.extend_from_slice(&rate_hz.to_le_bytes());
+        body.extend_from_slice(&(rate_hz * u32::from(block_align)).to_le_bytes());
+        body.extend_from_slice(&block_align.to_le_bytes());
+        body.extend_from_slice(&bits.to_le_bytes());
+        (b"fmt ", body)
+    }
+
+    fn samples(count: u16) -> (&'static [u8; 4], Vec<u8>) {
+        (b"data", (0..count).flat_map(u16::to_le_bytes).collect())
+    }
+
+    fn riff(chunks: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut body = b"WAVE".to_vec();
+        for (id, chunk) in chunks {
+            body.extend_from_slice(*id);
+            body.extend_from_slice(&u32::try_from(chunk.len()).unwrap().to_le_bytes());
+            body.extend_from_slice(chunk);
+            if chunk.len() % 2 == 1 {
+                body.push(0);
+            }
+        }
+        let mut wav = b"RIFF".to_vec();
+        wav.extend_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
+        wav.extend_from_slice(&body);
+        wav
+    }
+
+    #[test]
+    fn the_format_may_follow_the_samples() {
+        let ahead = riff(&[fmt(1, 16_000, 16), (b"LIST", vec![7; 3]), samples(8)]);
+        let behind = riff(&[samples(8), fmt(1, 16_000, 16)]);
+
+        let (format, data) = wav_parts(&ahead).unwrap();
+        assert_eq!(
+            format,
+            WavFormat {
+                channels: 1,
+                rate: SampleRate::Khz16
+            }
+        );
+        assert_eq!(data.len(), 16);
+        assert_eq!(wav_parts(&behind).unwrap(), (format, data));
+    }
+
+    #[test]
+    fn samples_without_a_format_are_refused() {
+        let wav = riff(&[samples(8)]);
+
+        assert!(matches!(wav_parts(&wav), Err(WavProblem::MissingFmt)));
+    }
+
+    #[test]
+    fn only_16_and_48_khz_are_taken() {
+        let cd = riff(&[fmt(2, 44_100, 16), samples(8)]);
+        let laptop = riff(&[fmt(2, 48_000, 16), samples(8)]);
+
+        assert!(matches!(
+            wav_parts(&cd),
+            Err(WavProblem::UnsupportedRate(44_100))
+        ));
+        assert_eq!(wav_parts(&laptop).unwrap().0.rate, SampleRate::Khz48);
+    }
+
+    #[test]
+    fn a_format_without_channels_is_refused() {
+        let wav = riff(&[fmt(0, 16_000, 16), samples(8)]);
+
+        assert!(matches!(wav_parts(&wav), Err(WavProblem::NoChannels)));
+    }
+
+    #[test]
+    fn only_the_samples_may_be_cut_short() {
+        let mut short_samples = riff(&[fmt(1, 16_000, 16), samples(8)]);
+        short_samples.truncate(short_samples.len() - 6);
+        let mut short_list = riff(&[fmt(1, 16_000, 16), (b"LIST", vec![7; 10]), samples(8)]);
+        let list_at = short_list.windows(4).position(|id| id == b"LIST").unwrap();
+        short_list.truncate(list_at + 12);
+
+        assert_eq!(wav_parts(&short_samples).unwrap().1.len(), 10);
+        assert!(matches!(
+            wav_parts(&short_list),
+            Err(WavProblem::TruncatedChunk)
+        ));
+    }
 }
