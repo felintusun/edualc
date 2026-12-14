@@ -617,6 +617,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     sessions.on_filter_edited(actions.on_text(Action::FilterSessions));
 
     nav.on_use_usual_look(actions.on(|| Action::UseUsualLook));
+    nav.on_dismiss_notice(actions.on(|| Action::DismissNotice));
     nav.on_toggle_pin_project(
         actions.on_text(|path| Action::TogglePinProject(PathBuf::from(path))),
     );

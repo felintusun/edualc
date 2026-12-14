@@ -334,6 +334,11 @@ export component TopBar inherits Rectangle {
     changed rem-unit => { self.update-breakpoints(); }
     property <int> wanted: Focus.wanted-serial;
     changed wanted => { self.take-wanted(); }
+    Timer {
+        interval: 5s;
+        running: Nav.notice != "";
+        triggered => { Nav.dismiss-notice(); }
+    }
 
     function take-wanted() {
         if Focus.pending && Focus.wanted == FocusArea.topbar {
@@ -541,9 +546,21 @@ export component TopBar inherits Rectangle {
                 window-height: root.window-height;
                 y: (parent.height - self.height) / 2;
             }
+            // The space between, where what edualcd refused just now shows a moment.
             Rectangle {
                 horizontal-stretch: 1;
                 min-width: 8px;
+                if Nav.notice != "": Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: Nav.notice;
+                    color: Theme.text;
+                    font-size: 1rem * Theme.small;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: text;
+                }
             }
             if Nav.needs-you > 0: Pressable {
                 selected: Nav.needs-you-open;

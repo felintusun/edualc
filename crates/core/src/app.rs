@@ -607,6 +607,8 @@ pub enum Action {
     ChooseLook(settings::Look),
     /// Gives a window on a paired machine the colours of every other window again.
     UseUsualLook,
+    /// Takes away what edualcd refused, shown a moment.
+    DismissNotice,
     /// Sets whether dark/light follows the desktop or stays dark or light.
     ChooseAppearance(settings::Appearance),
     /// Colours the code again, after the look or the desktop's dark or light changed.
@@ -2312,6 +2314,7 @@ impl<F: Frontend> App<F> {
                     }
                 }
             }
+            Action::DismissNotice => self.view.clear_notice(),
             Action::UseUsualLook => {
                 if let Reached::Paired(machine) = &self.reached {
                     let machine = machine.clone();
@@ -2804,7 +2807,8 @@ impl<F: Frontend> App<F> {
         }
     }
 
-    /// Lets go of what waited for a request edualcd refused, and says why.
+    /// Lets go of what waited for a request edualcd refused, and says why: where it was asked,
+    /// or else a moment in the top bar.
     fn refused(&mut self, asked: ipc::Asked, why: ipc::Refused) {
         if let ipc::Asked::Request(request) = asked {
             if self.acting.contains_key(&request) {
@@ -2816,7 +2820,7 @@ impl<F: Frontend> App<F> {
                 return;
             }
         }
-        self.chat.error(format!("edualcd refused: {why}."));
+        self.view.set_notice(&why);
     }
 
     /// Returns Claude Code's folder, where this window shares edualcd's machine and can read it.
@@ -6549,6 +6553,28 @@ mod tests {
                 ..
             })
         )));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_refusal_shows_once_in_the_top_bar_and_not_in_the_conversation() {
+        let mut test = TestApp::start(None, Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        let entries = test.app.chat.entries.len();
+        let refused = || Event::Refused {
+            asked: ipc::Asked::Watch(ipc::Watched::default()),
+            why: ipc::Refused::FolderNotOffered,
+        };
+        test.send(refused());
+        assert_eq!(
+            test.latest_nav().notice,
+            "edualcd offers a device only the projects its machine has worked in"
+        );
+        assert_eq!(test.app.chat.entries.len(), entries);
+        test.send(refused());
+        assert_eq!(test.navs.try_iter().count(), 0, "shown once");
+        test.send(Event::Action(Action::DismissNotice));
+        assert_eq!(test.latest_nav().notice, "");
     }
 
     #[cfg(not(target_arch = "wasm32"))]

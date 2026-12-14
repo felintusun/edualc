@@ -1340,6 +1340,15 @@ impl<F: Frontend> Presenter<F> {
         self.nav.machine_look = own;
     }
 
+    /// Shows what edualcd refused a moment, in the top bar; the same again changes nothing.
+    pub(crate) fn set_notice(&mut self, refused: &crate::ipc::Refused) {
+        self.nav.notice = capitalized(&refused.to_string());
+    }
+
+    pub(crate) fn clear_notice(&mut self) {
+        self.nav.notice.clear();
+    }
+
     pub fn render_nav(
         &mut self,
         view: PlaceView,
@@ -1484,6 +1493,10 @@ fn running_detail(running: &sidebar::Running) -> String {
 
 /// Returns an error's text as a line of its own begins: with a capital.
 fn capitalized(text: &str) -> String {
+    // edualc and edualcd are written in lower case, at a sentence's start too.
+    if text.starts_with("edualc") {
+        return text.to_owned();
+    }
     let mut chars = text.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()

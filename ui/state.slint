@@ -469,6 +469,9 @@ export global Nav {
     // The paired machine has colours of its own, chosen in this window.
     in property <bool> machine-look;
     callback use-usual-look;
+    // What edualcd refused just now, shown a moment in the top bar.
+    in property <string> notice;
+    callback dismiss-notice;
     in property <PlaceView> view: PlaceView.start;
     in property <string> project-name;
     in property <string> project-folder;

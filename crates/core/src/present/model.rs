@@ -930,6 +930,7 @@ pub struct Side {
 pub struct Nav {
     pub machine: String,
     pub machine_look: bool,
+    pub notice: String,
     pub view: PlaceView,
     pub project_name: String,
     pub project_folder: String,
