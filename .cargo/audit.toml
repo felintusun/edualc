@@ -12,4 +12,8 @@ ignore = [
   "RUSTSEC-2026-0546",
   "RUSTSEC-2026-0547",
   "RUSTSEC-2026-0548",
+  # curve25519-dalek 4.1.3 via spake2 0.4 (pairing with a short code), until spake2 0.5 on
+  # curve25519-dalek 5 is released. 4.x picks the faulty AVX-512 backend only when built on
+  # nightly; edualc builds on stable, the advisory's workaround.
+  "RUSTSEC-2026-0620",
 ]
