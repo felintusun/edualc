@@ -1,9 +1,9 @@
 //! Local microphone recording with live waveform metering and speech-to-text transcription on a
 //! single-owner thread.
 
-use std::io::{Read as _, Write as _};
+use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc;
 
 use crate::app::Event;
@@ -91,7 +91,7 @@ impl Listener {
 }
 
 /// Upper bound on transcript frame bytes read from `edualc-speech serve-stt`.
-const MAX_TRANSCRIPT_BYTES: usize = 64 * 1024;
+const MAX_TRANSCRIPT_BYTES: usize = 1024 * 1024;
 /// Upper bound on captured raw PCM bytes (~5.5 minutes at 48 kHz stereo 16-bit).
 const MAX_RECORDING_BYTES: usize = 64 * 1024 * 1024;
 
@@ -100,6 +100,32 @@ struct CandleSttWorker {
     child: Child,
     stdin: ChildStdin,
     stdout: ChildStdout,
+    /// The last line the worker wrote to stderr, sent once its stderr closes.
+    last_words: mpsc::Receiver<String>,
+}
+
+/// Why a warm worker gave no transcript.
+enum WorkerFailure {
+    /// The worker couldn't transcribe this recording and waits for the next.
+    Refused(String),
+    /// The worker is gone, or out of step with us, and has been stopped.
+    Lost(String),
+}
+
+/// The first byte of a `serve-stt` answer, as `edualc-speech` writes it.
+enum Reply {
+    Text,
+    Failed,
+}
+
+impl Reply {
+    fn read(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Text),
+            1 => Some(Self::Failed),
+            _ => None,
+        }
+    }
 }
 
 impl Drop for CandleSttWorker {
@@ -115,27 +141,36 @@ impl CandleSttWorker {
         let helper = SttEngine::Candle
             .program_on(&path)
             .ok_or_else(|| "couldn't find edualc-speech helper binary".to_owned())?;
-        let mut cmd = Command::new(&helper);
+        Self::start(&helper)
+    }
+
+    fn start(helper: &Path) -> Result<Self, String> {
+        let mut cmd = Command::new(helper);
         cmd.arg("serve-stt")
             .env_remove("HF_TOKEN")
             .env_remove("HF_ENDPOINT")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
         let mut child = cmd
             .spawn()
             .map_err(|error| format!("couldn't start edualc-speech: {error}"))?;
-        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
             let _kill = child.kill();
             let _wait = child.wait();
             return Err("edualc-speech had no stdio pipes".to_owned());
         };
+        let (said, last_words) = mpsc::channel();
+        std::thread::spawn(move || pass_on_stderr(stderr, &said));
         Ok(Self {
             child,
             stdin,
             stdout,
+            last_words,
         })
     }
 
@@ -144,15 +179,18 @@ impl CandleSttWorker {
         wav_bytes: &[u8],
         lang: Option<&str>,
         prompt: Option<&str>,
-    ) -> Result<String, String> {
+    ) -> Result<String, WorkerFailure> {
         let lang_bytes = lang.unwrap_or("").as_bytes();
-        let lang_len = u32::try_from(lang_bytes.len())
-            .map_err(|error| format!("language tag is too large: {error}"))?;
+        let lang_len = u32::try_from(lang_bytes.len()).map_err(|error| {
+            WorkerFailure::Refused(format!("language tag is too large: {error}"))
+        })?;
         let prompt_bytes = prompt.unwrap_or("").as_bytes();
-        let prompt_len = u32::try_from(prompt_bytes.len())
-            .map_err(|error| format!("topic prompt is too large: {error}"))?;
-        let wav_len = u32::try_from(wav_bytes.len())
-            .map_err(|error| format!("recording is too large to transcribe: {error}"))?;
+        let prompt_len = u32::try_from(prompt_bytes.len()).map_err(|error| {
+            WorkerFailure::Refused(format!("topic prompt is too large: {error}"))
+        })?;
+        let wav_len = u32::try_from(wav_bytes.len()).map_err(|error| {
+            WorkerFailure::Refused(format!("recording is too large to transcribe: {error}"))
+        })?;
         self.stdin
             .write_all(&lang_len.to_le_bytes())
             .and_then(|()| self.stdin.write_all(lang_bytes))
@@ -161,25 +199,81 @@ impl CandleSttWorker {
             .and_then(|()| self.stdin.write_all(&wav_len.to_le_bytes()))
             .and_then(|()| self.stdin.write_all(wav_bytes))
             .and_then(|()| self.stdin.flush())
-            .map_err(|error| format!("couldn't send audio to edualc-speech: {error}"))?;
+            .map_err(|error| {
+                self.lost(&format!("couldn't send audio to edualc-speech: {error}"))
+            })?;
 
-        let mut header = [0u8; 4];
-        self.stdout
-            .read_exact(&mut header)
-            .map_err(|error| format!("couldn't read transcript from edualc-speech: {error}"))?;
-        let text_len = usize::try_from(u32::from_le_bytes(header)).unwrap_or(usize::MAX);
-        if text_len > MAX_TRANSCRIPT_BYTES {
-            return Err("edualc-speech returned an oversized transcript frame".to_owned());
-        }
+        let mut header = [0u8; 5];
+        self.stdout.read_exact(&mut header).map_err(|error| {
+            self.lost(&format!(
+                "couldn't read transcript from edualc-speech: {error}"
+            ))
+        })?;
+        let [reply, len @ ..] = header;
+        let Some(reply) = Reply::read(reply) else {
+            return Err(self.lost(&format!("edualc-speech answered with {reply}")));
+        };
+        let text_len = usize::try_from(u32::from_le_bytes(len))
+            .ok()
+            .filter(|text_len| *text_len <= MAX_TRANSCRIPT_BYTES)
+            .ok_or_else(|| self.lost("edualc-speech returned an oversized transcript frame"))?;
         let mut buf = vec![0u8; text_len];
-        self.stdout
-            .read_exact(&mut buf)
-            .map_err(|error| format!("couldn't read transcript from edualc-speech: {error}"))?;
-        Ok(String::from_utf8_lossy(&buf).trim().to_owned())
+        self.stdout.read_exact(&mut buf).map_err(|error| {
+            self.lost(&format!(
+                "couldn't read transcript from edualc-speech: {error}"
+            ))
+        })?;
+        let text = String::from_utf8(buf).map_err(|error| {
+            self.lost(&format!(
+                "edualc-speech answered with something other than text: {error}"
+            ))
+        })?;
+        match reply {
+            Reply::Text => Ok(text.trim().to_owned()),
+            Reply::Failed => Err(WorkerFailure::Refused(text)),
+        }
+    }
+
+    /// Stops the worker and returns why it was lost: its last words, or else `ours`.
+    fn lost(&mut self, ours: &str) -> WorkerFailure {
+        let _kill = self.child.kill();
+        let _wait = self.child.wait();
+        WorkerFailure::Lost(
+            self.last_words
+                .recv()
+                .unwrap_or_else(|_silent| ours.to_owned()),
+        )
     }
 
     fn stop(self) {
         drop(self);
+    }
+}
+
+/// Logs each line the worker writes to stderr, then sends the last one once stderr closes.
+fn pass_on_stderr(stderr: ChildStderr, said: &mpsc::Sender<String>) {
+    let mut lines = std::io::BufReader::new(stderr);
+    let mut line = Vec::new();
+    let mut last = None;
+    loop {
+        line.clear();
+        match lines.read_until(b'\n', &mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                let text = String::from_utf8_lossy(&line).trim().to_owned();
+                if !text.is_empty() {
+                    tracing::warn!(%text, "edualc-speech");
+                    last = Some(text);
+                }
+            }
+            Err(error) => {
+                tracing::debug!(%error, "couldn't read edualc-speech's stderr");
+                break;
+            }
+        }
+    }
+    if let Some(last) = last {
+        let _sent = said.send(last);
     }
 }
 
@@ -584,12 +678,19 @@ fn transcribe(
         };
         return match worker.transcribe(wav_bytes, language.iso_code(), prompt) {
             Ok(text) => Ok(text),
-            Err(_) => {
+            Err(WorkerFailure::Refused(reason)) => Err(reason),
+            // A worker kept warm may have died since; we try a fresh one once.
+            Err(WorkerFailure::Lost(reason)) => {
+                tracing::debug!(%reason, "warm edualc-speech was lost; starting another");
                 if let Some(stale) = warm_candle.take() {
                     stale.stop();
                 }
                 let fresh = warm_candle.insert(CandleSttWorker::spawn()?);
-                fresh.transcribe(wav_bytes, language.iso_code(), prompt)
+                fresh
+                    .transcribe(wav_bytes, language.iso_code(), prompt)
+                    .map_err(|failure| match failure {
+                        WorkerFailure::Refused(reason) | WorkerFailure::Lost(reason) => reason,
+                    })
             }
         };
     }
@@ -752,4 +853,54 @@ fn run_capture(command: &mut Command, name: &str) -> Result<String, String> {
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn stand_in(name: &str, script: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("edualc-stt-worker-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a scratch folder");
+        let program = folder.join(name);
+        std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).expect("a stand-in");
+        std::fs::set_permissions(
+            &program,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .expect("an executable stand-in");
+        program
+    }
+
+    #[test]
+    fn a_refused_recording_leaves_the_worker_for_the_next() {
+        let program = stand_in(
+            "refuses-once",
+            r"printf '\001\004\000\000\000nope\000\002\000\000\000ok'; exec cat >/dev/null",
+        );
+        let mut worker = CandleSttWorker::start(&program).expect("a worker");
+
+        assert!(matches!(
+            worker.transcribe(b"RIFF", Some("en"), None),
+            Err(WorkerFailure::Refused(reason)) if reason == "nope"
+        ));
+        assert!(matches!(
+            worker.transcribe(b"RIFF", Some("en"), None),
+            Ok(text) if text == "ok"
+        ));
+    }
+
+    #[test]
+    fn a_worker_that_ends_is_lost_with_its_last_words() {
+        let program = stand_in(
+            "ends",
+            "echo starting >&2; echo 'edualc-speech: Whisper weights not found' >&2; exit 1",
+        );
+        let mut worker = CandleSttWorker::start(&program).expect("a worker");
+
+        assert!(matches!(
+            worker.transcribe(b"RIFF", None, None),
+            Err(WorkerFailure::Lost(reason)) if reason == "edualc-speech: Whisper weights not found"
+        ));
+    }
 }

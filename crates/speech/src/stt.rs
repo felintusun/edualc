@@ -137,7 +137,11 @@ pub(crate) enum Error {
     #[error("invalid Whisper config: num_mel_bins={0}")]
     InvalidMelBins(usize),
     #[error("IPC frame exceeded maximum size ({len} > {max} bytes)")]
-    FrameTooLarge { len: usize, max: usize },
+    FrameTooLarge { len: u32, max: usize },
+    #[error("the language or topic isn't UTF-8 text")]
+    NotText(#[source] std::string::FromUtf8Error),
+    #[error("the transcript doesn't fit in a reply")]
+    ReplyTooLarge(#[source] std::num::TryFromIntError),
     #[error("couldn't confine speech process: {0}")]
     Confine(#[from] confine::Error),
     #[error("couldn't read model file {path}: {source}")]
@@ -150,6 +154,8 @@ pub(crate) enum Error {
     Config(#[from] serde_json::Error),
     #[error("couldn't load Whisper tokenizer: {0}")]
     Tokenizer(String),
+    #[error("Whisper doesn't know the language {0:?}")]
+    UnknownLanguage(String),
     #[error("Candle inference failed: {0}")]
     Candle(#[from] candle_core::Error),
     #[error("couldn't read/write stream: {0}")]
@@ -178,133 +184,191 @@ pub(crate) fn run(
     if pcm.is_empty() {
         return Ok(());
     }
-
-    let config_path = model_dir.join("config.json");
-    let config_bytes = std::fs::read(&config_path).map_err(|source| Error::ReadModel {
-        path: config_path,
-        source,
-    })?;
-    let config: Config = serde_json::from_slice(&config_bytes)?;
-    if config.num_mel_bins == 0 || config.num_mel_bins > 256 {
-        return Err(Error::InvalidMelBins(config.num_mel_bins));
-    }
-
-    let tokenizer_path = model_dir.join("tokenizer.json");
-    let tokenizer = Tokenizer::from_file(&tokenizer_path)
-        .map_err(|error| Error::Tokenizer(error.to_string()))?;
-
-    let weights_path = model_dir.join("model.safetensors");
-    let weights_bytes = std::fs::read(&weights_path).map_err(|source| Error::ReadModel {
-        path: weights_path,
-        source,
-    })?;
-
-    let device = Device::Cpu;
-    let vb = VarBuilder::from_buffered_safetensors(weights_bytes, whisper::DTYPE, &device)?;
-    let mut model = whisper::model::Whisper::load(&vb, config.clone())?;
-
-    let mel_filters = mel_filterbank(config.num_mel_bins);
-    let mel = audio::pcm_to_mel(&config, &pcm, &mel_filters);
-    let mel_len = mel.len();
-    let frames = mel_len / config.num_mel_bins;
-    let mel_tensor = Tensor::from_vec(mel, (1, config.num_mel_bins, frames), &device)?;
-
-    let transcript = decode_greedy(&mut model, &tokenizer, &mel_tensor, lang, prompt, &device)?;
-    println!("{}", transcript.trim());
+    let transcript = Whisper::load(model_dir)?.transcribe(&pcm, lang, prompt)?;
+    println!("{transcript}");
     Ok(())
 }
 
 /// Keeps Whisper warm inside the sandbox, reading
-/// `[u32 lang_len][lang][u32 prompt_len][prompt][u32 wav_len][wav]` frames on stdin and writing
-/// `[u32 text_len][utf8 text]` frames on stdout.
+/// `[u32 lang_len][lang][u32 prompt_len][prompt][u32 wav_len][wav]` requests on stdin and
+/// answering each with `[u8 reply][u32 len][utf8 text]` on stdout.
+///
+/// A [`Reply::Failed`] answer carries the reason; the worker goes on to the next request. The
+/// worker ends when stdin closes or the stream breaks, and says why on stderr.
 pub(crate) fn serve(model_dir: &Path) -> Result<(), Error> {
     if !model_dir.is_dir() {
         return Err(Error::MissingModel(model_dir.to_path_buf()));
     }
 
     confine::confine_to_model_dir(model_dir)?;
-
-    let config_path = model_dir.join("config.json");
-    let config_bytes = std::fs::read(&config_path).map_err(|source| Error::ReadModel {
-        path: config_path,
-        source,
-    })?;
-    let config: Config = serde_json::from_slice(&config_bytes)?;
-    if config.num_mel_bins == 0 || config.num_mel_bins > 256 {
-        return Err(Error::InvalidMelBins(config.num_mel_bins));
-    }
-
-    let tokenizer_path = model_dir.join("tokenizer.json");
-    let tokenizer = Tokenizer::from_file(&tokenizer_path)
-        .map_err(|error| Error::Tokenizer(error.to_string()))?;
-
-    let weights_path = model_dir.join("model.safetensors");
-    let weights_bytes = std::fs::read(&weights_path).map_err(|source| Error::ReadModel {
-        path: weights_path,
-        source,
-    })?;
-
-    let device = Device::Cpu;
-    let vb = VarBuilder::from_buffered_safetensors(weights_bytes, whisper::DTYPE, &device)?;
-    let mut model = whisper::model::Whisper::load(&vb, config.clone())?;
-    let mel_filters = mel_filterbank(config.num_mel_bins);
+    let mut whisper = Whisper::load(model_dir)?;
 
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
 
-    while let Some(lang_bytes) = read_frame(&mut stdin, MAX_LANG_BYTES)? {
-        let Some(prompt_bytes) = read_frame(&mut stdin, MAX_PROMPT_BYTES)? else {
+    while let Some(lang) = read_frame(&mut stdin, MAX_LANG_BYTES)? {
+        let Some(prompt) = read_frame(&mut stdin, MAX_PROMPT_BYTES)? else {
             break;
         };
-        let Some(wav_bytes) = read_frame(&mut stdin, MAX_WAV_BYTES)? else {
+        let Some(wav) = read_frame(&mut stdin, MAX_WAV_BYTES)? else {
             break;
         };
-        let lang_str = String::from_utf8_lossy(&lang_bytes);
-        let lang = (!lang_str.is_empty()).then_some(lang_str.as_ref());
-        let prompt_str = String::from_utf8_lossy(&prompt_bytes);
-        let prompt = (!prompt_str.is_empty()).then_some(prompt_str.as_ref());
-
-        let text = match decode_wav_f32(&wav_bytes) {
-            Ok(pcm) if !pcm.is_empty() => {
-                let mel = audio::pcm_to_mel(&config, &pcm, &mel_filters);
-                let frames = mel.len() / config.num_mel_bins;
-                let mel_tensor = Tensor::from_vec(mel, (1, config.num_mel_bins, frames), &device)?;
-                decode_greedy(&mut model, &tokenizer, &mel_tensor, lang, prompt, &device)?
-                    .trim()
-                    .to_owned()
-            }
-            Ok(_) => String::new(),
-            Err(error) => return Err(error),
+        let (reply, text) = match answer(&mut whisper, lang, prompt, wav) {
+            Ok(transcript) => (Reply::Text, transcript),
+            Err(error) => (Reply::Failed, error.to_string()),
         };
-        let bytes = text.as_bytes();
-        let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+        let len = u32::try_from(text.len()).map_err(Error::ReplyTooLarge)?;
         stdout
-            .write_all(&len.to_le_bytes())
+            .write_all(&[u8::from(reply)])
+            .and_then(|()| stdout.write_all(&len.to_le_bytes()))
+            .and_then(|()| stdout.write_all(text.as_bytes()))
+            .and_then(|()| stdout.flush())
             .map_err(Error::Stream)?;
-        stdout.write_all(bytes).map_err(Error::Stream)?;
-        stdout.flush().map_err(Error::Stream)?;
     }
 
     Ok(())
 }
 
-fn read_frame(reader: &mut impl std::io::Read, max_bytes: usize) -> Result<Option<Vec<u8>>, Error> {
+/// What a `serve-stt` answer carries.
+#[derive(Debug, Clone, Copy)]
+enum Reply {
+    Text,
+    Failed,
+}
+
+impl From<Reply> for u8 {
+    fn from(reply: Reply) -> Self {
+        match reply {
+            Reply::Text => 0,
+            Reply::Failed => 1,
+        }
+    }
+}
+
+fn answer(whisper: &mut Whisper, lang: Frame, prompt: Frame, wav: Frame) -> Result<String, Error> {
+    let lang = String::from_utf8(lang.body()?).map_err(Error::NotText)?;
+    let prompt = String::from_utf8(prompt.body()?).map_err(Error::NotText)?;
+    let pcm = decode_wav_f32(&wav.body()?)?;
+    if pcm.is_empty() {
+        return Ok(String::new());
+    }
+    whisper.transcribe(
+        &pcm,
+        (!lang.is_empty()).then_some(lang.as_str()),
+        (!prompt.is_empty()).then_some(prompt.as_str()),
+    )
+}
+
+/// A request's field, or the size of one too large to take.
+enum Frame {
+    Body(Vec<u8>),
+    Skipped { len: u32, max: usize },
+}
+
+impl Frame {
+    fn body(self) -> Result<Vec<u8>, Error> {
+        match self {
+            Self::Body(body) => Ok(body),
+            Self::Skipped { len, max } => Err(Error::FrameTooLarge { len, max }),
+        }
+    }
+}
+
+/// Reads one `[u32 len][bytes]` field, or `None` at the end of the stream.
+///
+/// A field longer than `max_bytes` is read past, so the next one is found.
+fn read_frame(reader: &mut impl std::io::Read, max_bytes: usize) -> Result<Option<Frame>, Error> {
     let mut header = [0u8; 4];
     match reader.read_exact(&mut header) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(error) => return Err(Error::Stream(error)),
     }
-    let len = usize::try_from(u32::from_le_bytes(header)).unwrap_or(usize::MAX);
-    if len > max_bytes {
-        return Err(Error::FrameTooLarge {
-            len,
-            max: max_bytes,
-        });
+    let len = u32::from_le_bytes(header);
+    if let Some(fitting) = usize::try_from(len).ok().filter(|len| *len <= max_bytes) {
+        let mut body = vec![0u8; fitting];
+        reader.read_exact(&mut body).map_err(Error::Stream)?;
+        return Ok(Some(Frame::Body(body)));
     }
-    let mut buf = vec![0u8; len];
-    reader.read_exact(&mut buf).map_err(Error::Stream)?;
-    Ok(Some(buf))
+    let skipped = std::io::copy(
+        &mut std::io::Read::take(reader, u64::from(len)),
+        &mut std::io::sink(),
+    )
+    .map_err(Error::Stream)?;
+    if skipped < u64::from(len) {
+        return Err(Error::Stream(std::io::ErrorKind::UnexpectedEof.into()));
+    }
+    Ok(Some(Frame::Skipped {
+        len,
+        max: max_bytes,
+    }))
+}
+
+/// Whisper loaded from a model folder.
+struct Whisper {
+    config: Config,
+    tokenizer: Tokenizer,
+    model: whisper::model::Whisper,
+    mel_filters: Vec<f32>,
+    device: Device,
+}
+
+impl Whisper {
+    fn load(model_dir: &Path) -> Result<Self, Error> {
+        let config_path = model_dir.join("config.json");
+        let config_bytes = std::fs::read(&config_path).map_err(|source| Error::ReadModel {
+            path: config_path,
+            source,
+        })?;
+        let config: Config = serde_json::from_slice(&config_bytes)?;
+        if config.num_mel_bins == 0 || config.num_mel_bins > 256 {
+            return Err(Error::InvalidMelBins(config.num_mel_bins));
+        }
+
+        let tokenizer_path = model_dir.join("tokenizer.json");
+        let tokenizer = Tokenizer::from_file(&tokenizer_path)
+            .map_err(|error| Error::Tokenizer(error.to_string()))?;
+
+        let weights_path = model_dir.join("model.safetensors");
+        let weights_bytes = std::fs::read(&weights_path).map_err(|source| Error::ReadModel {
+            path: weights_path,
+            source,
+        })?;
+
+        let device = Device::Cpu;
+        let vb = VarBuilder::from_buffered_safetensors(weights_bytes, whisper::DTYPE, &device)?;
+        let model = whisper::model::Whisper::load(&vb, config.clone())?;
+        let mel_filters = mel_filterbank(config.num_mel_bins);
+        Ok(Self {
+            config,
+            tokenizer,
+            model,
+            mel_filters,
+            device,
+        })
+    }
+
+    /// Returns the trimmed transcript of 16 kHz mono samples.
+    fn transcribe(
+        &mut self,
+        pcm: &[f32],
+        lang: Option<&str>,
+        prompt: Option<&str>,
+    ) -> Result<String, Error> {
+        let mel = audio::pcm_to_mel(&self.config, pcm, &self.mel_filters);
+        let frames = mel.len() / self.config.num_mel_bins;
+        let mel_tensor =
+            Tensor::from_vec(mel, (1, self.config.num_mel_bins, frames), &self.device)?;
+        let transcript = decode_greedy(
+            &mut self.model,
+            &self.tokenizer,
+            &mel_tensor,
+            lang,
+            prompt,
+            &self.device,
+        )?;
+        Ok(transcript.trim().to_owned())
+    }
 }
 
 struct SpecialTokens {
@@ -333,7 +397,13 @@ fn decode_greedy(
         transcribe: token_id(tokenizer, whisper::TRANSCRIBE_TOKEN)?,
         no_timestamps: token_id(tokenizer, whisper::NO_TIMESTAMPS_TOKEN)?,
         eot: token_id(tokenizer, whisper::EOT_TOKEN)?,
-        lang: lang.and_then(|code| token_id(tokenizer, &format!("<|{code}|>")).ok()),
+        lang: lang
+            .map(|code| {
+                tokenizer
+                    .token_to_id(&format!("<|{code}|>"))
+                    .ok_or_else(|| Error::UnknownLanguage(code.to_owned()))
+            })
+            .transpose()?,
     };
     let mut chunks = Vec::new();
     let mut seek = 0usize;
@@ -611,6 +681,26 @@ mod tests {
         );
         assert_eq!(data.len(), 16);
         assert_eq!(wav_parts(&behind).unwrap(), (format, data));
+    }
+
+    #[test]
+    fn a_field_too_long_is_read_past_to_the_next() {
+        let mut stream = Vec::new();
+        stream.extend_from_slice(&5u32.to_le_bytes());
+        stream.extend_from_slice(b"hello");
+        stream.extend_from_slice(&2u32.to_le_bytes());
+        stream.extend_from_slice(b"ja");
+        let mut reader = stream.as_slice();
+
+        assert!(matches!(
+            read_frame(&mut reader, 4),
+            Ok(Some(Frame::Skipped { len: 5, max: 4 }))
+        ));
+        assert!(matches!(
+            read_frame(&mut reader, 4),
+            Ok(Some(Frame::Body(body))) if body == b"ja"
+        ));
+        assert!(matches!(read_frame(&mut reader, 4), Ok(None)));
     }
 
     #[test]
