@@ -506,14 +506,14 @@ fn running_agents(transcript: &Path, now: SystemTime) -> usize {
         .count()
 }
 
-/// Reads the whole lines of a transcript from `offset` on, and returns them with the offset
-/// after the last.
+/// Reads the whole lines of a transcript from `offset` on, without following a symlink, and
+/// returns them with the offset after the last.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_lines_from(path: &Path, offset: u64) -> std::io::Result<(Vec<String>, u64)> {
-    if !std::fs::metadata(path)?.is_file() {
+    let mut file = open_transcript(path)?;
+    if !file.metadata()?.is_file() {
         return Err(std::io::Error::other("not a regular file"));
     }
-    let mut file = File::open(path)?;
     file.seek(SeekFrom::Start(offset))?;
     let mut bytes = Vec::new();
     file.take(TRANSCRIPT_BYTES).read_to_end(&mut bytes)?;
@@ -525,6 +525,35 @@ pub fn read_lines_from(path: &Path, offset: u64) -> std::io::Result<(Vec<String>
     let text = String::from_utf8_lossy(bytes.get(..whole).unwrap_or_default());
     let lines = text.lines().map(str::to_owned).collect();
     Ok((lines, offset + whole as u64))
+}
+
+/// Opens a transcript file without following a symlink.
+#[cfg(unix)]
+fn open_transcript(path: &Path) -> std::io::Result<File> {
+    use rustix::fs::{Mode, OFlags};
+
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let fd = rustix::fs::open(path, flags, Mode::empty())?;
+    Ok(File::from(fd))
+}
+
+#[cfg(windows)]
+fn open_transcript(path: &Path) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    // `FILE_FLAG_OPEN_REPARSE_POINT`: open a link itself rather than its target, then refuse it.
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(OPEN_REPARSE_POINT)
+        .open(path)?;
+    if file.metadata()?.is_symlink() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
 }
 
 /// Parses a transcript's lines, passing over those that don't parse.
@@ -749,6 +778,15 @@ mod tests {
         let (lines, offset) = read_lines_from(&path, 0).expect("readable");
         assert_eq!(lines.len(), 1);
         assert_eq!(offset, whole.len() as u64);
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.jsonl");
+            std::os::unix::fs::symlink(&path, &link).expect("symlink");
+            assert!(
+                read_lines_from(&link, 0).is_err(),
+                "transcript read must refuse symlinks"
+            );
+        }
         std::fs::remove_dir_all(&dir).expect("the scratch directory goes");
     }
 }

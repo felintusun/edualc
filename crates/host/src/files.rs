@@ -3,6 +3,7 @@
 
 mod catalog;
 mod claude_trust;
+mod confined;
 mod defaults;
 mod read;
 mod watch;

@@ -487,44 +487,9 @@ fn doctor(reach: &Reach) -> ipc::Doctor {
 const MAX_MARKDOWN_BYTES: u64 = 512 * 1024;
 
 fn read_markdown_file(root: &Path, path: &Path) -> Result<String, String> {
-    let named = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        root.join(path)
-    };
-    // Resolved, links and all: a link in the project could name any file of yours, which a
-    // device that may read the project's Markdown mustn't reach.
-    let unreadable = |error: std::io::Error| format!("Couldn't read {}: {error}", named.display());
-    let root = std::fs::canonicalize(root).map_err(unreadable)?;
-    let full = std::fs::canonicalize(&named).map_err(unreadable)?;
-    if !full.starts_with(&root) {
-        return Err(format!(
-            "{} leads out of {}.",
-            named.display(),
-            root.display()
-        ));
-    }
-    let is_md = full
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"));
-    if !is_md {
-        return Err("Only Markdown (.md / .markdown) files can be opened here.".to_owned());
-    }
-    let meta = std::fs::metadata(&full)
-        .map_err(|error| format!("Couldn't read {}: {error}", full.display()))?;
-    if !meta.is_file() {
-        return Err(format!("{} is not a regular file.", full.display()));
-    }
-    if meta.len() > MAX_MARKDOWN_BYTES {
-        return Err(format!(
-            "{} is larger than {} KiB.",
-            full.display(),
-            MAX_MARKDOWN_BYTES / 1024
-        ));
-    }
-    std::fs::read_to_string(&full)
-        .map_err(|error| format!("Couldn't read {}: {error}", full.display()))
+    super::confined::ConfinedFile::open_markdown(root, path)
+        .and_then(|file| file.read_utf8(MAX_MARKDOWN_BYTES))
+        .map_err(|error| error.to_string())
 }
 
 fn merge_live(mut live: Vec<LiveSession>, external: &[ExternalSession]) -> Vec<LiveSession> {
