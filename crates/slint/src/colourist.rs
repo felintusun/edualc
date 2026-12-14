@@ -1,5 +1,5 @@
-//! Code coloured on a thread of its own, so the window never waits for it; the browser demo,
-//! which has no threads, colours on the page's.
+//! Code coloured, and Mermaid diagrams drawn, on a thread of its own, so the window never
+//! waits for them; the browser demo, which has no threads, colours on the page's.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender};
@@ -10,6 +10,7 @@ use std::time::Instant;
 use crate::app::Event;
 use crate::generated::SyntaxColours;
 use crate::highlight::{DiffLineInput, Highlighter, Progress};
+use crate::mermaid::DiagramPalette;
 
 /// The least time between two wakes of the window, its code redrawn on each; and so the most
 /// colouring is done before the window has some.
@@ -60,10 +61,11 @@ pub(crate) enum Order {
     Colour(Job),
     /// A file's diff in the Changes view; replaces any earlier queued diff.
     ColourDiff(DiffJob),
-    /// The look's colours changed: what is coloured from now is in these.
+    /// The look's colours changed: what is coloured or drawn from now is in these.
     Colours {
         generation: u64,
         colours: SyntaxColours,
+        palette: DiagramPalette,
     },
 }
 
@@ -72,6 +74,46 @@ pub(crate) enum Order {
 pub(crate) struct ColouredBlock {
     pub job: Job,
     pub text: slint::StyledText,
+    /// The diagram drawn, if the code is Mermaid that draws.
+    pub diagram_svg: Option<String>,
+}
+
+/// What the thread colours code and draws diagrams with.
+pub(crate) struct Painter {
+    highlighter: Highlighter,
+    palette: DiagramPalette,
+}
+
+impl Painter {
+    pub(crate) fn new(colours: &SyntaxColours, palette: DiagramPalette) -> Self {
+        Self {
+            highlighter: Highlighter::new(colours),
+            palette,
+        }
+    }
+
+    fn set(&mut self, colours: &SyntaxColours, palette: DiagramPalette) {
+        self.highlighter.set_colours(colours);
+        self.palette = palette;
+    }
+
+    /// Colours `job`'s code, carrying on from `progress`, and draws it if it is a diagram.
+    fn block(&self, job: Job, progress: &mut Option<Progress>) -> ColouredBlock {
+        let text = self.highlighter.code(&job.lang, &job.raw, progress);
+        let diagram_svg = is_diagram(&job.lang)
+            .then(|| crate::mermaid::render_svg_safe(&job.raw, self.palette))
+            .flatten();
+        ColouredBlock {
+            job,
+            text,
+            diagram_svg,
+        }
+    }
+}
+
+/// Returns whether code in `lang` is drawn as a diagram.
+pub(crate) fn is_diagram(lang: &str) -> bool {
+    lang.eq_ignore_ascii_case("mermaid")
 }
 
 /// A file's diff coloured, one styled line per diff row.
@@ -138,6 +180,7 @@ impl Colourist {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn spawn(
     colours: &SyntaxColours,
+    palette: DiagramPalette,
     events: async_channel::Sender<Event>,
 ) -> (Orders, Colourist) {
     let (orders, ordered) = std::sync::mpsc::channel();
@@ -146,9 +189,12 @@ pub(crate) fn spawn(
     let started = std::thread::Builder::new()
         .name("colourist".into())
         .spawn(move || {
-            run(&mut Highlighter::new(&colours), &ordered, &done, || {
-                events.send_blocking(Event::CodeColoured).is_ok()
-            });
+            run(
+                &mut Painter::new(&colours, palette),
+                &ordered,
+                &done,
+                || events.send_blocking(Event::CodeColoured).is_ok(),
+            );
         });
     if let Err(error) = started {
         tracing::warn!(%error, "code will be shown plain: its thread didn't start");
@@ -161,12 +207,13 @@ pub(crate) fn spawn(
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn spawn(
     colours: &SyntaxColours,
+    palette: DiagramPalette,
     events: async_channel::Sender<Event>,
 ) -> (Orders, Colourist) {
     let (orders, ordered) = std::sync::mpsc::channel();
     let (done, coloured) = std::sync::mpsc::channel();
     let inline = Inline {
-        highlighter: Highlighter::new(colours),
+        painter: Painter::new(colours, palette),
         ordered,
         done,
         queue: Queue::default(),
@@ -178,7 +225,7 @@ pub(crate) fn spawn(
 /// The colouring, on the page's one thread.
 #[cfg(target_arch = "wasm32")]
 struct Inline {
-    highlighter: Highlighter,
+    painter: Painter,
     ordered: Receiver<Order>,
     done: Sender<Coloured>,
     queue: Queue,
@@ -190,25 +237,21 @@ impl Inline {
     /// Colours all that is ordered, the last order of each block.
     fn colour(&mut self) {
         while let Ok(order) = self.ordered.try_recv() {
-            self.queue
-                .take(order, &mut self.highlighter, &mut self.kept);
+            self.queue.take(order, &mut self.painter, &mut self.kept);
         }
         while let Some(next) = self.queue.next() {
             match next {
                 NextJob::Code(job) => {
                     let mut progress = self.kept.take(job.place);
-                    let text = self.highlighter.code(&job.lang, &job.raw, &mut progress);
-                    self.kept.keep(job.place, progress);
-                    if self
-                        .done
-                        .send(Coloured::Code(ColouredBlock { job, text }))
-                        .is_err()
-                    {
+                    let place = job.place;
+                    let block = self.painter.block(job, &mut progress);
+                    self.kept.keep(place, progress);
+                    if self.done.send(Coloured::Code(block)).is_err() {
                         return;
                     }
                 }
                 NextJob::Diff(diff) => {
-                    if let Some(rows) = self.highlighter.diff(&diff.path, &diff.lines)
+                    if let Some(rows) = self.painter.highlighter.diff(&diff.path, &diff.lines)
                         && self
                             .done
                             .send(Coloured::Diff(ColouredDiff {
@@ -229,7 +272,7 @@ impl Inline {
 /// Colours what is ordered until the orders end, or `wake` says no one is woken any more.
 #[cfg(not(target_arch = "wasm32"))]
 fn run(
-    highlighter: &mut Highlighter,
+    painter: &mut Painter,
     orders: &Receiver<Order>,
     done: &Sender<Coloured>,
     mut wake: impl FnMut() -> bool,
@@ -241,14 +284,14 @@ fn run(
     loop {
         if queue.is_empty() {
             match orders.recv() {
-                Ok(order) => queue.take(order, highlighter, &mut kept),
+                Ok(order) => queue.take(order, painter, &mut kept),
                 Err(_) => return,
             }
         }
         // Ended, the orders already taken are coloured still: their results are sent while
         // someone takes them.
         while let Ok(order) = orders.try_recv() {
-            queue.take(order, highlighter, &mut kept);
+            queue.take(order, painter, &mut kept);
         }
         let began = Instant::now();
         let mut longest = 0;
@@ -256,15 +299,13 @@ fn run(
             match next {
                 NextJob::Code(job) => {
                     let mut progress = kept.take(job.place);
+                    let place = job.place;
                     let lines = job.raw.lines().count();
                     let _span = tracing::debug_span!("colour", lang = %job.lang, lines).entered();
-                    let text = highlighter.code(&job.lang, &job.raw, &mut progress);
-                    kept.keep(job.place, progress);
+                    let block = painter.block(job, &mut progress);
+                    kept.keep(place, progress);
                     longest = longest.max(lines);
-                    if done
-                        .send(Coloured::Code(ColouredBlock { job, text }))
-                        .is_err()
-                    {
+                    if done.send(Coloured::Code(block)).is_err() {
                         return;
                     }
                 }
@@ -272,7 +313,7 @@ fn run(
                     let lines = diff.lines.len();
                     let _span =
                         tracing::debug_span!("colour_diff", path = %diff.path, lines).entered();
-                    if let Some(rows) = highlighter.diff(&diff.path, &diff.lines) {
+                    if let Some(rows) = painter.highlighter.diff(&diff.path, &diff.lines) {
                         longest = longest.max(lines);
                         if done
                             .send(Coloured::Diff(ColouredDiff {
@@ -337,16 +378,17 @@ impl Queue {
         self.diff.is_none() && self.next >= self.jobs.len()
     }
 
-    fn take(&mut self, order: Order, highlighter: &mut Highlighter, kept: &mut Kept) {
+    fn take(&mut self, order: Order, painter: &mut Painter, kept: &mut Kept) {
         match order {
             Order::Colours {
                 generation,
                 colours,
+                palette,
             } => {
                 if generation < self.generation {
                     return;
                 }
-                highlighter.set_colours(&colours);
+                painter.set(&colours, palette);
                 // Each block's progress is in the colours gone.
                 *kept = Kept::default();
                 self.renew(generation);
@@ -473,7 +515,12 @@ mod tests {
             send.send(order).expect("the receiver is here");
         }
         drop(send);
-        run(&mut Highlighter::new(&colours()), &ordered, &done, || true);
+        run(
+            &mut Painter::new(&colours(), DiagramPalette::default()),
+            &ordered,
+            &done,
+            || true,
+        );
         coloured.try_iter().collect()
     }
 
@@ -532,6 +579,7 @@ mod tests {
             Order::Colours {
                 generation: 1,
                 colours: other.clone(),
+                palette: DiagramPalette::default(),
             },
             job(1, FIRST, "rust", "fn a"),
         ]);
@@ -540,6 +588,53 @@ mod tests {
         };
         let expected = Highlighter::new(&other).code("rust", "fn a", &mut None);
         assert_eq!(debug(&done.text), debug(&expected));
+    }
+
+    #[test]
+    fn mermaid_comes_drawn_in_the_palette_of_its_time() {
+        const DIAGRAM: &str = "flowchart TD\n    Ask[Ask] --> Answer[Answer]";
+        let drawn = |coloured: &[Coloured]| -> Vec<(Place, Option<String>)> {
+            coloured
+                .iter()
+                .filter_map(|done| match done {
+                    Coloured::Code(block) => Some((block.job.place, block.diagram_svg.clone())),
+                    Coloured::Diff(_) => None,
+                })
+                .collect()
+        };
+        let third = Place::Entry { row: 2, block: 0 };
+        let first_round = drawn(&colour_all(vec![
+            job(0, FIRST, "mermaid", DIAGRAM),
+            job(0, SECOND, "rust", "fn a"),
+            job(0, third, "mermaid", "flowchart TD\n    Ask -->"),
+        ]));
+        let [(FIRST, Some(svg)), (SECOND, None), (place, None)] = first_round.as_slice() else {
+            panic!("only the whole diagram is drawn: {first_round:?}");
+        };
+        assert_eq!(*place, third);
+        assert!(svg.contains("Answer"), "{svg}");
+
+        let card = [0x12, 0x34, 0x56];
+        let palette = DiagramPalette {
+            card,
+            ..DiagramPalette::default()
+        };
+        let second_round = drawn(&colour_all(vec![
+            Order::Colours {
+                generation: 1,
+                colours: colours(),
+                palette,
+            },
+            job(1, FIRST, "Mermaid", DIAGRAM),
+        ]));
+        let [(FIRST, Some(svg))] = second_round.as_slice() else {
+            panic!("the diagram is drawn again: {second_round:?}");
+        };
+        assert!(svg.contains("#123456"), "{svg}");
+        assert_eq!(
+            Some(svg.clone()),
+            crate::mermaid::render_svg_safe(DIAGRAM, palette)
+        );
     }
 
     #[test]
@@ -575,7 +670,12 @@ mod tests {
         let mut last = None;
         std::thread::scope(|scope| {
             scope.spawn(move || {
-                run(&mut Highlighter::new(&colours()), &ordered, &done, || true);
+                run(
+                    &mut Painter::new(&colours(), DiagramPalette::default()),
+                    &ordered,
+                    &done,
+                    || true,
+                );
             });
             for end in (4..=code.len()).step_by(4).chain([code.len()]) {
                 let piece = code.get(..end).expect("the code is ASCII");
@@ -616,10 +716,15 @@ mod tests {
                 }
                 drop(send);
             });
-            run(&mut Highlighter::new(&colours()), &ordered, &done, || {
-                wakes.push(Instant::now());
-                true
-            });
+            run(
+                &mut Painter::new(&colours(), DiagramPalette::default()),
+                &ordered,
+                &done,
+                || {
+                    wakes.push(Instant::now());
+                    true
+                },
+            );
         });
         for pair in wakes.windows(2) {
             let [earlier, later] = pair else { continue };

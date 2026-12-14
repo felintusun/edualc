@@ -76,13 +76,6 @@ pub(crate) fn render_svg_safe(source: &str, palette: DiagramPalette) -> Option<S
     Some(svg)
 }
 
-/// Renders Mermaid `source` directly to a Slint vector image via `resvg`, returning `None` if
-/// parsing fails or safety bounds are exceeded (callers fall back to the raw code block).
-pub(crate) fn render_image(source: &str, palette: DiagramPalette) -> Option<slint::Image> {
-    let svg = render_svg_safe(source, palette)?;
-    slint::Image::load_from_svg_data(svg.as_bytes()).ok()
-}
-
 /// Defense-in-depth static SVG check: rejects scripts, foreignObject HTML, event handlers, and
 /// external `href` targets even though `resvg` ignores them.
 fn is_safe_static_svg(svg: &str) -> bool {
