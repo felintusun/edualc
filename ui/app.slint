@@ -2160,7 +2160,7 @@ component TrustBar inherits Rectangle {
             if Nav.machine == "": other := TextButton {
                 text: "Open another folder";
                 init => {
-                    if Session.program == "agy" {
+                    if Session.program == "agy" || Session.program == "Cursor CLI" {
                         self.focus();
                     }
                 }
@@ -2168,7 +2168,7 @@ component TrustBar inherits Rectangle {
             }
             // The focus comes here as the question shows, never to "Trust this folder": a stray
             // Enter never trusts an untrusted folder.
-            if Session.program != "agy" && (Nav.machine == "" || Session.program != "Cursor CLI"): without := TextButton {
+            if Session.program == "Claude Code" || Session.program == "opencode": without := TextButton {
                 text: "Start without its settings";
                 init => { self.focus(); }
                 clicked => { Session.start-without-folder-settings(); }

@@ -747,6 +747,15 @@ enum SpawnSessionError {
         allowed.display()
     )]
     OutsideProject { target: PathBuf, allowed: PathBuf },
+    #[error(
+        "{} isn't trusted in edualc, and {} has no option to start without its settings",
+        folder.display(),
+        backend.program()
+    )]
+    Untrusted {
+        backend: crate::provider::Backend,
+        folder: PathBuf,
+    },
     #[error("couldn't reach edualc's daemon: {0}")]
     Ipc(#[from] ipc::Error),
     #[error(transparent)]
@@ -789,8 +798,13 @@ fn spawn_in_daemon(
     let folder_configuration =
         if !input.backend.capabilities(SignInWith::Account).folder_trust || trusted {
             FolderConfiguration::Read
-        } else {
+        } else if input.backend.skips_folder_settings() {
             FolderConfiguration::Skipped
+        } else {
+            return Err(SpawnSessionError::Untrusted {
+                backend: input.backend,
+                folder: cwd,
+            });
         };
     let request = ActId::default().next();
     let launch = Launch {

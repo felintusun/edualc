@@ -65,6 +65,11 @@ pub enum Error {
     Keyring(#[source] crate::keyring::Error),
     #[error("agy and opencode sign in themselves, not with an Anthropic API key")]
     AcpApiKey,
+    #[error(
+        "{} has no option to start without the folder's own settings: trust the folder first",
+        .0.program()
+    )]
+    ReadsFolderSettings(crate::provider::Backend),
 }
 
 /// A started process, its pipes still in it. Dropped, it is killed.
@@ -82,6 +87,11 @@ pub fn spawn(launch: &Launch, runtime: &tokio::runtime::Handle) -> Result<Spawne
         .ok()
         .filter(|cwd| cwd.is_dir())
         .ok_or_else(|| Error::NoFolder(launch.cwd.clone()))?;
+    if launch.folder_configuration == FolderConfiguration::Skipped
+        && !launch.backend.skips_folder_settings()
+    {
+        return Err(Error::ReadsFolderSettings(launch.backend));
+    }
     if launch.sign_in == SignInWith::ApiKey
         && !launch.backend.capabilities(launch.sign_in).api_key_sign_in
     {
@@ -217,14 +227,13 @@ fn spawn_acp(
     {
         command.arg(format!("--reply-language={code}"));
     }
-    // A folder you haven't trusted: its own configuration is left out where the program can.
+    // A folder you haven't trusted: its own configuration is left out.
     if launch.folder_configuration == FolderConfiguration::Skipped {
         match launch.backend {
             crate::provider::Backend::Opencode => {
                 command.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
             }
-            // agy and Cursor's CLI have no option to leave them out; Claude Code isn't started
-            // here.
+            // agy and Cursor's CLI are refused in `spawn`; Claude Code isn't started here.
             crate::provider::Backend::Claude
             | crate::provider::Backend::Agy
             | crate::provider::Backend::Cursor => {}
@@ -272,6 +281,7 @@ impl From<Error> for crate::ipc::StartFailure {
             error @ (Error::NoApiKey | Error::Keyring(_) | Error::AcpApiKey) => {
                 Self::ApiKey(error.to_string())
             }
+            Error::ReadsFolderSettings(_) => Self::Refused(crate::ipc::Refused::FolderNotTrusted),
         }
     }
 }
@@ -288,6 +298,31 @@ mod tests {
         assert!(model_name("--dangerously-skip-permissions").is_err());
         assert!(model_name("haiku; rm -rf ~").is_err());
         assert!(model_name("").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_program_that_reads_the_folders_settings_anyway_isnt_started_without_them() {
+        use crate::provider::{Backend, Conversation, Origin};
+        let launch = |backend| Launch {
+            backend,
+            cwd: std::env::temp_dir(),
+            conversation: Conversation::New(crate::ids::SessionId::new_random()),
+            model: None,
+            folder_configuration: FolderConfiguration::Skipped,
+            sign_in: SignInWith::Account,
+            origin: Origin::User,
+            reply_language: None,
+        };
+        let runtime = tokio::runtime::Handle::current();
+        for backend in [Backend::Agy, Backend::Cursor] {
+            assert!(
+                matches!(
+                    spawn(&launch(backend), &runtime),
+                    Err(Error::ReadsFolderSettings(refused)) if refused == backend
+                ),
+                "{backend:?}"
+            );
+        }
     }
 
     #[test]

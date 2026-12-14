@@ -53,6 +53,10 @@ It lists what the folder's `.claude/settings.json`, `.claude/settings.local.json
 A long list says how many entries it leaves out. The files are read without following links.
 If a file can't be read, the window says so rather than leaving it out.
 
+Claude Code and opencode can start without the folder's settings, this once. agy and Cursor's
+CLI have no option to skip them, so a folder they work in is trusted first, also when another
+session starts them with `start_session`.
+
 ## The conversation
 
 - **Markdown is rendered:** headings, lists, tables, quotes, and code blocks with a copy button.

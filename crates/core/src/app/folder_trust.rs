@@ -201,13 +201,6 @@ impl<F: Frontend> App<F> {
     /// Starts what waited for the folder's trust without its configuration, this once: the
     /// next start asks again.
     pub(super) fn start_without_folder_settings(&mut self) {
-        let resume = match std::mem::take(&mut self.trust_gate) {
-            TrustGate::Asking { resume, .. } => resume,
-            kept @ (TrustGate::Open | TrustGate::Checking { .. }) => {
-                self.trust_gate = kept;
-                return;
-            }
-        };
         let note = match self.status.backend {
             crate::provider::Backend::Claude => {
                 "Started without this folder's settings: its hooks, permissions, environment and \
@@ -218,11 +211,14 @@ impl<F: Frontend> App<F> {
                 "Started without this folder's settings: its opencode.json and .opencode/ \
                  don't apply."
             }
-            crate::provider::Backend::Agy => {
-                "Started with this folder's settings: agy has no option to skip them."
-            }
-            crate::provider::Backend::Cursor => {
-                "Started with this folder's settings: Cursor's CLI has no option to skip them."
+            // They have no option to skip them, and the card offers no start without them.
+            crate::provider::Backend::Agy | crate::provider::Backend::Cursor => return,
+        };
+        let resume = match std::mem::take(&mut self.trust_gate) {
+            TrustGate::Asking { resume, .. } => resume,
+            kept @ (TrustGate::Open | TrustGate::Checking { .. }) => {
+                self.trust_gate = kept;
+                return;
             }
         };
         self.chat.info(note);
