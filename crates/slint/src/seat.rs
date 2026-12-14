@@ -176,9 +176,16 @@ fn open_in_editor(editor: &Editor, opened: &Path) -> Result<(), String> {
     let program = editor
         .program_on(&path)
         .ok_or_else(|| format!("couldn't open {shown} in {name}: it isn't on PATH"))?;
+    // Avoid passing a relative path starting with `-`, which an editor launcher could parse as
+    // a flag.
+    let target = if opened.is_absolute() {
+        opened.to_path_buf()
+    } else {
+        std::path::Path::new(".").join(opened)
+    };
     let mut command = std::process::Command::new(&program);
     command
-        .arg(opened)
+        .arg(&target)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());

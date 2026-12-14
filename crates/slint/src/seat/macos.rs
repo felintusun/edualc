@@ -20,6 +20,7 @@ pub(super) async fn open_folder(folder: &Path) -> Result<(), String> {
         return Err(format!("couldn't open {shown}: it isn't a folder"));
     }
     std::process::Command::new("open")
+        .arg("--")
         .arg(folder)
         .spawn()
         .map(drop)
