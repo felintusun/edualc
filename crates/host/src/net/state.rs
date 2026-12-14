@@ -5,7 +5,6 @@
 #[cfg(unix)]
 use std::fs::DirBuilder;
 use std::fs::OpenOptions;
-use std::io::Write as _;
 #[cfg(unix)]
 use std::os::unix::fs::{
     DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
@@ -13,6 +12,8 @@ use std::os::unix::fs::{
 #[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
+
+use zeroize::Zeroizing;
 
 use crate::ipc::pairing::Fingerprint;
 
@@ -90,8 +91,8 @@ pub fn devices() -> Result<PathBuf, Error> {
 pub struct State {
     /// DER.
     pub certificate: Vec<u8>,
-    /// PKCS #8 DER.
-    pub key: Vec<u8>,
+    /// PKCS #8 DER, cleared from memory once dropped.
+    pub key: Zeroizing<Vec<u8>>,
 }
 
 /// The key is left out.
@@ -112,12 +113,12 @@ impl State {
         let certificate_path = folder.join(CERTIFICATE);
         let key_path = folder.join(KEY);
         let (certificate, key) = match (read(&certificate_path)?, read(&key_path)?) {
-            (Some(certificate), Some(key)) => (certificate, key),
+            (Some(certificate), Some(key)) => (certificate, Zeroizing::new(key)),
             // Neither, or one without the other: both made anew.
             (Some(_) | None, Some(_) | None) => {
                 let made = rcgen::generate_simple_self_signed(names.to_vec())?;
                 let certificate = made.cert.der().to_vec();
-                let key = made.signing_key.serialize_der();
+                let key = Zeroizing::new(made.signing_key.serialize_der());
                 write(&key_path, &key)?;
                 write(&certificate_path, &certificate)?;
                 tracing::info!(folder = %folder.display(), "made edualcd's certificate");
@@ -210,24 +211,12 @@ pub(super) fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
     }
 }
 
-/// Writes a file the user alone reads, in place of whatever was there.
+/// Writes a file the user alone reads, atomically in place of whatever was there.
 fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    let io = |source| Error::Io {
+    edualc_core::replace::replace(path, bytes, 0o600).map_err(|source| Error::Io {
         path: path.to_owned(),
         source,
-    };
-    match std::fs::remove_file(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(io(error)),
-    }
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let mut file = options.open(path).map_err(io)?;
-    file.write_all(bytes).map_err(io)?;
-    file.sync_all().map_err(io)
+    })
 }
 
 /// Returns `O_NOFOLLOW` as `OpenOptions` takes it.

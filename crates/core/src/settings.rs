@@ -1354,16 +1354,7 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), Error> {
             source,
         })?;
     }
-    // Written beside the file and renamed over it, so a crash leaves the old file or the new
-    // one, never half of one that no longer parses.
-    let mut fresh_name = path.as_os_str().to_os_string();
-    fresh_name.push(".new");
-    let fresh = PathBuf::from(fresh_name);
-    private_file(&fresh, bytes).map_err(|source| Error::Write {
-        path: fresh.clone(),
-        source,
-    })?;
-    std::fs::rename(&fresh, path).map_err(|source| Error::Write {
+    crate::replace::replace(path, bytes, 0o600).map_err(|source| Error::Write {
         path: path.to_path_buf(),
         source,
     })
@@ -1377,16 +1368,6 @@ fn private_folder(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(dir)
-}
-
-/// Writes `path` anew with `bytes`, readable by you alone.
-#[cfg(not(target_arch = "wasm32"))]
-fn private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    std::io::Write::write_all(&mut options.open(path)?, bytes)
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

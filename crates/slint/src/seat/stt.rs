@@ -741,13 +741,18 @@ impl Drop for PrivateTempDir {
 }
 
 fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    let mut file = opts
-        .open(path)
-        .map_err(|error| format!("couldn't create recorded audio file: {error}"))?;
+    #[cfg(windows)]
+    let opened = edualc_core::private::create_new_file(path);
+    #[cfg(not(windows))]
+    let opened = {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        opts.open(path)
+    };
+    let mut file =
+        opened.map_err(|error| format!("couldn't create recorded audio file: {error}"))?;
     file.write_all(bytes)
         .map_err(|error| format!("couldn't write recorded audio: {error}"))
 }
