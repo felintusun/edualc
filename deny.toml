@@ -3,11 +3,12 @@
 # Docs: https://embarkstudios.github.io/cargo-deny/
 
 [graph]
-# edualc is Linux's (Landlock, seccomp, its daemon's Unix socket) and, as its app, Android's;
-# other platforms' crates in the resolved graph are never built.
+# edualc runs on Linux, Windows, macOS, and Android; check every platform we build for.
 targets = [
   "x86_64-unknown-linux-gnu",
   "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-apple-darwin",
   "aarch64-linux-android",
   "x86_64-linux-android",
 ]
