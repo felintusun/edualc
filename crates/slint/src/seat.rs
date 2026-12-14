@@ -223,6 +223,7 @@ async fn decoded(bytes: &[u8]) -> Pasted {
         | decode::Error::Read(_)
         | decode::Error::Slow
         | decode::Error::Failed(_)
+        | decode::Error::Pipes(_)
         | decode::Error::TooMuch
         | decode::Error::Unreadable(_)
         | decode::Error::Malformed) => PasteFailure::Decoder(error.to_string()),

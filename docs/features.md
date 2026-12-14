@@ -20,7 +20,7 @@ since Claude Code doesn't follow that default in the mode edualc runs it in.
 
 edualc keeps its own parts private. Only you can read its daemon's socket and its state files,
 and it listens on the network only if you ask it to ([remote.md](remote.md)). Images are decoded
-in a separate process, locked down on Linux (see [Images](#images)).
+in a separate process, locked down on Linux and Windows (see [Images](#images)).
 
 Earlier versions ran Claude Code in a sandbox, and those sessions kept their memory, plans, todos
 and file history in `~/.local/state/edualc/claude/<project>/`. edualc doesn't touch that folder,
@@ -329,12 +329,17 @@ prompt, as in the terminal.
 - **In the conversation:** images you sent show in your messages. Images a tool returned to Claude,
   such as a file it read or a screenshot, show in that tool's card, so you see what Claude saw. An
   image that can't be shown says why.
-- **Decoding:** on Linux the window never decodes an image itself. A separate process does
-  (`edualc --decode-image` for pasting, `edualc --show-image` for showing). Before it reads a byte,
-  that process locks itself down: it can reach no file, socket or other process, it can't run new
-  code, and its memory and time are limited. A crafted image can take over only that process.
-  On Windows that process isn't locked down yet, and the window reads a pasted image's pixels
-  itself, since Windows hands them over in a format of its own, and passes them on as a PNG.
+- **Decoding:** the window never decodes an image itself. A separate process does
+  (`edualc --decode-image` for pasting, `edualc --show-image` for showing). On Linux, before it
+  reads a byte, that process locks itself down: it can reach no file, socket or other process, it
+  can't run new code, and its memory and time are limited. On Windows it starts locked down, as
+  Chromium starts its sandboxed processes: in an AppContainer with no capability, with a
+  restricted token at low integrity, in a job of its own. It reaches no file of yours and no
+  network, starts no program, loads no library but Windows' own, and its memory and time are
+  limited. Windows keeps that AppContainer's profile, "edualc.ImageDecoder", once it is made. A
+  crafted image can take over only that process. On Windows the window reads a pasted image's
+  pixels itself, since Windows hands them over in a format of its own, and passes them on as a
+  PNG.
 
 ## Worktrees
 

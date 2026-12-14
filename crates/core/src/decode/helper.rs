@@ -16,10 +16,15 @@ use macos as platform;
 use windows as platform;
 
 use std::io::{Read, Write};
-use std::process::{ExitCode, Stdio};
+use std::process::ExitCode;
+#[cfg(unix)]
+use std::process::Stdio;
 use std::time::Duration;
 
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(windows)]
+use windows::talk;
 
 use super::{
     Decoded, Job, MAX_ANSWER_BYTES, MAX_INPUT_BYTES, MAX_SENT_BYTES, MAX_SHOWN_ANSWER_BYTES,
@@ -45,6 +50,9 @@ pub enum Error {
     Slow,
     #[error("the image decoder failed ({0})")]
     Failed(std::process::ExitStatus),
+    /// On Windows, where threads carry the helper's pipes.
+    #[error("the image decoder's pipes stopped: {0}")]
+    Pipes(#[source] tokio::task::JoinError),
     #[error("the image decoder answered more than an answer comes to")]
     TooMuch,
     #[error("the image decoder's answer doesn't parse: {0}")]
@@ -76,6 +84,20 @@ async fn exchange(job: Job, bytes: &[u8]) -> Result<Vec<u8>, Error> {
         Job::Send => MAX_ANSWER_BYTES,
         Job::Show => MAX_SHOWN_ANSWER_BYTES,
     };
+    // Late, it is dropped, and with it the helper, killed.
+    let answer = tokio::time::timeout(PATIENCE, talk(job, bytes, max_answer_bytes))
+        .await
+        .map_err(|_elapsed| Error::Slow)??;
+    if answer.len() > max_answer_bytes {
+        return Err(Error::TooMuch);
+    }
+    Ok(answer)
+}
+
+/// Starts the helper for `job`, hands it `bytes`, and returns its answer, cut a byte past
+/// `max_answer_bytes`. Dropped before it is done, it kills the helper.
+#[cfg(unix)]
+async fn talk(job: Job, bytes: &[u8], max_answer_bytes: usize) -> Result<Vec<u8>, Error> {
     let mut command = platform::command(job)?;
     let mut child = command
         .current_dir("/")
@@ -88,36 +110,26 @@ async fn exchange(job: Job, bytes: &[u8]) -> Result<Vec<u8>, Error> {
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(Error::NoPipes);
     };
-    let talking = async {
-        let handing = async {
-            stdin.write_all(bytes).await?;
-            // Its end of input: the helper reads to it.
-            drop(stdin);
-            Ok(())
-        };
-        let reading = async {
-            let mut answer = Vec::new();
-            let limit = u64::try_from(max_answer_bytes + 1).unwrap_or(u64::MAX);
-            stdout.take(limit).read_to_end(&mut answer).await?;
-            Ok(answer)
-        };
-        let (handed, answer): (std::io::Result<()>, std::io::Result<Vec<u8>>) =
-            tokio::join!(handing, reading);
-        let status = child.wait().await.map_err(Error::Read)?;
-        if !status.success() {
-            return Err(Error::Failed(status));
-        }
-        handed.map_err(Error::Hand)?;
-        answer.map_err(Error::Read)
+    let handing = async {
+        stdin.write_all(bytes).await?;
+        // Its end of input: the helper reads to it.
+        drop(stdin);
+        Ok(())
     };
-    // Late, it is dropped, and with it the helper, killed.
-    let answer = tokio::time::timeout(PATIENCE, talking)
-        .await
-        .map_err(|_elapsed| Error::Slow)??;
-    if answer.len() > max_answer_bytes {
-        return Err(Error::TooMuch);
+    let reading = async {
+        let mut answer = Vec::new();
+        let limit = u64::try_from(max_answer_bytes + 1).unwrap_or(u64::MAX);
+        stdout.take(limit).read_to_end(&mut answer).await?;
+        Ok(answer)
+    };
+    let (handed, answer): (std::io::Result<()>, std::io::Result<Vec<u8>>) =
+        tokio::join!(handing, reading);
+    let status = child.wait().await.map_err(Error::Read)?;
+    if !status.success() {
+        return Err(Error::Failed(status));
     }
-    Ok(answer)
+    handed.map_err(Error::Hand)?;
+    answer.map_err(Error::Read)
 }
 
 /// Reads the helper's answer, only if it is one whole answer that holds together.

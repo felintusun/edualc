@@ -52,7 +52,6 @@ detail.
 ## Limits
 
 - Switching to the terminal window of another session only works under niri.
-- On Windows image decoding isn't sandboxed.
 - No `@` file mentions yet. Images can be pasted, not dropped.
 - opencode doesn't report usage.
 - Slint is built from a fork until the changes edualc needs are released.
