@@ -13,11 +13,47 @@ use crate::present::model::{PreviewLayout, PreviewMode};
 use crate::present::{Command, Frontend};
 
 /// Snapshot of the last Markdown document sent for revision in the current session, used for
-/// round-to-round diffs and verbatim `Keep` lock verification.
+/// round-to-round diffs and verbatim `Keep` lock verification of the same document only.
 #[derive(Debug, Clone)]
 pub(super) struct ReviewedSnapshot {
-    pub markdown: String,
-    pub locked: Vec<String>,
+    /// The document's path, as [`Preview::file_path`]; `None` for the session's plan.
+    file_path: Option<String>,
+    markdown: String,
+    locked: Vec<String>,
+}
+
+impl ReviewedSnapshot {
+    /// Returns the snapshot of `preview` as it is sent: its `Keep` sections are the locks, or,
+    /// if it has none, those of `previous` when that is of the same document.
+    fn of_sent(preview: &Preview, previous: Option<&Self>) -> Self {
+        let new_locks: Vec<String> = preview
+            .annotations
+            .iter()
+            .filter(|ann| ann.kind == AnnotationKind::Keep)
+            .map(|ann| match ann.selection.as_deref().map(str::trim) {
+                Some(selected) if !selected.is_empty() => selected,
+                _ => plan::range_source(&preview.markdown, &preview.parts, ann.start, ann.end),
+            })
+            .filter(|src| !src.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let locked = if new_locks.is_empty() {
+            previous
+                .filter(|prev| prev.is_of(preview.file_path.as_deref()))
+                .map_or_else(Vec::new, |prev| prev.locked.clone())
+        } else {
+            new_locks
+        };
+        Self {
+            file_path: preview.file_path.clone(),
+            markdown: preview.markdown.clone(),
+            locked,
+        }
+    }
+
+    fn is_of(&self, file_path: Option<&str>) -> bool {
+        self.file_path.as_deref() == file_path
+    }
 }
 
 /// Active annotation editor target inside the Markdown review workbench.
@@ -66,6 +102,7 @@ impl Preview {
             .or_else(|| doc.title().map(|t| crate::tools::truncate_chars(&t, 64)))
             .unwrap_or_else(|| "Plan review".to_owned());
         let parts = plan::document_parts_from(&doc);
+        let previous = previous.filter(|prev| prev.is_of(file_path.as_deref()));
         let (previous_markdown, lock_total, lock_violations) = match previous {
             Some(prev) if prev.markdown != markdown => {
                 let violations = plan::verify_locks(&markdown, &prev.locked);
@@ -621,28 +658,10 @@ impl<F: Frontend> App<F> {
     }
 
     fn remember_reviewed_snapshot(&mut self, preview: &Preview) {
-        let new_locks: Vec<String> = preview
-            .annotations
-            .iter()
-            .filter(|ann| ann.kind == AnnotationKind::Keep)
-            .map(|ann| match ann.selection.as_deref().map(str::trim) {
-                Some(selected) if !selected.is_empty() => selected,
-                _ => plan::range_source(&preview.markdown, &preview.parts, ann.start, ann.end),
-            })
-            .filter(|src| !src.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let locked = if !new_locks.is_empty() {
-            new_locks
-        } else {
-            self.last_reviewed_markdown
-                .as_ref()
-                .map_or_else(Vec::new, |prev| prev.locked.clone())
-        };
-        self.last_reviewed_markdown = Some(ReviewedSnapshot {
-            markdown: preview.markdown.clone(),
-            locked,
-        });
+        self.last_reviewed_markdown = Some(ReviewedSnapshot::of_sent(
+            preview,
+            self.last_reviewed_markdown.as_ref(),
+        ));
     }
 
     fn sync_markdown_preview(&mut self) {
@@ -690,4 +709,81 @@ fn apply_selection_annotation(
         draft_text,
         selection: Some(selected.to_owned()),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opened(
+        file_path: Option<&str>,
+        markdown: &str,
+        previous: Option<&ReviewedSnapshot>,
+    ) -> Preview {
+        Preview::from_markdown(
+            file_path.map(str::to_owned),
+            markdown.to_owned(),
+            previous,
+            PreviewLayout::Popout,
+        )
+    }
+
+    fn sent_keeping(
+        preview: &mut Preview,
+        kept: &str,
+        previous: Option<&ReviewedSnapshot>,
+    ) -> ReviewedSnapshot {
+        preview.annotations.push(ReviewAnnotation {
+            start: 0,
+            end: 0,
+            kind: AnnotationKind::Keep,
+            text: String::new(),
+            selection: Some(kept.to_owned()),
+        });
+        ReviewedSnapshot::of_sent(preview, previous)
+    }
+
+    #[test]
+    fn a_revision_is_diffed_and_checked_against_the_same_document() {
+        let mut design = opened(Some("docs/design.md"), "# Design\n\nKeep this.\n", None);
+        let sent = sent_keeping(&mut design, "Keep this.", None);
+
+        let revised = opened(
+            Some("docs/design.md"),
+            "# Design\n\nChanged.\n",
+            Some(&sent),
+        );
+        assert_eq!(
+            revised.previous_markdown.as_deref(),
+            Some("# Design\n\nKeep this.\n")
+        );
+        assert_eq!(revised.lock_violations, ["Keep this."]);
+
+        let other = opened(Some("README.md"), "# Readme\n", Some(&sent));
+        assert_eq!(other.previous_markdown, None);
+        assert_eq!(other.lock_total, 0);
+        assert!(other.lock_violations.is_empty());
+
+        let plan = opened(None, "# Plan\n", Some(&sent));
+        assert_eq!(plan.previous_markdown, None);
+        assert!(plan.lock_violations.is_empty());
+    }
+
+    #[test]
+    fn locks_carry_over_only_within_one_document() {
+        let mut design = opened(Some("docs/design.md"), "# Design\n\nKeep this.\n", None);
+        let sent = sent_keeping(&mut design, "Keep this.", None);
+
+        let again = opened(
+            Some("docs/design.md"),
+            "# Design\n\nKeep this.\nMore.\n",
+            Some(&sent),
+        );
+        let carried = ReviewedSnapshot::of_sent(&again, Some(&sent));
+        assert_eq!(carried.locked, ["Keep this."]);
+
+        let other = opened(Some("README.md"), "# Readme\n", Some(&sent));
+        let fresh = ReviewedSnapshot::of_sent(&other, Some(&sent));
+        assert!(fresh.locked.is_empty());
+    }
 }
