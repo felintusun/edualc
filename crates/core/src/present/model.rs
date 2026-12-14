@@ -341,6 +341,14 @@ pub enum PreviewMode {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum PreviewLayout {
+    #[default]
+    Popout,
+    Docked,
+    Full,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum PreviewAnnotationKind {
     #[default]
     Comment,
@@ -830,7 +838,7 @@ pub struct Transcript {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MarkdownPreview {
     pub open: bool,
-    pub docked: bool,
+    pub layout: PreviewLayout,
     pub mode: PreviewMode,
     pub title: String,
     pub raw: String,

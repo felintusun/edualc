@@ -534,6 +534,10 @@ export struct SwitcherItem {
 // View mode for the Markdown review workbench.
 export enum PreviewMode { rendered, source, diff }
 
+// Where the Markdown review workbench shows: over the window at its own size, beside the chat,
+// or over the whole window.
+export enum PreviewLayout { popout, docked, full }
+
 // Intent of an annotation attached to one or more Markdown sections.
 export enum PreviewAnnotationKind { comment, replace, remove, keep }
 

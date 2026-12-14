@@ -1,7 +1,7 @@
 //! Markdown review workbench for `.md` files and agent plans (`ExitPlanMode`): typed section &
 //! multi-section range annotations (`Comment`, `Replace`, `Remove`, `Keep`), verbatim `Keep`
-//! verification across revisions, Rendered / Source / Diff views, and modal or docked split-pane
-//! layout.
+//! verification across revisions, Rendered / Source / Diff views, and a modal, docked or
+//! full-window layout.
 
 use std::path::Path;
 
@@ -9,7 +9,7 @@ use super::{App, Location, Reading};
 use crate::chat::Body;
 use crate::ipc::Read;
 use crate::plan::{self, AnnotationKind, MarkdownTarget, PlanPart, ReviewAnnotation};
-use crate::present::model::PreviewMode;
+use crate::present::model::{PreviewLayout, PreviewMode};
 use crate::present::{Command, Frontend};
 
 /// Snapshot of the last Markdown document sent for revision in the current session, used for
@@ -44,7 +44,7 @@ pub(crate) struct Preview {
     pub parts: Vec<PlanPart>,
     pub annotations: Vec<ReviewAnnotation>,
     pub mode: PreviewMode,
-    pub docked: bool,
+    pub layout: PreviewLayout,
     pub range_anchor: Option<usize>,
     pub range: Option<(usize, usize)>,
     editing: Option<Editing>,
@@ -58,7 +58,7 @@ impl Preview {
         file_path: Option<String>,
         markdown: String,
         previous: Option<&ReviewedSnapshot>,
-        docked: bool,
+        layout: PreviewLayout,
     ) -> Self {
         let doc = crate::markdown::Document::parse(&markdown);
         let title = file_path
@@ -81,7 +81,7 @@ impl Preview {
             parts,
             annotations: Vec::new(),
             mode: PreviewMode::Rendered,
-            docked,
+            layout,
             range_anchor: None,
             range: None,
             editing: None,
@@ -212,15 +212,15 @@ impl<F: Frontend> App<F> {
         if trimmed.is_empty() {
             return;
         }
-        let docked = self
+        let layout = self
             .markdown_preview
             .as_ref()
-            .is_some_and(|preview| preview.docked);
+            .map_or(PreviewLayout::Popout, |preview| preview.layout);
         self.markdown_preview = Some(Preview::from_markdown(
             file_path,
             trimmed,
             self.last_reviewed_markdown.as_ref(),
-            docked,
+            layout,
         ));
         self.sync_markdown_preview();
     }
@@ -232,12 +232,13 @@ impl<F: Frontend> App<F> {
         }
     }
 
-    /// Toggles between the centered modal popout and docked side-by-side split pane.
-    pub(super) fn toggle_preview_dock(&mut self) {
+    /// Shows the open Markdown review workbench over the window, beside the chat, or over the
+    /// whole window.
+    pub(super) fn set_preview_layout(&mut self, layout: PreviewLayout) {
         let Some(preview) = self.markdown_preview.as_mut() else {
             return;
         };
-        preview.docked = !preview.docked;
+        preview.layout = layout;
         self.sync_markdown_preview();
     }
 
@@ -597,7 +598,7 @@ impl<F: Frontend> App<F> {
             preview.file_path.as_deref(),
         );
         self.remember_reviewed_snapshot(&preview);
-        if preview.docked {
+        if preview.layout == PreviewLayout::Docked {
             preview.annotations.clear();
             preview.editing = None;
             preview.range = None;

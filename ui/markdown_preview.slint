@@ -4,7 +4,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { DiffKind, DiffLine, PreviewAnnotation, PreviewAnnotationKind, PreviewMode, PreviewOutlineItem, PreviewSection } from "types.slint";
+import { DiffKind, DiffLine, PreviewAnnotation, PreviewAnnotationKind, PreviewLayout, PreviewMode, PreviewOutlineItem, PreviewSection } from "types.slint";
 import { Clipboard, Focus, MarkdownPreview, TextSelection } from "state.slint";
 import { AreaFence, Caption, Icon, IconButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { CommentEditor } from "plan.slint";
@@ -348,14 +348,14 @@ component AnnotationCard inherits Rectangle {
 export component MarkdownPreviewPanel inherits Rectangle {
     in property <bool> wide-rail: true;
     background: Theme.surface;
-    border-radius: MarkdownPreview.docked ? 0px : Theme.radius-l;
-    border-width: MarkdownPreview.docked ? 0px : 1px;
+    border-radius: MarkdownPreview.layout == PreviewLayout.popout ? Theme.radius-l : 0px;
+    border-width: MarkdownPreview.layout == PreviewLayout.popout ? 1px : 0px;
     border-color: Theme.divider;
     clip: true;
 
     property <bool> show-outline: MarkdownPreview.mode == PreviewMode.rendered
         && MarkdownPreview.outline.length >= 2
-        && !MarkdownPreview.docked;
+        && MarkdownPreview.layout != PreviewLayout.docked;
     property <bool> has-rail-content: MarkdownPreview.annotations.length > 0 || MarkdownPreview.editing-new;
     property <bool> show-side-rail: self.has-rail-content && root.wide-rail;
     property <bool> show-bottom-drawer: self.has-rail-content && !root.wide-rail;
@@ -407,7 +407,7 @@ export component MarkdownPreviewPanel inherits Rectangle {
 
     first-fence := AreaFence {
         crossed => {
-            if !MarkdownPreview.docked && !Focus.going-round {
+            if MarkdownPreview.layout != PreviewLayout.docked && !Focus.going-round {
                 Focus.going-round = true;
                 last-fence.focus();
                 Focus.step(false);
@@ -469,12 +469,28 @@ export component MarkdownPreviewPanel inherits Rectangle {
                 }
             }
             IconButton {
-                icon: MarkdownPreview.docked
-                    ? @image-url("@lucide/maximize-2.svg")
+                icon: MarkdownPreview.layout == PreviewLayout.docked
+                    ? @image-url("@lucide/picture-in-picture-2.svg")
                     : @image-url("@lucide/panel-right.svg");
-                label: MarkdownPreview.docked ? "Expand to modal" : "Dock beside chat";
+                label: MarkdownPreview.layout == PreviewLayout.docked ? "Pop out" : "Dock beside chat";
                 y: (parent.height - self.height) / 2;
-                clicked => { MarkdownPreview.toggle-dock(); }
+                clicked => {
+                    MarkdownPreview.set-layout(MarkdownPreview.layout == PreviewLayout.docked
+                        ? PreviewLayout.popout
+                        : PreviewLayout.docked);
+                }
+            }
+            IconButton {
+                icon: MarkdownPreview.layout == PreviewLayout.full
+                    ? @image-url("@lucide/minimize-2.svg")
+                    : @image-url("@lucide/maximize-2.svg");
+                label: MarkdownPreview.layout == PreviewLayout.full ? "Restore size" : "Fill the window";
+                y: (parent.height - self.height) / 2;
+                clicked => {
+                    MarkdownPreview.set-layout(MarkdownPreview.layout == PreviewLayout.full
+                        ? PreviewLayout.popout
+                        : PreviewLayout.full);
+                }
             }
             IconButton {
                 icon: @image-url("@lucide/copy.svg");
@@ -947,7 +963,7 @@ export component MarkdownPreviewPanel inherits Rectangle {
 
     last-fence := AreaFence {
         crossed => {
-            if !MarkdownPreview.docked && !Focus.going-round {
+            if MarkdownPreview.layout != PreviewLayout.docked && !Focus.going-round {
                 Focus.going-round = true;
                 first-fence.focus();
                 Focus.step(true);

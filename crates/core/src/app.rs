@@ -457,8 +457,9 @@ pub enum Action {
     PreviewChangedMarkdown,
     /// Closes the Markdown review workbench.
     CloseMarkdownPreview,
-    /// Toggles between centered modal popout and docked side-by-side split pane.
-    TogglePreviewDock,
+    /// Shows the Markdown review workbench over the window, beside the chat, or over the whole
+    /// window.
+    SetPreviewLayout(crate::present::model::PreviewLayout),
     /// Switches between Rendered, Source, and Diff views.
     SetPreviewMode(crate::present::model::PreviewMode),
     /// Selects a section in the preview, or extends a contiguous range when `extend` is set.
@@ -2068,7 +2069,7 @@ impl<F: Frontend> App<F> {
             Action::PreviewEntry(index) => self.open_markdown_preview(index),
             Action::PreviewChangedMarkdown => self.preview_changed_markdown(),
             Action::CloseMarkdownPreview => self.close_markdown_preview(),
-            Action::TogglePreviewDock => self.toggle_preview_dock(),
+            Action::SetPreviewLayout(layout) => self.set_preview_layout(layout),
             Action::SetPreviewMode(mode) => self.set_preview_mode(mode),
             Action::SelectPreviewSection { index, extend } => {
                 self.select_preview_section(index, extend);

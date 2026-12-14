@@ -261,6 +261,8 @@ component DoctorLine inherits HorizontalLayout {
 }
 
 export component SettingsPanel inherits Rectangle {
+    in property <bool> maximized;
+    callback toggle-maximized;
     callback close;
     // Shut down was pressed once: the second press, on the button that says what ends, does it.
     property <bool> confirming-shutdown;
@@ -336,6 +338,14 @@ export component SettingsPanel inherits Rectangle {
                     min-width: 0px;
                     overflow: elide;
                 }
+            }
+            IconButton {
+                icon: root.maximized
+                    ? @image-url("@lucide/minimize-2.svg")
+                    : @image-url("@lucide/maximize-2.svg");
+                label: root.maximized ? "Restore size" : "Fill the window";
+                y: (parent.height - self.height) / 2;
+                clicked => { root.toggle-maximized(); }
             }
             IconButton {
                 icon: @image-url("@lucide/x.svg");

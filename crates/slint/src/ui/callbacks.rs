@@ -11,8 +11,8 @@ use crate::cjk::CjkLanguage;
 use crate::generated::{
     AppWindow, Appearance, ApprovalDecision, ChangeLayout, ChangeScope, Changes, Clipboard,
     Composer, Focus, HanLanguage, LineBreak, Look, MarkdownPreview, Nav, Peek, PeerMessages,
-    Preferences, PreviewAnnotationKind, PreviewMode, Program, ProjectSort, Prompt, SendKey,
-    Session, Sessions, Side, SignInWith, Theme, Transcript, Usage,
+    Preferences, PreviewAnnotationKind, PreviewLayout, PreviewMode, Program, ProjectSort, Prompt,
+    SendKey, Session, Sessions, Side, SignInWith, Theme, Transcript, Usage,
 };
 use crate::ids::{RequestId, SessionId};
 use crate::ipc::HostedId;
@@ -647,7 +647,17 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
 
     let preview = window.global::<MarkdownPreview>();
     preview.on_close(actions.on(|| Action::CloseMarkdownPreview));
-    preview.on_toggle_dock(actions.on(|| Action::TogglePreviewDock));
+    preview.on_set_layout({
+        let actions = actions.clone();
+        move |layout| {
+            let layout = match layout {
+                PreviewLayout::Popout => edualc_core::present::model::PreviewLayout::Popout,
+                PreviewLayout::Docked => edualc_core::present::model::PreviewLayout::Docked,
+                PreviewLayout::Full => edualc_core::present::model::PreviewLayout::Full,
+            };
+            actions.send(Action::SetPreviewLayout(layout));
+        }
+    });
     preview.on_set_mode({
         let actions = actions.clone();
         move |mode| {

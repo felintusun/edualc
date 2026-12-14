@@ -84,6 +84,81 @@ export component AreaFence inherits FocusScope {
     }
 }
 
+// A panel over the window: centred at its natural size or at the size you drag its corner to, or
+// over the whole area when maximized. The parent gives it the area it sits in.
+export component OverlayPanel inherits Rectangle {
+    in property <length> area-width;
+    in property <length> area-height;
+    in property <length> natural-width;
+    in property <length> natural-height;
+    in property <bool> maximized;
+    // Zero until you drag the corner; kept by the parent so the panel opens again at it.
+    in-out property <length> chosen-width;
+    in-out property <length> chosen-height;
+    property <length> roomiest-width: max(0px, root.area-width - 2 * Theme.space-xl);
+    property <length> roomiest-height: max(0px, root.area-height - 2 * Theme.space-xl);
+    property <length> narrowest: min(24rem, root.roomiest-width);
+    property <length> lowest: min(16rem, root.roomiest-height);
+    width: root.maximized ? root.area-width : clamp(
+        root.chosen-width > 0px ? root.chosen-width : root.natural-width,
+        root.narrowest,
+        root.roomiest-width);
+    height: root.maximized ? root.area-height : clamp(
+        root.chosen-height > 0px ? root.chosen-height : root.natural-height,
+        root.lowest,
+        root.roomiest-height);
+    x: (root.area-width - self.width) / 2;
+    y: (root.area-height - self.height) / 2;
+    background: Theme.surface;
+    border-radius: root.maximized ? 0px : Theme.radius-l;
+    border-width: root.maximized ? 0px : 1px;
+    border-color: Theme.divider;
+    drop-shadow-blur: root.maximized ? 0px : 24px;
+    drop-shadow-color: Theme.shadow;
+    clip: true;
+    animate width, height {
+        duration: grip.pressed ? 0ms : Motion.medium;
+        easing: ease-out;
+    }
+    // Clicks on the panel stay with it.
+    TouchArea { }
+    @children
+    // The panel stays centred, so it grows by twice the distance the corner is dragged. We add
+    // each move to the size: the corner then sits under the pointer again.
+    grip := TouchArea {
+        x: parent.width - self.width;
+        y: parent.height - self.height;
+        width: 16px;
+        height: 16px;
+        enabled: !root.maximized;
+        mouse-cursor: nwse-resize;
+        accessible-role: none;
+        moved => {
+            if self.pressed {
+                root.chosen-width = clamp(
+                    root.width + 2 * (self.mouse-x - self.pressed-x),
+                    root.narrowest,
+                    root.roomiest-width);
+                root.chosen-height = clamp(
+                    root.height + 2 * (self.mouse-y - self.pressed-y),
+                    root.lowest,
+                    root.roomiest-height);
+            }
+        }
+        double-clicked => {
+            root.chosen-width = 0px;
+            root.chosen-height = 0px;
+        }
+        if !root.maximized: Icon {
+            source: @image-url("@lucide/grip.svg");
+            tint: Theme.text-faint;
+            width: 12px;
+            x: parent.width - self.width - 2px;
+            y: parent.height - self.height - 2px;
+        }
+    }
+}
+
 // Classic 3D Windows bevel (raised by default, sunken when pressed or for input wells).
 export component Bevel inherits Rectangle {
     in property <bool> sunken;

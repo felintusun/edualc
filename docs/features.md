@@ -102,6 +102,10 @@ paragraph or single list item. Then choose:
 - **Approve:** your comments go into the approved plan as notes under their parts. Claude receives
   it as an "Approved Plan (edited by user)".
 
+A plan, or a Markdown file a tool wrote, opens over the window. Its buttons dock it beside the chat
+or let it fill the window below the top bar. Drag its corner to size it; a double click on the
+corner gives back its own size.
+
 ## Changes
 
 ![The changes view showing what the last turn edited, with per-line diffs and review marks](screenshots/changes.webp)
@@ -431,7 +435,9 @@ continue a Claude Code session while a key is kept, edualc asks which of the two
 
 ## Settings
 
-The gear in the top bar, or Ctrl+,, opens the settings over the workspace. Each change takes
+The gear in the top bar, or Ctrl+,, opens the settings over the workspace. Drag their corner to
+make them larger, or let them fill the window with the button beside Close; the size stays while
+the window runs. Each change takes
 effect at once and is kept in `~/.config/edualc/config.toml`, which you can also edit by hand:
 edualc changes only the key you changed and keeps your comments. What edualc keeps for itself
 (folders opened, pinned, hidden or trusted, the composer's height) is in

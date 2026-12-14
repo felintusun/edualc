@@ -570,7 +570,7 @@ impl<F: Frontend> Presenter<F> {
 
         self.markdown_preview = model::MarkdownPreview {
             open: true,
-            docked: preview.docked,
+            layout: preview.layout,
             mode: preview.mode,
             title: preview.title.clone(),
             raw: preview.markdown.clone(),

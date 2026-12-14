@@ -458,6 +458,17 @@ impl ToSlint for present::PreviewMode {
     }
 }
 
+impl ToSlint for present::PreviewLayout {
+    type Slint = slint_ui::PreviewLayout;
+    fn to_slint(&self, _: &Drawing) -> Self::Slint {
+        match self {
+            Self::Popout => slint_ui::PreviewLayout::Popout,
+            Self::Docked => slint_ui::PreviewLayout::Docked,
+            Self::Full => slint_ui::PreviewLayout::Full,
+        }
+    }
+}
+
 impl ToSlint for present::PreviewAnnotationKind {
     type Slint = slint_ui::PreviewAnnotationKind;
     fn to_slint(&self, _: &Drawing) -> Self::Slint {
@@ -1455,8 +1466,8 @@ pub(super) fn apply_markdownpreview(
     if old.is_none_or(|old| old.open != new.open) {
         global.set_open(new.open.to_slint(images));
     }
-    if old.is_none_or(|old| old.docked != new.docked) {
-        global.set_docked(new.docked.to_slint(images));
+    if old.is_none_or(|old| old.layout != new.layout) {
+        global.set_layout(new.layout.to_slint(images));
     }
     if old.is_none_or(|old| old.mode != new.mode) {
         global.set_mode(new.mode.to_slint(images));

@@ -3,9 +3,9 @@
 
 import { ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
-import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, DictationState, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, Program, PromptKind, QueuedItem, QueuedState, SendKey, SideView, SignInWith, SpeechState, SwitcherItem, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, DictationState, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, PreviewLayout, Program, PromptKind, QueuedItem, QueuedState, SendKey, SideView, SignInWith, SpeechState, SwitcherItem, WaitingItem } from "types.slint";
 import { Changes, Clipboard, Composer, Focus, Lightbox, MarkdownPreview, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
-import { AreaFence, Bevel, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
+import { AreaFence, Bevel, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, OverlayPanel, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { ChangesPanel } from "changes.slint";
 import { DiffView, EntryView } from "transcript.slint";
 import { Heron } from "heron.slint";
@@ -3017,6 +3017,12 @@ export component AppWindow inherits Window {
     property <length> preview-width: self.preview-chosen > 0px
         ? clamp(self.preview-chosen, 26rem, self.preview-max)
         : self.preview-preferred;
+    // The sizes you dragged the popped-out preview and Settings to, for as long as the window runs.
+    property <length> popout-width: 0px;
+    property <length> popout-height: 0px;
+    property <length> settings-width: 0px;
+    property <length> settings-height: 0px;
+    property <bool> settings-maximized;
     property <length> rem-unit: 1rem;
     property <Appearance> appearance-mode: Theme.appearance;
     function sync-palette() {
@@ -3050,7 +3056,7 @@ export component AppWindow inherits Window {
     changed appearance-mode => { self.sync-palette(); }
     changed width => { self.update-breakpoints(); }
     changed rem-unit => { self.update-breakpoints(); }
-    property <bool> modal-open: Lightbox.open || Preferences.open || (MarkdownPreview.open && !MarkdownPreview.docked) || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog || Sessions.cleanup-dialog || Sessions.delete-title != "";
+    property <bool> modal-open: Lightbox.open || Preferences.open || (MarkdownPreview.open && MarkdownPreview.layout != PreviewLayout.docked) || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog || Sessions.cleanup-dialog || Sessions.delete-title != "";
     property <int> switcher-serial: Nav.switcher-serial;
     property <int> new-project-serial: Nav.new-project-serial;
     property <PlaceView> current-view: Nav.view;
@@ -3211,7 +3217,7 @@ export component AppWindow inherits Window {
                     root.close-settings();
                     return accept;
                 }
-                if MarkdownPreview.open && !MarkdownPreview.docked {
+                if MarkdownPreview.open && MarkdownPreview.layout != PreviewLayout.docked {
                     if MarkdownPreview.editing-new {
                         MarkdownPreview.cancel-annotation();
                     } else {
@@ -4161,7 +4167,7 @@ export component AppWindow inherits Window {
                 width: root.side-width;
                 horizontal-stretch: 0;
             }
-            if !root.compact-side && MarkdownPreview.open && MarkdownPreview.docked: TouchArea {
+            if !root.compact-side && MarkdownPreview.open && MarkdownPreview.layout == PreviewLayout.docked: TouchArea {
                 width: 6px;
                 horizontal-stretch: 0;
                 mouse-cursor: ew-resize;
@@ -4184,7 +4190,7 @@ export component AppWindow inherits Window {
                     background: parent.has-hover || parent.pressed ? Theme.accent : Theme.divider;
                 }
             }
-            if !root.compact-side && MarkdownPreview.open && MarkdownPreview.docked: MarkdownPreviewPanel {
+            if !root.compact-side && MarkdownPreview.open && MarkdownPreview.layout == PreviewLayout.docked: MarkdownPreviewPanel {
                 width: root.preview-width;
                 wide-rail: root.preview-width >= 52rem;
                 horizontal-stretch: 0;
@@ -4350,8 +4356,9 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        // Enlarged Markdown review workbench (centered modal unless docked beside the chat).
-        if MarkdownPreview.open && (!MarkdownPreview.docked || root.compact-side): Rectangle {
+        // The Markdown review workbench popped out or over the whole window (docked, it's beside
+        // the chat unless the window is narrow).
+        if MarkdownPreview.open && (MarkdownPreview.layout != PreviewLayout.docked || root.compact-side): Rectangle {
             x: 0;
             y: 0;
             width: parent.width;
@@ -4361,17 +4368,14 @@ export component AppWindow inherits Window {
                 clicked => { MarkdownPreview.close(); }
                 scroll-event(event) => { return accept; }
             }
-            Rectangle {
-                width: min(parent.width - 2 * Theme.space-xl, 1180px);
-                height: min(parent.height - 2 * Theme.space-xl, 860px);
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                background: Theme.surface;
-                border-radius: Theme.radius-l;
-                drop-shadow-blur: 24px;
-                drop-shadow-color: Theme.shadow;
-                clip: true;
-                animate width, height { duration: Motion.medium; easing: ease-out; }
+            OverlayPanel {
+                area-width: parent.width;
+                area-height: parent.height;
+                natural-width: 1180px;
+                natural-height: 860px;
+                maximized: MarkdownPreview.layout == PreviewLayout.full;
+                chosen-width <=> root.popout-width;
+                chosen-height <=> root.popout-height;
                 MarkdownPreviewPanel {
                     width: parent.width;
                     height: parent.height;
@@ -4482,24 +4486,19 @@ export component AppWindow inherits Window {
                 clicked => { root.close-settings(); }
                 scroll-event(event) => { return accept; }
             }
-            Rectangle {
-                width: min(parent.width - 2 * Theme.space-xl, 920px);
-                height: min(parent.height - 2 * Theme.space-xl, 700px);
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                background: Theme.surface;
-                border-radius: Theme.radius-l;
-                border-width: 1px;
-                border-color: Theme.divider;
-                drop-shadow-blur: 24px;
-                drop-shadow-color: Theme.shadow;
-                clip: true;
-                animate width, height { duration: Motion.medium; easing: ease-out; }
-                // Clicks on the panel stay with it.
-                TouchArea { }
+            OverlayPanel {
+                area-width: parent.width;
+                area-height: parent.height;
+                natural-width: 920px;
+                natural-height: 700px;
+                maximized: root.settings-maximized;
+                chosen-width <=> root.settings-width;
+                chosen-height <=> root.settings-height;
                 settings := SettingsPanel {
                     width: parent.width;
                     height: parent.height;
+                    maximized: root.settings-maximized;
+                    toggle-maximized => { root.settings-maximized = !root.settings-maximized; }
                     close => { root.close-settings(); }
                 }
             }
