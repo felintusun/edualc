@@ -137,25 +137,38 @@ async fn take(
             connected = waiting.connect() => connected,
         };
         // Without a next instance the pipe would be gone for good once this one is handed on,
-        // so we keep trying, as the daemon does for its own pipe.
+        // so we keep trying, as the daemon does for its own pipe. Who runs a process, sysinfo
+        // finds by listing them all, so each instance is made, and each client checked, on the
+        // blocking pool's threads.
         let next = loop {
-            match private_pipe(&pipe, Instance::Next) {
-                Ok(next) => break next,
-                Err(error) => {
+            let named = pipe.clone();
+            let made =
+                tokio::task::spawn_blocking(move || private_pipe(&named, Instance::Next)).await;
+            match made {
+                Ok(Ok(next)) => break next,
+                Ok(Err(error)) => {
                     tracing::warn!(%error, pipe, "couldn't make another instance of a pipe");
-                    tokio::select! {
-                        _ = &mut stopped => return,
-                        () = tokio::time::sleep(AGAIN) => {}
-                    }
                 }
+                Err(error) => {
+                    tracing::warn!(%error, pipe, "making another instance of a pipe failed");
+                }
+            }
+            tokio::select! {
+                _ = &mut stopped => return,
+                () = tokio::time::sleep(AGAIN) => {}
             }
         };
         let peer = std::mem::replace(&mut waiting, next);
-        let taken = connected.and_then(|()| {
-            users_client(&peer)
-                .map(|pid| (peer, pid))
-                .map_err(std::io::Error::other)
-        });
+        let taken = match connected {
+            Ok(()) => tokio::task::spawn_blocking(move || {
+                users_client(&peer)
+                    .map(|pid| (peer, pid))
+                    .map_err(std::io::Error::other)
+            })
+            .await
+            .unwrap_or_else(|joined| Err(std::io::Error::other(joined))),
+            Err(error) => Err(error),
+        };
         if taking.send(taken).await.is_err() {
             return;
         }
