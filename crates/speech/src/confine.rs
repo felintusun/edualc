@@ -23,6 +23,9 @@ pub(crate) enum Error {
     #[cfg(target_os = "linux")]
     #[error("seccomp filter install failed: {0}")]
     SeccompBackend(#[from] seccompiler::BackendError),
+    #[cfg(target_os = "linux")]
+    #[error("seccomp confinement isn't supported on this architecture")]
+    UnsupportedArch,
 }
 
 /// Confines this process so it can only read files under `model_dir` (never execute or write),
@@ -84,7 +87,7 @@ fn network_and_exec_denylist() -> Result<seccompiler::BpfProgram, Error> {
     } else if cfg!(target_arch = "aarch64") {
         TargetArch::aarch64
     } else {
-        return Ok(Vec::new());
+        return Err(Error::UnsupportedArch);
     };
 
     let denied: &[i64] = &[
