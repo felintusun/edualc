@@ -986,9 +986,10 @@ fn change_at(paths: &Paths, change: Change) -> Result<Settings, Error> {
         Kept::Legacy(mut settings) => {
             settings.apply(change);
             // Both, so neither the configuration nor the state is lost once one is there.
-            let config =
-                toml_edit::ser::to_document(&Config::from(&settings)).map_err(Error::EncodeToml)?;
-            write_atomically(&paths.config, config.to_string().as_bytes())?;
+            let config = Config::from(&settings);
+            let mut doc = toml_edit::ser::to_document(&config).map_err(Error::EncodeToml)?;
+            drop_defaults(&mut doc, &config)?;
+            write_atomically(&paths.config, doc.to_string().as_bytes())?;
             write_state(paths, &settings)?;
             Ok(settings)
         }
@@ -1000,7 +1001,9 @@ fn change_at(paths: &Paths, change: Change) -> Result<Settings, Error> {
             match key {
                 Some(key) => {
                     let mut doc = config.unwrap_or_default();
-                    set_key(&mut doc, key, &Config::from(&settings))?;
+                    let config = Config::from(&settings);
+                    set_key(&mut doc, key, &config)?;
+                    drop_defaults(&mut doc, &config)?;
                     write_atomically(&paths.config, doc.to_string().as_bytes())?;
                 }
                 None => write_state(paths, &settings)?,
@@ -1029,6 +1032,28 @@ fn set_key(doc: &mut toml_edit::DocumentMut, key: ConfigKey, config: &Config) ->
         None => {
             doc.remove(name);
         }
+    }
+    Ok(())
+}
+
+/// Takes out of `doc` every key whose value in `config` is its default, with the comments
+/// around it.
+#[cfg(not(target_arch = "wasm32"))]
+fn drop_defaults(doc: &mut toml_edit::DocumentMut, config: &Config) -> Result<(), Error> {
+    // Both are the serializer's own output, so equal values are written alike: a hand-written
+    // `'gruvbox'` is compared as the value `config` read from it, not as typed.
+    let fresh = toml_edit::ser::to_document(config).map_err(Error::EncodeToml)?;
+    let defaults = toml_edit::ser::to_document(&Config::default()).map_err(Error::EncodeToml)?;
+    let defaulted: Vec<String> = doc
+        .iter()
+        .map(|(name, _)| name)
+        .filter(|name| {
+            fresh.get(name).map(ToString::to_string) == defaults.get(name).map(ToString::to_string)
+        })
+        .map(str::to_owned)
+        .collect();
+    for name in defaulted {
+        doc.remove(&name);
     }
     Ok(())
 }
@@ -1165,6 +1190,11 @@ mod tests {
         assert!(config.contains("zoom_percent = 120"), "{config}");
         assert!(config.contains("look = \"plain\""), "{config}");
         assert!(!config.contains("sandbox"), "{config}");
+        assert_eq!(
+            config.lines().count(),
+            2,
+            "only what isn't a default: {config}"
+        );
         assert!(
             std::fs::read_to_string(&paths.state).is_ok_and(|state| !state.contains("sandbox"))
         );
@@ -1207,6 +1237,34 @@ new_projects_in = \"/work\"
         change_at(&paths, Change::NewProjectsIn(None)).expect("unset");
         assert!(
             std::fs::read_to_string(&paths.config).is_ok_and(|config| !config.contains("/work"))
+        );
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
+    }
+
+    #[test]
+    fn config_toml_holds_only_what_differs_from_the_defaults() {
+        let (dir, paths) = scratch("toml-defaults");
+        std::fs::create_dir_all(paths.config.parent().expect("a parent")).expect("made");
+        let written = "\
+look = 'gruvbox'
+notifications = true
+zoom_percent = 120
+";
+        std::fs::write(&paths.config, written).expect("written");
+
+        change_at(&paths, Change::SendWith(SendKey::CtrlEnter)).expect("changed");
+        let once = std::fs::read_to_string(&paths.config).expect("read");
+        assert_eq!(once, "zoom_percent = 120\nsend_with = \"ctrl_enter\"\n");
+
+        change_at(&paths, Change::SendWith(SendKey::CtrlEnter)).expect("again");
+        assert_eq!(std::fs::read_to_string(&paths.config).expect("read"), once);
+
+        change_at(&paths, Change::SendWith(SendKey::Enter)).expect("back");
+        change_at(&paths, Change::ZoomPercent(100)).expect("back");
+        assert_eq!(std::fs::read_to_string(&paths.config).expect("read"), "");
+        assert_eq!(
+            load_at(&paths).expect("reloads").into_settings(),
+            Settings::default()
         );
         std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
