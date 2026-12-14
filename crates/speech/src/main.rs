@@ -93,11 +93,17 @@ enum WhisperSize {
     Small,
 }
 
-fn default_models_root() -> PathBuf {
+/// Returns the folder that holds downloaded weights.
+///
+/// # Errors
+///
+/// When the system names no local data folder, as without `HOME`.
+fn models_root() -> Result<PathBuf, String> {
     dirs::data_local_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("edualc")
-        .join("models")
+        .map(|data| data.join("edualc").join("models"))
+        .ok_or_else(|| {
+            "couldn't find your local data folder for the models; pass --model-dir".to_owned()
+        })
 }
 
 /// Prefers `whisper-small` if installed, falling back to `whisper-base`.
@@ -119,16 +125,26 @@ fn remove_dir_if_present(dir: &std::path::Path) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    let root = default_models_root();
+    match run(Cli::parse().command) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("edualc-speech: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
-    let outcome = match cli.command {
+fn run(command: Command) -> Result<(), String> {
+    match command {
         Command::Tts {
             lang,
             voice,
             model_dir,
         } => {
-            let dir = model_dir.unwrap_or_else(|| root.join("kokoro-82m"));
+            let dir = match model_dir {
+                Some(dir) => dir,
+                None => models_root()?.join("kokoro-82m"),
+            };
             tts::run(&dir, lang.as_deref(), voice.as_deref()).map_err(|error| error.to_string())
         }
         Command::Stt {
@@ -137,11 +153,15 @@ fn main() -> ExitCode {
             prompt,
             model_dir,
         } => {
-            let dir = model_dir.unwrap_or_else(|| default_whisper_dir(&root));
+            let dir = match model_dir {
+                Some(dir) => dir,
+                None => default_whisper_dir(&models_root()?),
+            };
             stt::run(&dir, &audio, lang.as_deref(), prompt.as_deref())
                 .map_err(|error| error.to_string())
         }
         Command::Download { only, stt_model } => {
+            let root = models_root()?;
             let mut result = Ok(());
             if matches!(only, None | Some(DownloadKind::Tts)) {
                 result = download::download_kokoro(&root.join("kokoro-82m"))
@@ -162,6 +182,7 @@ fn main() -> ExitCode {
             result
         }
         Command::Remove { only } => {
+            let root = models_root()?;
             let mut result = Ok(());
             if matches!(only, None | Some(DownloadKind::Tts)) {
                 result = remove_dir_if_present(&root.join("kokoro-82m"));
@@ -173,20 +194,18 @@ fn main() -> ExitCode {
             result
         }
         Command::ServeTts { model_dir } => {
-            let dir = model_dir.unwrap_or_else(|| root.join("kokoro-82m"));
+            let dir = match model_dir {
+                Some(dir) => dir,
+                None => models_root()?.join("kokoro-82m"),
+            };
             tts::serve(&dir).map_err(|error| error.to_string())
         }
         Command::ServeStt { model_dir } => {
-            let dir = model_dir.unwrap_or_else(|| default_whisper_dir(&root));
+            let dir = match model_dir {
+                Some(dir) => dir,
+                None => default_whisper_dir(&models_root()?),
+            };
             stt::serve(&dir).map_err(|error| error.to_string())
-        }
-    };
-
-    match outcome {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("edualc-speech: {error}");
-            ExitCode::FAILURE
         }
     }
 }
