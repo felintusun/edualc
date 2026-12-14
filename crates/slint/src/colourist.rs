@@ -113,7 +113,9 @@ impl Painter {
 
 /// Returns whether code in `lang` is drawn as a diagram.
 pub(crate) fn is_diagram(lang: &str) -> bool {
-    lang.eq_ignore_ascii_case("mermaid")
+    // mermaid-rs-renderer 0.3.1 times every layout with `std::time::Instant`, which panics on
+    // wasm32-unknown-unknown: the browser demo shows Mermaid as code.
+    cfg!(not(target_arch = "wasm32")) && lang.eq_ignore_ascii_case("mermaid")
 }
 
 /// A file's diff coloured, one styled line per diff row.
