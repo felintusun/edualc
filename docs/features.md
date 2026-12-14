@@ -451,7 +451,7 @@ from the defaults: a key set back to its default leaves it. What edualc keeps fo
 How the window looks and behaves is kept on the machine the window runs on, also when it reaches
 another machine's edualcd: text size, colours, dark or light, the send key, Han text,
 notifications, speech, the editor and how projects are sorted. The rest is kept by the edualcd
-it reaches. A change, also one you make by hand in `config.toml`, reaches every open window at
+it reaches. The page in a browser keeps them in that browser. A change, also one you make by hand in `config.toml`, reaches every open window at
 once.
 
 A window on another machine names it in the top bar and the title. The colours you choose there

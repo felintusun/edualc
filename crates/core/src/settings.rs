@@ -607,6 +607,84 @@ impl Settings {
     }
 }
 
+impl Change {
+    /// Whether `self` sets what `other` sets, so that the later one is all that counts.
+    fn sets_what(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::MachineLook { machine, .. },
+                Self::MachineLook {
+                    machine: theirs, ..
+                },
+            ) => machine == theirs,
+            (
+                Self::SttProjectTopic { folder, .. },
+                Self::SttProjectTopic { folder: theirs, .. },
+            ) => folder == theirs,
+            (mine, theirs) => std::mem::discriminant(mine) == std::mem::discriminant(theirs),
+        }
+    }
+}
+
+/// The window's keys as a browser keeps them for the page: the last change you made to each.
+/// A change kept by another edualc, one this edualc no longer has, is told as it is read and
+/// goes with the next change kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeptChanges(Vec<Change>);
+
+/// What a browser's kept changes read as.
+#[derive(Debug)]
+pub struct ReadChanges {
+    pub kept: KeptChanges,
+    /// Why each change that didn't read didn't.
+    pub unread: Vec<serde_json::Error>,
+}
+
+impl KeptChanges {
+    /// Reads changes as [`Self::written`] wrote them.
+    ///
+    /// # Errors
+    /// The text isn't a list of changes in JSON.
+    pub fn read(text: &str) -> Result<ReadChanges, serde_json::Error> {
+        let listed: Vec<serde_json::Value> = serde_json::from_str(text)?;
+        let mut read = ReadChanges {
+            kept: Self::default(),
+            unread: Vec::new(),
+        };
+        for change in listed {
+            match serde_json::from_value(change) {
+                Ok(change) => read.kept.keep(change),
+                Err(error) => read.unread.push(error),
+            }
+        }
+        Ok(read)
+    }
+
+    /// Keeps `change`, a change of the window's keys, in place of what set the same key.
+    pub fn keep(&mut self, change: Change) {
+        self.0.retain(|kept| !kept.sets_what(&change));
+        self.0.push(change);
+    }
+
+    /// Returns the changes as [`Self::read`] reads them.
+    ///
+    /// # Errors
+    /// A change didn't write as JSON.
+    pub fn written(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(&self.0)
+    }
+
+    /// Returns the default settings with the kept changes made.
+    #[must_use]
+    pub fn settings(&self) -> Settings {
+        let mut settings = Settings::default();
+        for change in &self.0 {
+            settings.apply(change.clone());
+        }
+        settings
+    }
+}
+
 /// What `config.toml` holds: what you might set by hand.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1621,6 +1699,63 @@ zoom_percent = 120
         assert_eq!(reached.trusted_folders, std::slice::from_ref(&app));
         assert_eq!(reached.peer_messages, PeerMessages::LetAllIn);
         assert_eq!(reached.stt_project_topic(&app), Some("rust"));
+    }
+
+    #[test]
+    fn a_browser_keeps_the_last_change_to_each_key_across_visits() {
+        let desktop = MachineName::from("desktop".to_owned());
+        let laptop = MachineName::from("laptop".to_owned());
+        let mut kept = KeptChanges::default();
+        for change in [
+            Change::ZoomPercent(130),
+            Change::Look(Look::Nord),
+            Change::MachineLook {
+                machine: desktop.clone(),
+                look: Some(Look::Plain),
+            },
+            Change::MachineLook {
+                machine: laptop.clone(),
+                look: Some(Look::Nord),
+            },
+            Change::ZoomPercent(90),
+            Change::MachineLook {
+                machine: desktop.clone(),
+                look: None,
+            },
+        ] {
+            kept.keep(change);
+        }
+
+        let written = kept.written().expect("written");
+        let read = KeptChanges::read(&written).expect("read");
+        assert!(read.unread.is_empty());
+        assert_eq!(read.kept, kept);
+        let settings = read.kept.settings();
+        assert_eq!(settings.zoom_percent, 90);
+        assert_eq!(settings.look, Look::Nord);
+        assert_eq!(settings.machine_looks.get(&desktop), None);
+        assert_eq!(settings.machine_looks.get(&laptop), Some(&Look::Nord));
+        assert_eq!(written.matches("ZoomPercent").count(), 1);
+        assert_eq!(written.matches("desktop").count(), 1);
+    }
+
+    #[test]
+    fn a_kept_change_no_edualc_has_now_is_told_and_goes_with_the_next() {
+        let read = KeptChanges::read(r#"[{"Look":"nord"},{"Wallpaper":"heron"}]"#).expect("a list");
+        assert_eq!(read.unread.len(), 1);
+        assert_eq!(read.kept.settings().look, Look::Nord);
+
+        let mut kept = read.kept;
+        kept.keep(Change::ZoomPercent(120));
+        assert_eq!(
+            kept.written().expect("written"),
+            r#"[{"Look":"nord"},{"ZoomPercent":120}]"#
+        );
+    }
+
+    #[test]
+    fn what_isnt_a_list_of_changes_doesnt_read() {
+        assert!(KeptChanges::read(r#"{"Look":"nord"}"#).is_err());
     }
 
     #[test]

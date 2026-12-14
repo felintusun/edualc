@@ -320,6 +320,7 @@ pub fn begin(
     use edualc_core::app::{App, Desktop};
     let mut shown_events = view.events;
     shown_events.set(Some(events.clone()));
+    let settings = with_kept_settings(greeting.settings.clone(), &events);
     // The page's own size, not the one shown: that is zoomed already, by the app this one
     // follows (another edualcd reached), and would be zoomed again.
     let mut app = App::new(
@@ -336,7 +337,7 @@ pub fn begin(
             Vec::new(),
             edualc_core::app::SpeechTools::default(),
         ),
-        greeting.settings.clone(),
+        settings,
         edualc_core::app::Start {
             cwd,
             backend: edualc_core::provider::Backend::Claude,
@@ -345,6 +346,52 @@ pub fn begin(
     );
     app.begin(greeting.hosted, greeting.live, resume, None, None);
     app
+}
+
+/// Returns edualcd's `settings` with the window's keys the page keeps where it runs, as a
+/// window on another machine takes them from that machine's `config.toml`. What doesn't read is
+/// told to the app through `events`, once it runs.
+#[cfg(any(feature = "web", feature = "mobile"))]
+fn with_kept_settings(
+    settings: Result<edualc_core::settings::Settings, String>,
+    events: &async_channel::Sender<edualc_core::app::Event>,
+) -> Result<edualc_core::settings::Settings, String> {
+    use edualc_core::app::Event;
+    let tell = |event| {
+        if events.try_send(event).is_err() {
+            tracing::debug!("the window's events ended before it opened");
+        }
+    };
+    let read = match platform::kept_settings() {
+        Ok(Some(read)) => read,
+        Ok(None) => return settings,
+        Err(error) => {
+            tell(Event::SeatFailed(format!(
+                "The page's own settings start as the defaults: {error}."
+            )));
+            return settings;
+        }
+    };
+    if !read.unread.is_empty() {
+        let why: Vec<String> = read.unread.iter().map(ToString::to_string).collect();
+        tell(Event::SeatFailed(format!(
+            "Settings this browser kept that this edualcd doesn't have go with your next \
+             change:\n{}",
+            why.join("\n")
+        )));
+    }
+    let here = read.kept.settings();
+    match settings {
+        Ok(mut settings) => {
+            settings.take_window_keys(&here);
+            Ok(settings)
+        }
+        // The app tells that edualcd's settings didn't read, and then takes the page's keys.
+        Err(problem) => {
+            tell(Event::WindowSettingsRead(Ok(here)));
+            Err(problem)
+        }
+    }
 }
 
 /// Opens the line, greets the daemon, and runs the app until the line is lost.

@@ -1,6 +1,6 @@
 # Window settings and edualcd's settings in one config.toml
 
-Status: decided and built 2026-12-14. The page in a browser keeps no window settings yet.
+Status: decided and built 2026-12-14. The Android app keeps no window settings yet.
 
 ## Where it stands
 
@@ -26,7 +26,8 @@ one that runs only edualcd has no window keys.
 - **The window's keys belong to the window.** They are read from the machine the window runs on,
   whatever edualcd it reaches: text size, look, dark or light, send key, the language of Han text,
   notifications, speech, the editor, and how the start page sorts projects. A window reaching
-  another machine ignores the window keys that edualcd sends.
+  another machine ignores the window keys that edualcd sends. The page in a browser keeps them in
+  the browser's `localStorage` for edualcd's address, so each browser keeps its own.
 - **Each writes its own keys.** The window writes the window's keys, edualcd writes its own. Each
   reads the file again and changes only its key, under a file lock (`std::fs::File::lock`), and
   replaces the file whole, as now.

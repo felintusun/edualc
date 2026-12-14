@@ -6,10 +6,13 @@ pub use here::*;
 /// The Android app: Android's browser, notifications and clipboard, and its runtime's clock.
 #[cfg(feature = "mobile")]
 mod here {
+    use std::convert::Infallible;
+
     use dioxus::prelude::ReadableExt as _;
     use edualc_core::app::Event;
     use edualc_core::decode;
     use edualc_core::ipc::{ActId, PasteFailure};
+    use edualc_core::settings::{Change, ReadChanges};
 
     use crate::android::java;
     use crate::web::View;
@@ -79,11 +82,26 @@ mod here {
             Err(_gone) => false,
         }
     }
+
+    /// Returns none: the app keeps no settings of its own yet.
+    pub fn kept_settings() -> Result<Option<ReadChanges>, Infallible> {
+        Ok(None)
+    }
+
+    /// Keeps nothing.
+    // TODO: keep them in the app's files folder, as its pairings are; until then a change
+    // holds while the app runs.
+    pub fn keep_setting(_view: View, change: &Change) {
+        tracing::debug!(?change, "the app keeps no settings");
+    }
 }
 
 /// A browser's page: a tab, the browser's notifications and clipboard, and its timers.
 #[cfg(all(feature = "web", not(feature = "mobile")))]
 mod here {
+    use edualc_core::app::Event;
+    use edualc_core::settings::{Change, KeptChanges, ReadChanges};
+
     use crate::web::View;
 
     /// Opens `url` in a new tab, which can't reach back to the page.
@@ -152,6 +170,80 @@ mod here {
     #[expect(clippy::unused_async, reason = "as the app's, which asks Android")]
     pub async fn keyboard_attached() -> bool {
         true
+    }
+
+    /// The key the page keeps the window's settings under in `localStorage`, beside its device.
+    const PAGE_SETTINGS: &str = "edualc.settings";
+
+    /// Why the browser's settings for the page weren't read or kept.
+    #[derive(Debug, thiserror::Error)]
+    pub enum SettingsError {
+        #[error("this browser keeps nothing for the page")]
+        NoStorage,
+        #[error("the settings this browser kept for the page don't read: {0}")]
+        Unreadable(#[source] serde_json::Error),
+        #[error("the settings don't write: {0}")]
+        Unwritten(#[source] serde_json::Error),
+        /// What the browser said, in its words.
+        #[error("the browser refused: {0}")]
+        Refused(String),
+    }
+
+    fn storage() -> Result<web_sys::Storage, SettingsError> {
+        web_sys::window()
+            .and_then(|window| window.local_storage().ok().flatten())
+            .ok_or(SettingsError::NoStorage)
+    }
+
+    fn refused(error: &web_sys::wasm_bindgen::JsValue) -> SettingsError {
+        SettingsError::Refused(format!("{error:?}"))
+    }
+
+    /// Returns the window's settings this browser keeps for the page, if it keeps any.
+    ///
+    /// # Errors
+    /// The browser keeps nothing for the page or refused to read it, or what it kept isn't a
+    /// list of changes.
+    pub fn kept_settings() -> Result<Option<ReadChanges>, SettingsError> {
+        let read = storage()?.get_item(PAGE_SETTINGS);
+        let Some(text) = read.map_err(|error| refused(&error))? else {
+            return Ok(None);
+        };
+        KeptChanges::read(&text)
+            .map(Some)
+            .map_err(SettingsError::Unreadable)
+    }
+
+    /// Keeps `change`, one of the window's, in the browser's storage for the page; tells the
+    /// app if it wasn't kept.
+    pub fn keep_setting(view: View, change: &Change) {
+        use dioxus::prelude::ReadableExt as _;
+        if let Err(error) = kept_with(change)
+            && let Some(events) = view.events.peek().as_ref()
+            && events
+                .try_send(Event::SettingsNotKept(error.to_string()))
+                .is_err()
+        {
+            tracing::debug!("the app ended");
+        }
+    }
+
+    fn kept_with(change: &Change) -> Result<(), SettingsError> {
+        let storage = storage()?;
+        // What didn't read was told as the page opened; this change writes over it.
+        let stored = storage.get_item(PAGE_SETTINGS);
+        let mut kept = match stored.map_err(|error| refused(&error))?.as_deref() {
+            Some(text) => match KeptChanges::read(text) {
+                Ok(read) => read.kept,
+                Err(_told) => KeptChanges::default(),
+            },
+            None => KeptChanges::default(),
+        };
+        kept.keep(change.clone());
+        let text = kept.written().map_err(SettingsError::Unwritten)?;
+        storage
+            .set_item(PAGE_SETTINGS, &text)
+            .map_err(|error| refused(&error))
     }
 }
 
