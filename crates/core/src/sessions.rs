@@ -161,7 +161,8 @@ pub enum LiveStatus {
 }
 
 /// Returns whether `session_cwd` belongs to the project `project_cwd`: it is the project, one
-/// of its `.claude/worktrees/`, or a linked git worktree whose gitdir is in its `.git`.
+/// of its `.claude/worktrees/`, or a linked git worktree whose gitdir is in its `.git` and
+/// points back to `session_cwd`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn belongs_to_project(session_cwd: &Path, project_cwd: &Path) -> bool {
     if session_cwd == project_cwd
@@ -169,18 +170,13 @@ pub fn belongs_to_project(session_cwd: &Path, project_cwd: &Path) -> bool {
     {
         return true;
     }
-    let Some(pointer) = read_small(&session_cwd.join(".git"), GIT_POINTER_BYTES) else {
+    let Some(gitdir) = linked_gitdir(session_cwd) else {
         return false;
     };
-    let Some(gitdir) = pointer.strip_prefix("gitdir:").map(str::trim) else {
+    let Ok(project_git) = dunce::canonicalize(project_cwd.join(".git")) else {
         return false;
     };
-    let gitdir = if Path::new(gitdir).is_absolute() {
-        PathBuf::from(gitdir)
-    } else {
-        session_cwd.join(gitdir)
-    };
-    gitdir.starts_with(project_cwd.join(".git"))
+    gitdir.starts_with(&project_git)
 }
 
 /// Returns whether `target` is inside `caller` or shares a git repository (such as a linked
@@ -205,8 +201,34 @@ pub fn same_repository(caller: &Path, target: &Path) -> bool {
     }
 }
 
+/// Returns the canonical gitdir of a linked worktree at `worktree` when its `.git` file points
+/// to a gitdir whose own `gitdir` file points back to `worktree/.git`. A forged one-way `.git`
+/// pointer in an unrelated folder returns `None`.
+#[cfg(not(target_arch = "wasm32"))]
+fn linked_gitdir(worktree: &Path) -> Option<PathBuf> {
+    let dot_git = worktree.join(".git");
+    let pointer = read_small(&dot_git, GIT_POINTER_BYTES)?;
+    let raw_gitdir = pointer.strip_prefix("gitdir:").map(str::trim)?;
+    let gitdir = if Path::new(raw_gitdir).is_absolute() {
+        PathBuf::from(raw_gitdir)
+    } else {
+        worktree.join(raw_gitdir)
+    };
+    let gitdir = dunce::canonicalize(&gitdir).ok()?;
+    let back = read_small(&gitdir.join("gitdir"), GIT_POINTER_BYTES)?;
+    let back_raw = back.trim();
+    let back_path = if Path::new(back_raw).is_absolute() {
+        PathBuf::from(back_raw)
+    } else {
+        gitdir.join(back_raw)
+    };
+    let expected = dunce::canonicalize(&dot_git).ok()?;
+    let resolved_back = dunce::canonicalize(&back_path).ok()?;
+    (resolved_back == expected).then_some(gitdir)
+}
+
 /// Returns the canonical common `.git` directory containing `path`, following a linked
-/// worktree's `gitdir:` file and `commondir` pointer.
+/// worktree's bidirectional `gitdir:` file and `commondir` pointer.
 #[cfg(not(target_arch = "wasm32"))]
 fn git_common_dir(path: &Path) -> Option<PathBuf> {
     for ancestor in path.ancestors() {
@@ -215,18 +237,12 @@ fn git_common_dir(path: &Path) -> Option<PathBuf> {
             continue;
         };
         if metadata.is_dir() {
-            return Some(dunce::canonicalize(&dot_git).unwrap_or(dot_git));
+            return dunce::canonicalize(&dot_git).ok();
         }
         if !metadata.is_file() {
             continue;
         }
-        let pointer = read_small(&dot_git, GIT_POINTER_BYTES)?;
-        let raw_gitdir = pointer.strip_prefix("gitdir:").map(str::trim)?;
-        let gitdir = if Path::new(raw_gitdir).is_absolute() {
-            PathBuf::from(raw_gitdir)
-        } else {
-            ancestor.join(raw_gitdir)
-        };
+        let gitdir = linked_gitdir(ancestor)?;
         if let Some(common) = read_small(&gitdir.join("commondir"), GIT_POINTER_BYTES) {
             let trimmed = common.trim();
             let resolved = if Path::new(trimmed).is_absolute() {
@@ -234,9 +250,9 @@ fn git_common_dir(path: &Path) -> Option<PathBuf> {
             } else {
                 gitdir.join(trimmed)
             };
-            return Some(dunce::canonicalize(&resolved).unwrap_or(resolved));
+            return dunce::canonicalize(&resolved).ok();
         }
-        return Some(dunce::canonicalize(&gitdir).unwrap_or(gitdir));
+        return Some(gitdir);
     }
     None
 }
@@ -246,16 +262,13 @@ const GIT_POINTER_BYTES: u64 = 4096;
 /// Reads a small regular file's text. A FIFO would block, and a device or a huge file could be
 /// put where a record or `.git` is expected by anything running as you.
 fn read_small(path: &Path, limit: u64) -> Option<String> {
-    let metadata = std::fs::metadata(path).ok()?;
+    let file = File::open(path).ok()?;
+    let metadata = file.metadata().ok()?;
     if !metadata.is_file() || metadata.len() > limit {
         return None;
     }
     let mut text = String::new();
-    File::open(path)
-        .ok()?
-        .take(limit)
-        .read_to_string(&mut text)
-        .ok()?;
+    file.take(limit).read_to_string(&mut text).ok()?;
     Some(text)
 }
 
@@ -305,6 +318,47 @@ mod tests {
         assert!(!same_repository(&worktree, &other));
         std::fs::remove_dir_all(&other).expect("the unrelated folder goes");
         std::fs::remove_dir_all(&dir).expect("the scratch directory goes");
+    }
+
+    #[test]
+    fn forged_one_way_git_pointer_does_not_pass_same_repository_or_belongs_to_project() {
+        let dir = std::env::temp_dir().join(format!("edualc-git-forge-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).expect("old scratch removed");
+        }
+        let repo = dir.join("repo");
+        let worktree_meta = repo.join(".git").join("worktrees").join("real-wt");
+        let real_wt = dir.join("real-wt");
+        let forged = dir.join("forged");
+        std::fs::create_dir_all(&worktree_meta).expect("worktree meta");
+        std::fs::create_dir_all(&real_wt).expect("real worktree");
+        std::fs::create_dir_all(&forged).expect("forged dir");
+        std::fs::write(worktree_meta.join("commondir"), "../..\n").expect("commondir");
+        std::fs::write(
+            real_wt.join(".git"),
+            format!("gitdir: {}\n", worktree_meta.display()),
+        )
+        .expect("real .git");
+        std::fs::write(
+            worktree_meta.join("gitdir"),
+            format!("{}\n", real_wt.join(".git").display()),
+        )
+        .expect("reciprocal gitdir");
+        // An unrelated directory points its .git into repo/.git, with no reciprocal link.
+        std::fs::write(
+            forged.join(".git"),
+            format!("gitdir: {}\n", worktree_meta.display()),
+        )
+        .expect("forged .git");
+
+        assert!(belongs_to_project(&real_wt, &repo));
+        assert!(same_repository(&repo, &real_wt));
+        assert!(same_repository(&real_wt, &repo));
+        assert!(!belongs_to_project(&forged, &repo));
+        assert!(!same_repository(&repo, &forged));
+        assert!(!same_repository(&real_wt, &forged));
+
+        std::fs::remove_dir_all(&dir).expect("cleaned");
     }
 
     #[test]
