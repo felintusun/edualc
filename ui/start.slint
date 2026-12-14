@@ -218,7 +218,7 @@ component ProjectCardView inherits Rectangle {
                     }
                 }
             }
-            HorizontalLayout {
+            if Nav.machine == "": HorizontalLayout {
                 spacing: 2px;
                 height: Theme.chip;
                 y: Theme.space-xs;
@@ -505,7 +505,8 @@ export component StartPage inherits Rectangle {
                                 vertical-alignment: center;
                                 min-height: Theme.control;
                             }
-                            FlexboxLayout {
+                            // Only a window on edualcd's machine makes or opens another folder.
+                            if Nav.machine == "": FlexboxLayout {
                                 flex-direction: FlexboxLayoutDirection.row;
                                 flex-wrap: FlexboxLayoutWrap.wrap;
                                 alignment: LayoutAlignment.start;

@@ -1273,10 +1273,19 @@ impl<F: Frontend> Presenter<F> {
         delete_problem: Option<&str>,
         filtered: bool,
     ) {
-        let items: Vec<SessionRow> = rows.iter().map(session_row).collect();
+        // Only a window on edualcd's machine deletes sessions: another names the machine.
+        let deletes_here = self.nav.machine.is_empty();
+        let items: Vec<SessionRow> = rows
+            .iter()
+            .map(|row| {
+                let mut shown = session_row(row);
+                shown.can_delete &= deletes_here;
+                shown
+            })
+            .collect();
         let choices: Vec<ProgramChoice> = cleanup
             .iter()
-            .filter(|choice| self.installed.contains(&choice.backend))
+            .filter(|choice| deletes_here && self.installed.contains(&choice.backend))
             .map(|choice| ProgramChoice {
                 program: program_shown(crate::provider::Program::of(
                     choice.backend,
@@ -1312,6 +1321,11 @@ impl<F: Frontend> Presenter<F> {
         delete_problem
             .unwrap_or_default()
             .clone_into(&mut sessions.delete_problem);
+    }
+
+    /// Names the machine whose edualcd the window reaches; empty for the window's own.
+    pub(crate) fn set_machine(&mut self, name: &str) {
+        name.clone_into(&mut self.nav.machine);
     }
 
     pub fn render_nav(

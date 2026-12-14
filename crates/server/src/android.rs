@@ -591,7 +591,15 @@ fn reach(
         }
         // Another edualcd's draft, session, and loss aren't this one's.
         view.fresh_line(server.is_demo());
-        let app = crate::web::begin(view, events, link, greeting, cwd, resume);
+        let app = crate::web::begin(
+            view,
+            events,
+            link,
+            greeting,
+            name.clone().into(),
+            cwd,
+            resume,
+        );
         stage.set(Stage::Running(name));
         // Asked here, with the app in front: Android shows no question from the background.
         java::ask_to_notify();

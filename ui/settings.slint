@@ -5,7 +5,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Motion, Theme } from "theme.slint";
 import { DoctorRow, FocusArea, HanLanguage, PeerMessages, Program, SendKey, SignInState } from "types.slint";
-import { Focus, Preferences, Session } from "state.slint";
+import { Focus, Nav, Preferences, Session } from "state.slint";
 import { AreaFence, Caption, Field, Icon, IconButton, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 
 // One of a dialog's choices (used by New session, Model picker, and Cleanup dialogs in app.slint).
@@ -268,13 +268,21 @@ export component SettingsPanel inherits Rectangle {
     property <bool> confirming-shutdown;
     property <SettingsTab> shown-tab: SettingsTab.input;
     property <bool> wide: root.width >= 44rem;
-    property <[{tab: SettingsTab, label: string, icon: image}]> tabs: [
+    // A window on another machine than edualcd's has no say over its programs' defaults, its
+    // devices or its shutdown.
+    property <[{tab: SettingsTab, label: string, icon: image}]> tabs: Nav.machine == "" ? [
         { tab: SettingsTab.input, label: "Input", icon: @image-url("@lucide/keyboard.svg") },
         { tab: SettingsTab.programs, label: "Programs", icon: @image-url("@lucide/cpu.svg") },
         { tab: SettingsTab.sessions, label: "Sessions", icon: @image-url("@lucide/layers.svg") },
         { tab: SettingsTab.speech, label: "Speech", icon: @image-url("@lucide/mic.svg") },
         { tab: SettingsTab.account, label: "Account", icon: @image-url("@lucide/user.svg") },
         { tab: SettingsTab.daemon, label: "Daemon", icon: @image-url("@lucide/server.svg") },
+        { tab: SettingsTab.doctor, label: "Doctor", icon: @image-url("@lucide/stethoscope.svg") },
+    ] : [
+        { tab: SettingsTab.input, label: "Input", icon: @image-url("@lucide/keyboard.svg") },
+        { tab: SettingsTab.sessions, label: "Sessions", icon: @image-url("@lucide/layers.svg") },
+        { tab: SettingsTab.speech, label: "Speech", icon: @image-url("@lucide/mic.svg") },
+        { tab: SettingsTab.account, label: "Account", icon: @image-url("@lucide/user.svg") },
         { tab: SettingsTab.doctor, label: "Doctor", icon: @image-url("@lucide/stethoscope.svg") },
     ];
     property <bool> knows-account: Session.email != "" || Session.organization != "" || Session.provider != "" || Session.version != "" || Session.cost != "";
@@ -644,8 +652,8 @@ export component SettingsPanel inherits Rectangle {
                                     toggled(on) => { Preferences.set-notifications(on); }
                                 }
                             }
-                            RowDivider {}
-                            SettingRow {
+                            if Nav.machine == "": RowDivider {}
+                            if Nav.machine == "": SettingRow {
                                 title: "Messages from other sessions";
                                 detail: "For agy and opencode. Claude Code uses crossSessionInbound.";
                                 OptionChip {
@@ -660,7 +668,8 @@ export component SettingsPanel inherits Rectangle {
                                 }
                             }
                         }
-                        SettingsGroup {
+                        // A session's folder and new projects are on edualcd's machine.
+                        if Nav.machine == "": SettingsGroup {
                             heading: "Workspace";
                             WideSettingRow {
                                 title: "Editor";
@@ -1096,7 +1105,7 @@ export component SettingsPanel inherits Rectangle {
                                 }
                             }
                         }
-                        SettingsGroup {
+                        if Nav.machine == "": SettingsGroup {
                             heading: "Anthropic API key";
                             WideSettingRow {
                                 detail: "For Claude Code sessions billed per token. Kept in your keyring.";

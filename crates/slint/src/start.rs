@@ -240,7 +240,7 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
         ..
     } = args;
 
-    let connected = if let Some(server) = &remote_server {
+    let connected = if let Some((_, server)) = &remote_server {
         connect::remote(server).map(|connected| (connected, None))
     } else if demo {
         connect::demo().map(|(connected, within)| (connected, Some(within)))
@@ -269,7 +269,7 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
     // Before the windows are made: the compositor is told the id once, as each is made.
     slint::set_xdg_app_id(desktop::APP_ID)?;
     let (lines, daemon) = match (remote_server, within) {
-        (Some(server), _) => (windows::Lines::Remote(server), None),
+        (Some((name, server)), _) => (windows::Lines::Remote { name, server }, None),
         (None, Some(connect::Within { daemon, more })) => {
             (windows::Lines::Within(more), Some(daemon))
         }
@@ -387,9 +387,12 @@ fn pair_remote(given: &[String]) -> std::process::ExitCode {
 }
 
 /// Resolves `--server <spec>` as a name kept in `pairings.json`, or a demo's address.
-fn resolve_remote(spec: &str) -> Result<Server, String> {
+fn resolve_remote(spec: &str) -> Result<(app::MachineName, Server), String> {
     match Address::parse(spec) {
-        Ok(Address::Demo(demo)) => return Ok(Server::Demo(demo)),
+        Ok(Address::Demo(demo)) => {
+            let server = Server::Demo(demo);
+            return Ok((server.label().into(), server));
+        }
         // A join code is good for one pairing: the device keeps its own token from then on.
         Ok(Address::Invitation(_)) => {
             return Err(format!(
@@ -400,10 +403,10 @@ fn resolve_remote(spec: &str) -> Result<Server, String> {
     }
     let path = servers_path()?;
     let servers = Servers::load(&path).map_err(|error| error.to_string())?;
-    let (_name, server) = servers
+    let (name, server) = servers
         .chosen(Some(spec))
         .map_err(|error| error.to_string())?;
-    Ok(server)
+    Ok((name.into(), server))
 }
 
 #[cfg(test)]

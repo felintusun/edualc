@@ -1416,8 +1416,7 @@ pub struct App<F: Frontend> {
     settings: Settings,
     /// The desktop's text size, in logical pixels, which the zoom scales.
     desktop_text_size: f32,
-    /// Claude Code's folder, where this window can read it (see [`Desktop`]).
-    claude_home: Option<ClaudeHome>,
+    reached: Reached,
     /// The program named on the command line, restored on the project and start pages.
     default_backend: provider::Backend,
     /// The programs on PATH when the window connected.
@@ -1517,7 +1516,7 @@ impl<F: Frontend> App<F> {
             finds_windows,
             text_size: desktop_text_size,
             backends: available_backends,
-            claude_home,
+            reached,
             editors: found_editors,
             tts_engines: found_tts,
             stt_engines: found_stt,
@@ -1545,8 +1544,13 @@ impl<F: Frontend> App<F> {
         view.set_peer_messages(settings.peer_messages);
         view.set_notifications(settings.notifications);
         view.set_han_language(settings.han_language());
-        let editor_choices = open_in::Choices::of(&found_editors, settings.editor.as_ref());
+        let editor_choices =
+            open_in::Choices::reached(&found_editors, settings.editor.as_ref(), &reached);
         view.set_editors(&editor_choices.offered, editor_choices.chosen);
+        match &reached {
+            Reached::ThisMachine(_) => {}
+            Reached::Paired(name) => view.set_machine(&name.to_string()),
+        }
         view.set_tts_enabled(settings.tts_enabled);
         view.set_tts_auto_read(settings.tts_auto_read);
         view.set_tts_reply_in_language(settings.tts_reply_in_language);
@@ -1643,7 +1647,7 @@ impl<F: Frontend> App<F> {
             attention_for: None,
             settings,
             desktop_text_size,
-            claude_home,
+            reached,
             default_backend: backend,
             available_backends,
             found_editors,
@@ -2726,6 +2730,14 @@ impl<F: Frontend> App<F> {
         self.chat.error(format!("edualcd refused: {why}."));
     }
 
+    /// Returns Claude Code's folder, where this window shares edualcd's machine and can read it.
+    fn claude_home(&self) -> Option<&ClaudeHome> {
+        match &self.reached {
+            Reached::ThisMachine(home) => home.as_ref(),
+            Reached::Paired(_) => None,
+        }
+    }
+
     fn quit(&mut self) {
         self.tick.stop();
         self.generation = self.generation.next();
@@ -2894,8 +2906,7 @@ pub struct Desktop {
     text_size: f32,
     /// The programs on PATH when the window connected.
     backends: Vec<provider::Backend>,
-    /// Claude Code's folder, for a window on the daemon's machine, which can read it.
-    claude_home: Option<ClaudeHome>,
+    reached: Reached,
     /// The editors on this window's PATH; none where the window can't start programs.
     editors: Vec<editor::Found>,
     /// The speech engines on this window's PATH; none where the window can't start programs.
@@ -2915,15 +2926,28 @@ pub struct SpeechTools {
     pub recorder: Option<stt::FoundRecorder>,
 }
 
+/// The machine whose edualcd a window reaches.
+#[derive(Debug, Clone)]
+pub enum Reached {
+    /// The window's own, with Claude Code's folder where the window can read it.
+    ThisMachine(Option<ClaudeHome>),
+    /// Another, paired with as this name.
+    Paired(MachineName),
+}
+
+/// The name a window paired with another machine's edualcd as.
+#[derive(Debug, Clone, PartialEq, Eq, derive_more::Display, derive_more::From)]
+pub struct MachineName(String);
+
 impl Desktop {
     /// Takes what the daemon told, the desktop's text size in logical pixels, whether other
-    /// programs' windows can be found here, Claude Code's folder if this window shares the
-    /// daemon's machine, and the editors and speech tools it can start.
+    /// programs' windows can be found here, the machine reached, and the editors and speech
+    /// tools it can start.
     pub fn of(
         greeting: &link::Greeting,
         text_size: f32,
         finds_windows: bool,
-        claude_home: Option<ClaudeHome>,
+        reached: Reached,
         editors: Vec<editor::Found>,
         speech: SpeechTools,
     ) -> Self {
@@ -2931,7 +2955,7 @@ impl Desktop {
             finds_windows,
             text_size,
             backends: greeting.backends.clone(),
-            claude_home,
+            reached,
             editors,
             tts_engines: speech.tts,
             stt_engines: speech.stt,
@@ -2946,7 +2970,7 @@ impl Desktop {
             finds_windows: false,
             text_size,
             backends: vec![provider::Backend::Claude],
-            claude_home: None,
+            reached: Reached::ThisMachine(None),
             editors: Vec::new(),
             tts_engines: Vec::new(),
             stt_engines: Vec::new(),
@@ -3092,7 +3116,7 @@ mod tests {
                     finds_windows: false,
                     text_size: 14.0,
                     backends: vec![provider::Backend::Claude],
-                    claude_home: None,
+                    reached: Reached::ThisMachine(None),
                     editors: Vec::new(),
                     tts_engines: Vec::new(),
                     stt_engines: Vec::new(),
@@ -3197,6 +3221,30 @@ mod tests {
         );
         assert!(!driven.session().needs_trust);
         assert!(driven.commands().contains(&present::Command::FocusComposer));
+    }
+
+    #[test]
+    fn a_window_on_a_paired_machine_is_not_asked_to_trust_a_folder_for_claude_code() {
+        let mut driven = Driven::new();
+        driven.app.reached = Reached::Paired(MachineName::from("desktop".to_owned()));
+        driven
+            .app
+            .settings
+            .apply(settings::Change::Trust(driven.cwd.clone()));
+        driven.app.begin(Vec::new(), Vec::new(), None, None, None);
+        let sent = driven.sent();
+        assert!(!sent.iter().any(|message| matches!(
+            message,
+            ToDaemon::Act {
+                act: Act::CheckClaudeTrust { .. },
+                ..
+            }
+        )));
+        assert!(
+            sent.iter()
+                .any(|message| matches!(message, ToDaemon::Start { .. }))
+        );
+        assert!(!driven.session().asks_claude_trust);
     }
 
     #[test]
@@ -4893,6 +4941,15 @@ mod tests {
             settings: Settings,
             editors: Vec<Editor>,
         ) -> Self {
+            Self::start_on(cwd, settings, editors, Reached::ThisMachine(None))
+        }
+
+        fn start_on(
+            cwd: Option<PathBuf>,
+            settings: Settings,
+            editors: Vec<Editor>,
+            reached: Reached,
+        ) -> Self {
             let editors = editors
                 .into_iter()
                 .map(|editor| editor::Found {
@@ -4919,7 +4976,7 @@ mod tests {
                     finds_windows: false,
                     text_size: 14.0,
                     backends: vec![provider::Backend::Claude],
-                    claude_home: None,
+                    reached,
                     editors,
                     tts_engines: Vec::new(),
                     stt_engines: Vec::new(),
@@ -5993,6 +6050,25 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
+    fn a_window_on_a_paired_machine_names_it_and_opens_no_folder_in_an_editor() {
+        let mut test = TestApp::start_on(
+            Some(PathBuf::from("/work/app")),
+            Settings::default(),
+            vec![Editor::VsCode],
+            Reached::Paired(MachineName::from("desktop".to_owned())),
+        );
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        assert_eq!(test.latest_nav().machine, "desktop");
+        let preferences = test.latest_preferences();
+        assert_eq!(preferences.editors, Vec::<String>::new());
+        assert_eq!(preferences.open_in, "");
+        test.drain_seats();
+        test.send(Event::Action(Action::OpenInEditor));
+        assert_eq!(test.drain_seats(), []);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
     fn a_folder_opens_in_the_editor_chosen_else_the_first_found() {
         let cwd = PathBuf::from("/work/app");
         let mut test = TestApp::start_with_editors(
@@ -6121,7 +6197,9 @@ mod tests {
         test.send(Event::Action(Action::OpenConfig));
         assert_eq!(test.drain_seats(), []);
 
-        test.app.claude_home = Some(ClaudeHome::moved_to(PathBuf::from("/home/me/.claude")));
+        test.app.reached = Reached::ThisMachine(Some(ClaudeHome::moved_to(PathBuf::from(
+            "/home/me/.claude",
+        ))));
         test.send(Event::DoctorRead(doctor));
         assert!(test.latest_preferences().can_open_config);
         test.send(Event::Action(Action::OpenConfig));

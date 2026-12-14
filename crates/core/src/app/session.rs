@@ -352,7 +352,7 @@ impl<F: Frontend> App<F> {
                     .map(|hosted| hosted.backend)
             })
             .or_else(|| {
-                let home = self.claude_home.as_ref()?;
+                let home = self.claude_home()?;
                 let cwd = self.location.cwd()?;
                 sessions::find_transcript(home, cwd, id).map(|path| sessions::backend_of(&path))
             })

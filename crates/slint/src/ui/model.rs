@@ -1815,6 +1815,9 @@ pub(super) fn apply_nav(
     images: &Drawing,
 ) {
     let global = window.global::<slint_ui::Nav>();
+    if old.is_none_or(|old| old.machine != new.machine) {
+        global.set_machine(new.machine.to_slint(images));
+    }
     if old.is_none_or(|old| old.view != new.view) {
         global.set_view(new.view.to_slint(images));
     }

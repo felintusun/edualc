@@ -304,15 +304,16 @@ fn forget_code(window: &web_sys::Window) {
 }
 
 #[cfg(any(feature = "web", feature = "mobile"))]
-/// Starts the window's app on a line edualcd greeted (`link`): in `cwd`, opening `resume` if
-/// given, or with no folder on the start page of projects. What it shows goes to `view`, and it
-/// hears `events`' receiver's (as `app.run` is given it). The page starts it so, and the
-/// Android app on each edualcd it reaches.
+/// Starts the window's app on a line edualcd greeted (`link`), on `machine`: in `cwd`, opening
+/// `resume` if given, or with no folder on the start page of projects. What it shows goes to
+/// `view`, and it hears `events`' receiver's (as `app.run` is given it). The page starts it so,
+/// and the Android app on each edualcd it reaches.
 pub fn begin(
     view: View,
     events: async_channel::Sender<edualc_core::app::Event>,
     link: edualc_core::link::Link,
     greeting: edualc_core::link::Greeting,
+    machine: edualc_core::app::MachineName,
     cwd: Option<std::path::PathBuf>,
     resume: Option<edualc_core::ids::SessionId>,
 ) -> edualc_core::app::App<view::PageFrontend> {
@@ -325,13 +326,13 @@ pub fn begin(
         view::PageFrontend::new(view),
         events,
         link,
-        // A page or a phone can't bring another program's window forward, read Claude Code's
-        // folder on edualcd's machine, or start an editor there.
+        // A page or a phone is a device of edualcd's: it can't bring another program's window
+        // forward, read Claude Code's folder on edualcd's machine, or start an editor there.
         Desktop::of(
             &greeting,
             view::DESKTOP_TEXT_SIZE,
             false,
-            None,
+            edualc_core::app::Reached::Paired(machine),
             Vec::new(),
             edualc_core::app::SpeechTools::default(),
         ),
@@ -427,11 +428,26 @@ async fn run(view: View) {
         Ok(greeting) => greeting,
         Err(error) => return lost(error.to_string()),
     };
+    // edualcd serves the page: its machine is the one the address names.
+    let Some(machine) = web_sys::window()
+        .and_then(|window| window.location().hostname().ok())
+        .filter(|host| !host.is_empty())
+    else {
+        return lost("The page's address names no machine.".to_owned());
+    };
     // The folder the address names, or the projects to choose from.
     let cwd = dir.map(std::path::PathBuf::from);
     let (events, received) = async_channel::unbounded();
     let (line, queue) = async_channel::bounded(QUEUE);
-    let app = begin(view, events.clone(), line, greeting, cwd, None);
+    let app = begin(
+        view,
+        events.clone(),
+        line,
+        greeting,
+        machine.into(),
+        cwd,
+        None,
+    );
     tracing::debug!("the app began");
     spawn(app.run(received));
     let mut inbox = Inbox::default();

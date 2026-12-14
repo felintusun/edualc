@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use crate::ipc::{Act, Asked, Generation, Local, Place, Read, Refused, Target, ToDaemon};
-use crate::provider::FolderConfiguration;
+use crate::provider::{FolderConfiguration, Launch};
 use crate::sessions::ClaudeHome;
 use crate::{files, settings, trust};
 
@@ -153,7 +153,8 @@ fn trusted_here(claude: &ClaudeHome, folder: &Path) -> bool {
 /// # Errors
 ///
 /// Refuses a device anything only a window on this machine may ask, a transcript named by its
-/// path, a file outside the folder it is read from, and any folder not offered.
+/// path, a file outside the folder it is read from, any folder not offered, and a session in a
+/// folder this machine doesn't trust whose program can't leave the folder's settings out.
 pub(super) fn admit(mut request: ToDaemon, offered: &Offered) -> Result<Admitted, Refusal> {
     let (worked_in, trusted) = match offered {
         Offered::Everything => return Ok(Admitted(request)),
@@ -175,12 +176,39 @@ pub(super) fn admit(mut request: ToDaemon, offered: &Offered) -> Result<Admitted
     {
         return Err(named.told.because(Refused::FolderNotOffered));
     }
-    if let ToDaemon::Start { launch, .. } | ToDaemon::Spawn { launch, .. } = &mut request
-        && !trusted.contains(&launch.cwd)
+    if let ToDaemon::Start { key, launch } = &mut request {
+        untrusted_left_out(launch, trusted, Told::Start(*key))?;
+    }
+    if let ToDaemon::Spawn {
+        request: asked,
+        launch,
+        ..
+    } = &mut request
     {
-        launch.folder_configuration = FolderConfiguration::Skipped;
+        untrusted_left_out(launch, trusted, Told::Asked(Asked::Request(*asked)))?;
     }
     Ok(Admitted(request))
+}
+
+/// Has a device's session in a folder this machine doesn't trust start without the folder's
+/// settings.
+///
+/// # Errors
+///
+/// Refuses it if its program reads them whatever it is told.
+fn untrusted_left_out(
+    launch: &mut Launch,
+    trusted: &BTreeSet<PathBuf>,
+    told: Told,
+) -> Result<(), Refusal> {
+    if trusted.contains(&launch.cwd) {
+        return Ok(());
+    }
+    if !launch.backend.skips_folder_settings() {
+        return Err(told.because(Refused::FolderNotTrusted));
+    }
+    launch.folder_configuration = FolderConfiguration::Skipped;
+    Ok(())
 }
 
 /// Returns the folders `request` names, as a device has them checked, or `None` if it names

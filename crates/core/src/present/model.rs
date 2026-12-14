@@ -928,6 +928,7 @@ pub struct Side {
 /// The `Nav` global's state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Nav {
+    pub machine: String,
     pub view: PlaceView,
     pub project_name: String,
     pub project_folder: String,

@@ -68,8 +68,11 @@ pub(crate) enum Lines {
     Daemon,
     /// The daemon on a thread of this process.
     Within(tokio::sync::mpsc::Sender<edualc_host::Line>),
-    /// A remote `edualcd`, over HTTPS or Bluetooth RFCOMM.
-    Remote(Server),
+    /// A remote `edualcd`, over HTTPS or Bluetooth RFCOMM, paired with as `name`.
+    Remote {
+        name: app::MachineName,
+        server: Server,
+    },
 }
 
 impl Lines {
@@ -77,7 +80,15 @@ impl Lines {
         match self {
             Self::Daemon => connect::connect(),
             Self::Within(more) => connect::within_again(more),
-            Self::Remote(server) => connect::remote(server),
+            Self::Remote { server, .. } => connect::remote(server),
+        }
+    }
+
+    /// Returns the machine reached, with Claude Code's folder `claude` where it is this one's.
+    fn reached(&self, claude: Option<&ClaudeHome>) -> app::Reached {
+        match self {
+            Self::Daemon | Self::Within(_) => app::Reached::ThisMachine(claude.cloned()),
+            Self::Remote { name, .. } => app::Reached::Paired(name.clone()),
         }
     }
 }
@@ -235,7 +246,7 @@ fn open(
         &greeting,
         opener.text_size,
         crate::seat::finds_windows(),
-        opener.claude.clone(),
+        opener.lines.reached(opener.claude.as_ref()),
         std::env::var_os("PATH")
             .map_or_else(Vec::new, |path| crate::editor::Editor::found_on(&path)),
         app::SpeechTools {

@@ -94,6 +94,15 @@ impl Backend {
         }
     }
 
+    /// Returns whether it can start without the folder's own settings
+    /// ([`FolderConfiguration::Skipped`]): agy and Cursor's CLI have no option for it.
+    pub fn skips_folder_settings(self) -> bool {
+        match self {
+            Self::Claude | Self::Opencode => true,
+            Self::Agy | Self::Cursor => false,
+        }
+    }
+
     /// Returns whether edualcd's ACP adapter runs it.
     pub fn is_acp(self) -> bool {
         match self {

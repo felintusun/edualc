@@ -56,7 +56,10 @@ impl<F: Frontend> App<F> {
                 | crate::provider::Backend::Opencode
                 | crate::provider::Backend::Cursor => false,
             };
+            // Only a window on edualcd's machine may trust a folder for Claude Code: another
+            // isn't asked.
             if claude_code
+                && matches!(self.reached, super::Reached::ThisMachine(_))
                 && trust::trusted_in_edualc(&cwd, &self.settings)
                 && !self.settings.not_for_claude_code.contains(&cwd)
             {

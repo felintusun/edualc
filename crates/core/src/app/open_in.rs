@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::App;
+use super::{App, Reached};
 use crate::editor::{Editor, Found};
 use crate::ids::SessionId;
 use crate::present::{Frontend, Seat};
@@ -33,6 +33,18 @@ impl Choices {
         Self { offered, chosen }
     }
 
+    /// Offers the editors `found` where the window shares edualcd's machine, and none where a
+    /// session's folder is on another machine.
+    pub(super) fn reached(found: &[Found], kept: Option<&Editor>, reached: &Reached) -> Self {
+        match reached {
+            Reached::ThisMachine(_) => Self::of(found, kept),
+            Reached::Paired(_) => Self {
+                offered: Vec::new(),
+                chosen: None,
+            },
+        }
+    }
+
     fn chosen(&self) -> Option<&Editor> {
         self.chosen.and_then(|index| self.offered.get(index))
     }
@@ -40,7 +52,11 @@ impl Choices {
 
 impl<F: Frontend> App<F> {
     fn editor_choices(&self) -> Choices {
-        Choices::of(&self.found_editors, self.settings.editor.as_ref())
+        Choices::reached(
+            &self.found_editors,
+            self.settings.editor.as_ref(),
+            &self.reached,
+        )
     }
 
     pub(super) fn choose_editor(&mut self, index: usize) {

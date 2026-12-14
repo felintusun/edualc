@@ -14,8 +14,7 @@ impl<F: Frontend> App<F> {
     pub(super) fn doctor_read(&mut self, doctor: &ipc::Doctor) {
         // A window on another machine than edualcd's can't open its files.
         self.config_file = self
-            .claude_home
-            .as_ref()
+            .claude_home()
             .and_then(|_| doctor.config.as_ref().ok().cloned());
         self.view.set_doctor(
             doctor,

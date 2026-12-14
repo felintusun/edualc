@@ -179,6 +179,44 @@ fn a_device_spawns_without_the_folders_settings_where_this_machine_doesnt_trust_
 }
 
 #[test]
+fn a_device_is_refused_an_untrusted_folder_for_a_program_that_reads_its_settings_anyway() {
+    for backend in [
+        crate::provider::Backend::Agy,
+        crate::provider::Backend::Cursor,
+    ] {
+        let start = || {
+            let mut launch = launch_in(PROJECT);
+            launch.backend = backend;
+            ToDaemon::Start {
+                key: Generation::default(),
+                launch,
+            }
+        };
+        assert_eq!(
+            admitted(start(), &offered(false)),
+            Err(Refusal::Start {
+                key: Generation::default(),
+                why: Refused::FolderNotTrusted,
+            })
+        );
+        assert_eq!(admitted(start(), &offered(true)), taken(&start()));
+        let spawn = || {
+            let mut launch = launch_in(PROJECT);
+            launch.backend = backend;
+            ToDaemon::Spawn {
+                request: request(),
+                launch,
+                prompt: None,
+            }
+        };
+        assert_eq!(
+            admitted(spawn(), &offered(false)),
+            refused_request(Refused::FolderNotTrusted)
+        );
+    }
+}
+
+#[test]
 fn a_device_is_refused_a_folder_this_machine_never_worked_in() {
     assert_eq!(
         admitted(start_in("/home/you/.ssh"), &offered(true)),

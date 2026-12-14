@@ -83,7 +83,10 @@ component SessionMenu inherits Rectangle {
                         Clipboard.copy(root.entry.title);
                     }
                 }
+                // The folder is on edualcd's machine, which may not be this window's.
                 SessionMenuItem {
+                    visible: Nav.machine == "";
+                    height: Nav.machine == "" ? Theme.row : 0px;
                     text: "Open folder";
                     icon: @image-url("@lucide/folder-open.svg");
                     clicked => {

@@ -2136,8 +2136,13 @@ component TrustBar inherits Rectangle {
             }
         }
         // As the terminal's dialog lets one go on without them; asked again at the next start.
+        // Only a window on edualcd's machine trusts a folder.
         Small {
-            text: Session.program == "Claude Code"
+            text: Nav.machine != ""
+                ? (Session.program == "Claude Code" || Session.program == "opencode"
+                    ? "Only a window on " + Nav.machine + " can trust this folder. From here, a session starts without its settings."
+                    : "Only a window on " + Nav.machine + " can trust this folder, and " + Session.program + " has no option to skip its settings.")
+                : Session.program == "Claude Code"
                 ? "Without its settings, no MCP servers or claude.ai connectors run either, yours included. Trusting it also trusts it for Claude Code in the terminal."
                 : Session.program == "opencode"
                 ? "Without its settings, this folder's opencode.json and .opencode/ don't apply."
@@ -2151,7 +2156,8 @@ component TrustBar inherits Rectangle {
             flex-wrap: FlexboxLayoutWrap.wrap;
             alignment: LayoutAlignment.end;
             spacing: Theme.space-s;
-            other := TextButton {
+            // The folder picker shows this window's machine, not edualcd's.
+            if Nav.machine == "": other := TextButton {
                 text: "Open another folder";
                 init => {
                     if Session.program == "agy" {
@@ -2162,12 +2168,12 @@ component TrustBar inherits Rectangle {
             }
             // The focus comes here as the question shows, never to "Trust this folder": a stray
             // Enter never trusts an untrusted folder.
-            if Session.program != "agy": without := TextButton {
+            if Session.program != "agy" && (Nav.machine == "" || Session.program != "Cursor CLI"): without := TextButton {
                 text: "Start without its settings";
                 init => { self.focus(); }
                 clicked => { Session.start-without-folder-settings(); }
             }
-            TextButton {
+            if Nav.machine == "": TextButton {
                 text: "Trust this folder";
                 primary: true;
                 clicked => { Session.trust-folder(); }
@@ -2961,9 +2967,11 @@ component WatchBar inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: Nav.view == PlaceView.start ? "Projects — edualc"
-        : Nav.view == PlaceView.project ? Nav.project-name + " — edualc"
-        : (Nav.session-title != "" ? Nav.session-title : Session.title) + " — " + Nav.project-name + " — edualc";
+    // The machine is named where it isn't this one: "proj — desktop — edualc".
+    property <string> on-machine: Nav.machine != "" ? " — " + Nav.machine : "";
+    title: Nav.view == PlaceView.start ? "Projects" + root.on-machine + " — edualc"
+        : Nav.view == PlaceView.project ? Nav.project-name + root.on-machine + " — edualc"
+        : (Nav.session-title != "" ? Nav.session-title : Session.title) + " — " + Nav.project-name + root.on-machine + " — edualc";
     // Where windows show their own icon (X11); Wayland's come from the desktop entry.
     icon: @image-url("../assets/io.github.felintusun.edualc.svg");
     preferred-width: 1280px;
@@ -3082,7 +3090,7 @@ export component AppWindow inherits Window {
             root.side-preedit = false;
         }
     }
-    changed new-project-serial => { root.new-project-open = true; }
+    changed new-project-serial => { root.new-project-open = Nav.machine == ""; }
     changed current-view => {
         root.switcher-open = false;
         root.open-folder-open = false;

@@ -1352,6 +1352,11 @@ pub enum Refused {
     ProjectsUnlisted,
     #[error("a device names a transcript by its session, not by its path")]
     TranscriptByPath,
+    #[error(
+        "edualcd's machine doesn't trust this folder, and this program reads its settings \
+         whatever it is told"
+    )]
+    FolderNotTrusted,
 }
 
 /// Why the daemon didn't do what it was asked.

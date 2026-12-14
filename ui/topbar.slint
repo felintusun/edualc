@@ -443,6 +443,38 @@ export component TopBar inherits Rectangle {
                 width: 20px;
                 y: (parent.height - self.height) / 2;
             }
+            // The machine whose edualcd this window reaches, where it isn't this one.
+            if Nav.machine != "": Rectangle {
+                height: Theme.chip;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-m;
+                border-width: 1px;
+                border-color: Theme.accent;
+                accessible-role: text;
+                accessible-label: "On " + Nav.machine;
+                HorizontalLayout {
+                    padding-left: Theme.space-s;
+                    padding-right: Theme.space-s;
+                    spacing: Theme.space-xs;
+                    Icon {
+                        source: @image-url("@lucide/server.svg");
+                        tint: Theme.accent;
+                        width: Theme.icon-small;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: Nav.machine;
+                        color: Theme.text;
+                        font-size: 1rem * Theme.small;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        min-width: min(self.preferred-width, 4rem);
+                        max-width: 10rem;
+                        accessible-role: none;
+                    }
+                }
+            }
             if Nav.view == PlaceView.start: Text {
                 text: "Projects";
                 font-weight: 600;
