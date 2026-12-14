@@ -354,12 +354,10 @@ fn named(request: &ToDaemon) -> Result<Option<Named<'_>>, Refusal> {
     })
 }
 
-/// Returns the project a transcript is named by, or `None` for one named by its path, a
-/// subagent's task with a separator among it too.
+/// Returns the project a transcript is named by, or `None` for one named by its path.
 fn place_folder(place: &Place) -> Option<&Path> {
     match place {
-        Place::Session { cwd, .. } => Some(cwd),
-        Place::Subagent { cwd, task, .. } => task.is_plain().then_some(cwd.as_path()),
+        Place::Session { cwd, .. } | Place::Subagent { cwd, .. } => Some(cwd),
         Place::Path(_) => None,
     }
 }

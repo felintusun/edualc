@@ -11,33 +11,40 @@ use crate::edualc_tool::EdualcTool;
 use crate::ids::{MessageId, PromptId, RequestId, SessionId, ToolUseId};
 
 /// A task Claude Code runs (a subagent, a shell command, a monitor), the same on every event
-/// about it and in its background list.
+/// about it and in its background list. Only plain names (ASCII letters, digits, `-`, `_`) are
+/// accepted, so any transcript path named after a task stays in its folder.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    Deserialize,
-    Serialize,
-    derive_more::From,
-    derive_more::Display,
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, derive_more::Display,
 )]
-#[serde(transparent)]
-pub struct TaskId(String);
+#[serde(try_from = "String")]
+pub struct TaskId(#[cfg_attr(test, generator(crate::ipc::generate::task_id_text()))] String);
 
-impl TaskId {
-    /// Returns whether it is a plain name, of letters, digits, `-` and `_`, so the file named
-    /// after it stays in its folder.
-    pub fn is_plain(&self) -> bool {
-        !self.0.is_empty()
-            && self
-                .0
+#[derive(Debug, thiserror::Error)]
+#[error("{0:?} isn't a task id")]
+pub struct NotATaskId(String);
+
+impl TryFrom<String> for TaskId {
+    type Error = NotATaskId;
+
+    fn try_from(id: String) -> Result<Self, Self::Error> {
+        if !id.is_empty()
+            && id
                 .chars()
                 .all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_'))
+        {
+            Ok(Self(id))
+        } else {
+            Err(NotATaskId(id))
+        }
+    }
+}
+
+impl TaskId {
+    /// Builds a task id from a validated [`SessionId`] and a plain ASCII prefix (`"agy-"` or
+    /// `"agy-board-"`).
+    pub(crate) fn for_session(prefix: &str, id: &SessionId) -> Self {
+        Self(format!("{prefix}{}", id.as_str()))
     }
 }
 
@@ -2502,14 +2509,14 @@ mod tests {
         );
         assert_eq!(
             asked(ControlRequest::StopTask {
-                task_id: TaskId::from("a1b2".to_owned()),
+                task_id: TaskId::try_from("a1b2".to_owned()).expect("task id"),
             })
             .get("request"),
             Some(&json!({ "subtype": "stop_task", "task_id": "a1b2" }))
         );
         assert_eq!(
             asked(ControlRequest::GetTaskOutput {
-                task_id: TaskId::from("b3p6".to_owned()),
+                task_id: TaskId::try_from("b3p6".to_owned()).expect("task id"),
             })
             .get("request"),
             Some(&json!({ "subtype": "get_task_output", "task_id": "b3p6" }))
@@ -2571,7 +2578,7 @@ mod tests {
                 response,
             },
         };
-        let task = || TaskId::from("a1b2".to_owned());
+        let task = || TaskId::try_from("a1b2".to_owned()).expect("task id");
         let written = [
             Input::prompt_with(PromptId::new_random(), &[], Vec::new(), "Hi"),
             Input::prompt_with(

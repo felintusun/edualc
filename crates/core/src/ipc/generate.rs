@@ -84,6 +84,22 @@ pub(crate) fn session_id_text() -> impl ValueGenerator<Output = String> {
     uuid().map_gen(|id| SessionId::from(id).to_string())
 }
 
+/// Returns a generator of plain task ids that [`crate::external::wire::TaskId`] accepts.
+pub(crate) fn task_id_text() -> impl ValueGenerator<Output = String> {
+    produce::<String>().map_gen(|text| {
+        let body: String = text
+            .chars()
+            .filter(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_'))
+            .take(32)
+            .collect();
+        if body.is_empty() {
+            "a1".to_owned()
+        } else {
+            body
+        }
+    })
+}
+
 /// Returns a generator of folder names that survive validation.
 pub(crate) fn project_name_text() -> impl ValueGenerator<Output = String> {
     produce::<String>().map_gen(|text| {

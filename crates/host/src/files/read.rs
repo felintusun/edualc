@@ -996,7 +996,7 @@ mod tests {
             read(&Reach::Everything, transcript(session)),
             Ok(Answer::Transcript { path, read: Ok(_) }) if path == moved
         ));
-        let task = crate::external::wire::TaskId::from("a1b2c3".to_owned());
+        let task = crate::external::wire::TaskId::try_from("a1b2c3".to_owned()).expect("task id");
         assert!(matches!(
             read(&device, transcript(Place::Subagent { cwd: offered, id: id.clone(), task: task.clone() })),
             Ok(Answer::Transcript { path, .. }) if path == sessions::transcript_of(&own, &task)

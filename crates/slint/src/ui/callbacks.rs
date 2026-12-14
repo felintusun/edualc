@@ -160,7 +160,13 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
 
     let session = window.global::<Session>();
     session.on_interrupt(actions.on(|| Action::Interrupt));
-    session.on_stop_task(actions.on_text(|task| Action::StopTask(task.into())));
+    session.on_stop_task({
+        let actions = actions.clone();
+        move |task| match edualc_core::external::wire::TaskId::try_from(task.to_string()) {
+            Ok(task) => actions.send(Action::StopTask(task)),
+            Err(error) => tracing::warn!(%error, %task, "an unknown task to stop"),
+        }
+    });
     session.on_stop_all_tasks(actions.on(|| Action::StopAllTasks));
     session.on_end_hosted({
         let actions = actions.clone();
@@ -367,7 +373,13 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     side.on_branch(actions.on(|| Action::BranchSide));
 
     let peek = window.global::<Peek>();
-    peek.on_follow(actions.on_text(|task| Action::OpenPeek(task.into())));
+    peek.on_follow({
+        let actions = actions.clone();
+        move |task| match edualc_core::external::wire::TaskId::try_from(task.to_string()) {
+            Ok(task) => actions.send(Action::OpenPeek(task)),
+            Err(error) => tracing::warn!(%error, %task, "an unknown task to follow"),
+        }
+    });
     peek.on_follow_hosted({
         let actions = actions.clone();
         move |hosted| match hosted.parse::<HostedId>() {

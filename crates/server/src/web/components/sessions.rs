@@ -185,8 +185,8 @@ fn TaskRow(task: TaskItem, onfollow: EventHandler<()>) -> Element {
                         if let Ok(hosted) = hosted_follow.parse() {
                             view.act(Action::OpenHostedPeek(hosted));
                         }
-                    } else {
-                        view.act(Action::OpenPeek(TaskId::from(follow.clone())));
+                    } else if let Ok(task) = TaskId::try_from(follow.clone()) {
+                        view.act(Action::OpenPeek(task));
                     }
                 }
             },
@@ -215,7 +215,11 @@ fn TaskRow(task: TaskItem, onfollow: EventHandler<()>) -> Element {
                 IconButton {
                     icon: Lucide::CircleStop,
                     label: format!("Stop {}", task.title),
-                    onclick: move |_| view.act(Action::StopTask(TaskId::from(stop.clone()))),
+                    onclick: move |_| {
+                        if let Ok(task) = TaskId::try_from(stop.clone()) {
+                            view.act(Action::StopTask(task));
+                        }
+                    },
                 }
             }
             // The chevron's room either way, so that every row's stop button lines up.

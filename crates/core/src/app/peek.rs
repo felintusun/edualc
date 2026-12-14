@@ -765,7 +765,10 @@ mod tests {
     fn a_subagents_transcript_is_beside_its_sessions() {
         let session = Path::new("/home/u/.claude/projects/-p/0b8f.jsonl");
         assert_eq!(
-            sessions::transcript_of(session, &TaskId::from("a50b8b2d1bc3507ae".to_owned())),
+            sessions::transcript_of(
+                session,
+                &TaskId::try_from("a50b8b2d1bc3507ae".to_owned()).expect("task id"),
+            ),
             Path::new("/home/u/.claude/projects/-p/0b8f/subagents/agent-a50b8b2d1bc3507ae.jsonl")
         );
     }

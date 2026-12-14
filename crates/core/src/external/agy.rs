@@ -187,8 +187,8 @@ impl AgyTask {
 
     pub fn id(&self) -> TaskId {
         match self {
-            Self::Conversation(id) => TaskId::from(format!("{CONVERSATION}{}", id.as_str())),
-            Self::Board(id) => TaskId::from(format!("{BOARD}{}", id.as_str())),
+            Self::Conversation(id) => TaskId::for_session(CONVERSATION, id),
+            Self::Board(id) => TaskId::for_session(BOARD, id),
         }
     }
 }
@@ -429,7 +429,10 @@ mod tests {
         for task in [AgyTask::Conversation(id.clone()), AgyTask::Board(id)] {
             assert_eq!(AgyTask::of(&task.id()), Some(task));
         }
-        assert_eq!(AgyTask::of(&TaskId::from("a1b2c3d4".to_owned())), None);
-        assert_eq!(AgyTask::of(&TaskId::from("agy-../../etc".to_owned())), None);
+        assert_eq!(
+            AgyTask::of(&TaskId::try_from("a1b2c3d4".to_owned()).expect("task id")),
+            None
+        );
+        assert!(TaskId::try_from("agy-../../etc".to_owned()).is_err());
     }
 }

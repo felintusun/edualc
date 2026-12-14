@@ -346,26 +346,29 @@ fn a_device_names_a_transcript_by_its_session_not_its_path() {
 
 #[test]
 fn a_device_names_a_subagents_transcript_by_a_plain_task() {
-    let subagent = |task: &str| {
+    let subagent = |task: TaskId| {
         read(Read::Transcript {
             place: Place::Subagent {
                 cwd: PathBuf::from(PROJECT),
                 id: session(),
-                task: TaskId::from(task.to_owned()),
+                task,
             },
             from: 0,
         })
     };
-    let plain = subagent("abd53f17ea727bd1f");
+    let plain = TaskId::try_from("abd53f17ea727bd1f".to_owned()).expect("plain task");
     assert_eq!(
-        admitted(plain, &offered(true)),
-        taken(&subagent("abd53f17ea727bd1f"))
+        admitted(subagent(plain.clone()), &offered(true)),
+        taken(&subagent(plain))
     );
     for path in ["x/../../../../home/you/notes", "..\\notes", ""] {
-        assert_eq!(
-            admitted(subagent(path), &offered(true)),
-            refused_request(Refused::TranscriptByPath),
-            "{path:?}"
+        assert!(
+            TaskId::try_from(path.to_owned()).is_err(),
+            "{path:?} rejected at type boundary"
+        );
+        assert!(
+            serde_json::from_str::<TaskId>(&serde_json::to_string(path).expect("json")).is_err(),
+            "{path:?} rejected on deserialization"
         );
     }
 }
