@@ -410,7 +410,104 @@ pub enum Change {
 /// How many folders opened or created are kept; the oldest go first.
 const MAX_RECENT_PROJECTS: usize = 50;
 
+impl Change {
+    /// Returns whether this changes one of the window's keys, kept on the machine the window
+    /// runs on rather than by the edualcd it reaches.
+    pub(crate) fn belongs_to_window(&self) -> bool {
+        match self {
+            Self::ZoomPercent(_)
+            | Self::Look(_)
+            | Self::Appearance(_)
+            | Self::SendWith(_)
+            | Self::HanText(_)
+            | Self::Notifications(_)
+            | Self::Editor(_)
+            | Self::TtsEnabled(_)
+            | Self::TtsAutoRead(_)
+            | Self::TtsEngine(_)
+            | Self::TtsLanguage(_)
+            | Self::TtsReplyInLanguage(_)
+            | Self::TtsVoice(_)
+            | Self::TtsCommand(_)
+            | Self::SttEnabled(_)
+            | Self::SttEngine(_)
+            | Self::SttLanguage(_)
+            | Self::SttDomain(_)
+            | Self::SttCommand(_)
+            | Self::ProjectSort(_) => true,
+            Self::ComposerHeight(_)
+            | Self::NewProjectsIn(_)
+            | Self::Trust(_)
+            | Self::NotForClaudeCode(_)
+            | Self::PeerMessages(_)
+            | Self::SttProjectTopic { .. }
+            | Self::TogglePinProject(_)
+            | Self::ToggleHideProject(_)
+            | Self::RemoveProject(_)
+            | Self::ShowHiddenProjects(_)
+            | Self::ShowAllProjects(_)
+            | Self::TouchProject { .. }
+            | Self::KeepOpen(_)
+            | Self::Close(_) => false,
+        }
+    }
+}
+
 impl Settings {
+    /// Takes the window's keys from `local`, the settings of the machine the window runs on,
+    /// and keeps the rest as the edualcd it reaches has them.
+    pub fn take_window_keys(&mut self, local: &Self) {
+        let Self {
+            zoom_percent,
+            look,
+            appearance,
+            send_with,
+            han_text,
+            notifications,
+            editor,
+            tts_enabled,
+            allow_model_downloads,
+            tts_auto_read,
+            tts_engine,
+            tts_language,
+            tts_reply_in_language,
+            stt_enabled,
+            stt_engine,
+            stt_language,
+            stt_domain,
+            speech_text,
+            project_sort,
+            ..
+        } = local;
+        self.zoom_percent = *zoom_percent;
+        self.look = *look;
+        self.appearance = *appearance;
+        self.send_with = *send_with;
+        self.han_text = *han_text;
+        self.notifications = *notifications;
+        self.editor.clone_from(editor);
+        self.tts_enabled = *tts_enabled;
+        self.allow_model_downloads = *allow_model_downloads;
+        self.tts_auto_read = *tts_auto_read;
+        self.tts_engine = *tts_engine;
+        self.tts_language = *tts_language;
+        self.tts_reply_in_language = *tts_reply_in_language;
+        self.stt_enabled = *stt_enabled;
+        self.stt_engine = *stt_engine;
+        self.stt_language = *stt_language;
+        self.stt_domain = *stt_domain;
+        self.project_sort = *project_sort;
+        // A project's topic is the project's, kept where its sessions run.
+        let of_project = |key: &SpeechText| matches!(key, SpeechText::SttProjectTopic(_));
+        self.speech_text.retain(|(key, _)| of_project(key));
+        self.speech_text.extend(
+            speech_text
+                .iter()
+                .filter(|(key, _)| !of_project(key))
+                .cloned(),
+        );
+    }
+
     pub fn apply(&mut self, change: Change) {
         match change {
             Change::ZoomPercent(percent) => {
@@ -832,6 +929,12 @@ pub enum Error {
     EncodeToml(#[source] toml_edit::ser::Error),
     #[error("couldn't put the state into JSON: {0}")]
     EncodeJson(#[source] serde_json::Error),
+    #[error("couldn't lock {path}: {source}")]
+    Lock {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("couldn't write {path}: {source}")]
     Write {
         path: PathBuf,
@@ -981,6 +1084,9 @@ pub fn change(change: Change) -> Result<Settings, Error> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn change_at(paths: &Paths, change: Change) -> Result<Settings, Error> {
+    // edualcd and each window write their own keys of the same file: the lock keeps one from
+    // reading it while another writes it back without the first's change.
+    let _held = hold(&paths.config.with_extension("lock"))?;
     let key = change.config_key();
     match load_at(paths)? {
         Kept::Legacy(mut settings) => {
@@ -1034,6 +1140,25 @@ fn set_key(doc: &mut toml_edit::DocumentMut, key: ConfigKey, config: &Config) ->
         }
     }
     Ok(())
+}
+
+/// Returns `lock` opened and locked, for as long as it is held.
+#[cfg(not(target_arch = "wasm32"))]
+fn hold(lock: &Path) -> Result<std::fs::File, Error> {
+    let locking = |source| Error::Lock {
+        path: lock.to_owned(),
+        source,
+    };
+    if let Some(dir) = lock.parent() {
+        private_folder(dir).map_err(locking)?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(lock).map_err(locking)?;
+    file.lock().map_err(locking)?;
+    Ok(file)
 }
 
 /// Takes out of `doc` every key whose value in `config` is its default, with the comments
@@ -1357,6 +1482,41 @@ zoom_percent = 120
         assert!(toml_edit::de::from_str::<Config>("send_with = \"ctrl_enter\"").is_ok());
         assert!(serde_json::from_str::<State>(r#"{"trusted_foldres": ["/tmp"]}"#).is_err());
         assert!(serde_json::from_str::<State>(r#"{"trusted_folders": ["/tmp"]}"#).is_ok());
+    }
+
+    #[test]
+    fn a_window_takes_its_keys_from_its_machine_and_the_rest_from_edualcd() {
+        let app = PathBuf::from("/work/app");
+        let mut reached = Settings::default();
+        for change in [
+            Change::Look(Look::Plain),
+            Change::TtsVoice(Some("theirs".to_owned())),
+            Change::Trust(app.clone()),
+            Change::PeerMessages(PeerMessages::LetAllIn),
+            Change::SttProjectTopic {
+                folder: app.clone(),
+                topic: Some("rust".to_owned()),
+            },
+        ] {
+            reached.apply(change);
+        }
+        let mut here = Settings::default();
+        for change in [
+            Change::Look(Look::Nord),
+            Change::ZoomPercent(130),
+            Change::TtsVoice(Some("mine".to_owned())),
+            Change::Trust(PathBuf::from("/home/me/notes")),
+        ] {
+            here.apply(change);
+        }
+
+        reached.take_window_keys(&here);
+        assert_eq!(reached.look, Look::Nord);
+        assert_eq!(reached.zoom_percent, 130);
+        assert_eq!(reached.tts_voice(), Some("mine"));
+        assert_eq!(reached.trusted_folders, std::slice::from_ref(&app));
+        assert_eq!(reached.peer_messages, PeerMessages::LetAllIn);
+        assert_eq!(reached.stt_project_topic(&app), Some("rust"));
     }
 
     #[test]

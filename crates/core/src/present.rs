@@ -118,6 +118,9 @@ pub enum Seat {
     /// Removes built-in speech model weights via `edualc-speech remove`; answered by
     /// `Event::SpeechModelChanged`.
     RemoveSpeechModel(SpeechModel),
+    /// Keeps a change to one of the window's keys in the `config.toml` of the machine the
+    /// window runs on; `Event::SettingsNotKept` tells if it couldn't be kept.
+    KeepSetting(crate::settings::Change),
 }
 
 /// What the window is told to do rather than show: state the app sets now and then (the

@@ -269,12 +269,17 @@ fn open(
         events.clone(),
         windows,
     );
+    let settings = greeting.settings.and_then(|mut settings| {
+        let here = crate::settings::load().map_err(|error| error.to_string())?;
+        settings.take_window_keys(&here);
+        Ok(settings)
+    });
     let mut app = app::App::new(
         frontend,
         events,
         link.clone(),
         desktop,
-        greeting.settings,
+        settings,
         begin.start,
     );
     app.begin(

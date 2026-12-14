@@ -93,7 +93,8 @@ impl Desk {
             | Seat::PickFolder(_)
             | Seat::FocusWindowOf { .. }
             | Seat::OpenFolder(_)
-            | Seat::OpenInEditor { .. }) => {
+            | Seat::OpenInEditor { .. }
+            | Seat::KeepSetting(_)) => {
                 if self.orders.send(other).is_err() {
                     tracing::warn!("the window's desktop thread is gone");
                 }
@@ -151,6 +152,9 @@ async fn done(seat: Seat) -> Option<Event> {
         Seat::OpenInEditor { editor, path } => {
             open_in_editor(&editor, &path).err().map(Event::SeatFailed)
         }
+        Seat::KeepSetting(change) => crate::settings::change(change)
+            .err()
+            .map(|error| Event::SettingsNotKept(error.to_string())),
         Seat::Speak { .. }
         | Seat::StopSpeaking
         | Seat::StartDictation { .. }

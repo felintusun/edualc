@@ -2649,11 +2649,14 @@ impl<F: Frontend> App<F> {
         }
     }
 
-    /// Applies `change` to the settings and has the daemon keep it. We send the change alone,
-    /// so what another window changed meanwhile is kept too.
+    /// Applies `change` to the settings and has the window's machine keep it if it is the
+    /// window's, else the daemon. We send the change alone, so what another window changed
+    /// meanwhile is kept too.
     fn change_settings(&mut self, change: settings::Change) {
         self.settings.apply(change.clone());
-        if link::send(&self.link, ToDaemon::Local(Local::ChangeSettings(change))).is_err() {
+        if change.belongs_to_window() {
+            self.view.seat(Seat::KeepSetting(change));
+        } else if link::send(&self.link, ToDaemon::Local(Local::ChangeSettings(change))).is_err() {
             self.chat
                 .error("A change to your settings wasn't kept: the edualc daemon is gone.");
         }
@@ -5563,10 +5566,11 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn choose_look_and_appearance_update_view_and_persist_settings() {
+    fn the_look_is_kept_by_the_windows_machine_and_a_trust_by_the_daemon() {
         let mut test = TestApp::start(None, Settings::default());
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
         drop(test.drain_daemon());
+        test.drain_seats();
 
         test.send(Event::Action(Action::ChooseLook(
             settings::Look::Catppuccin,
@@ -5577,18 +5581,27 @@ mod tests {
 
         assert_eq!(test.app.settings.look, settings::Look::Catppuccin);
         assert_eq!(test.app.settings.appearance, settings::Appearance::Dark);
-        let sent = test.drain_daemon();
-        assert!(sent.iter().any(|msg| matches!(
-            msg,
-            ToDaemon::Local(Local::ChangeSettings(settings::Change::Look(
-                settings::Look::Catppuccin
-            )))
-        )));
-        assert!(sent.iter().any(|msg| matches!(
-            msg,
-            ToDaemon::Local(Local::ChangeSettings(settings::Change::Appearance(
-                settings::Appearance::Dark
-            )))
+        assert_eq!(
+            test.drain_seats(),
+            [
+                Seat::KeepSetting(settings::Change::Look(settings::Look::Catppuccin)),
+                Seat::KeepSetting(settings::Change::Appearance(settings::Appearance::Dark)),
+            ]
+        );
+        assert!(
+            !test
+                .drain_daemon()
+                .iter()
+                .any(|sent| matches!(sent, ToDaemon::Local(Local::ChangeSettings(_)))),
+            "the daemon keeps none of the window's keys"
+        );
+
+        test.app
+            .change_settings(settings::Change::Trust(PathBuf::from("/work/app")));
+        assert!(test.drain_seats().is_empty());
+        assert!(test.drain_daemon().iter().any(|sent| matches!(
+            sent,
+            ToDaemon::Local(Local::ChangeSettings(settings::Change::Trust(_)))
         )));
     }
 
@@ -6091,12 +6104,11 @@ mod tests {
             }]
         );
 
-        test.drain_daemon();
         test.send(Event::Action(Action::ChooseEditor(1)));
-        assert!(test.drain_daemon().iter().any(|sent| matches!(
-            sent,
-            ToDaemon::Local(Local::ChangeSettings(settings::Change::Editor(Editor::Zed)))
-        )));
+        assert_eq!(
+            test.drain_seats(),
+            [Seat::KeepSetting(settings::Change::Editor(Editor::Zed))]
+        );
         assert_eq!(test.latest_preferences().editor_index, 1);
         assert_eq!(test.latest_preferences().open_in, "Open in Zed");
         test.send(Event::Action(Action::OpenInEditor));

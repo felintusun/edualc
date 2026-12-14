@@ -329,6 +329,11 @@ impl Frontend for PageFrontend {
             | Seat::RemoveSpeechModel(_) => {
                 tracing::debug!(?seat, "not offered on a page");
             }
+            // TODO: keep them in the browser's storage, as the page's pairing is; until then a
+            // change holds while the page is open.
+            Seat::KeepSetting(change) => {
+                tracing::debug!(?change, "the page keeps no settings");
+            }
         }
     }
 

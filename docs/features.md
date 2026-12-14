@@ -439,9 +439,15 @@ The gear in the top bar, or Ctrl+,, opens the settings over the workspace. Drag 
 make them larger, or let them fill the window with the button beside Close; the size stays while
 the window runs. Each change takes
 effect at once and is kept in `~/.config/edualc/config.toml`, which you can also edit by hand:
-edualc changes only the key you changed and keeps your comments. What edualc keeps for itself
+edualc changes only the key you changed and keeps your comments. The file holds only what differs
+from the defaults: a key set back to its default leaves it. What edualc keeps for itself
 (folders opened, pinned, hidden or trusted, the composer's height) is in
 `~/.local/state/edualc/state.json`.
+
+How the window looks and behaves is kept on the machine the window runs on, also when it reaches
+another machine's edualcd: text size, colours, dark or light, the send key, Han text,
+notifications, speech, the editor and how projects are sorted. The rest is kept by the edualcd
+it reaches.
 
 The settings are in six tabs:
 
