@@ -159,7 +159,10 @@ pub(super) async fn host(
         cwd: launch.cwd.clone(),
         session: launch.conversation.id().clone(),
     };
-    let spawned = tokio::task::spawn_blocking(move || spawn::spawn(&launch, &runtime)).await;
+    let spawned = tokio::task::spawn_blocking(move || {
+        spawn::CheckedLaunch::check(launch).and_then(|checked| spawn::spawn(checked, &runtime))
+    })
+    .await;
     let failure = match spawned {
         Ok(Ok(spawned)) => {
             place.cwd.clone_from(&spawned.cwd);

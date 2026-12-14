@@ -80,25 +80,46 @@ pub struct Spawned {
     pub cwd: PathBuf,
 }
 
+/// A [`Launch`] whose folder, trust policy, and sign-in mode have been verified; only
+/// [`CheckedLaunch::check`] makes one, and [`spawn`] takes nothing else.
+#[derive(Debug)]
+pub struct CheckedLaunch {
+    launch: Launch,
+    cwd: PathBuf,
+}
+
+impl CheckedLaunch {
+    /// Checks that `launch`'s folder exists, its program can honor `folder_configuration`, and
+    /// its sign-in mode is supported.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::NoFolder`], [`Error::ReadsFolderSettings`], or [`Error::AcpApiKey`].
+    pub fn check(launch: Launch) -> Result<Self, Error> {
+        let cwd = dunce::canonicalize(&launch.cwd)
+            .ok()
+            .filter(|cwd| cwd.is_dir())
+            .ok_or_else(|| Error::NoFolder(launch.cwd.clone()))?;
+        if launch.folder_configuration == FolderConfiguration::Skipped
+            && !launch.backend.skips_folder_settings()
+        {
+            return Err(Error::ReadsFolderSettings(launch.backend));
+        }
+        if launch.sign_in == SignInWith::ApiKey
+            && !launch.backend.capabilities(launch.sign_in).api_key_sign_in
+        {
+            return Err(Error::AcpApiKey);
+        }
+        Ok(Self { launch, cwd })
+    }
+}
+
 /// Starts the process; `runtime` is the daemon's, which the process's pipes and exit are waited
 /// on with.
-pub fn spawn(launch: &Launch, runtime: &tokio::runtime::Handle) -> Result<Spawned, Error> {
-    let cwd = dunce::canonicalize(&launch.cwd)
-        .ok()
-        .filter(|cwd| cwd.is_dir())
-        .ok_or_else(|| Error::NoFolder(launch.cwd.clone()))?;
-    if launch.folder_configuration == FolderConfiguration::Skipped
-        && !launch.backend.skips_folder_settings()
-    {
-        return Err(Error::ReadsFolderSettings(launch.backend));
-    }
-    if launch.sign_in == SignInWith::ApiKey
-        && !launch.backend.capabilities(launch.sign_in).api_key_sign_in
-    {
-        return Err(Error::AcpApiKey);
-    }
+pub fn spawn(checked: CheckedLaunch, runtime: &tokio::runtime::Handle) -> Result<Spawned, Error> {
+    let CheckedLaunch { launch, cwd } = checked;
     if launch.backend.is_acp() {
-        return spawn_acp(launch, &cwd, runtime);
+        return spawn_acp(&launch, &cwd, runtime);
     }
     let mut command = command(crate::claude::program());
     command.args([
@@ -300,8 +321,8 @@ mod tests {
         assert!(model_name("").is_err());
     }
 
-    #[tokio::test]
-    async fn a_program_that_reads_the_folders_settings_anyway_isnt_started_without_them() {
+    #[test]
+    fn a_program_that_reads_the_folders_settings_anyway_isnt_started_without_them() {
         use crate::provider::{Backend, Conversation, Origin};
         let launch = |backend| Launch {
             backend,
@@ -313,11 +334,10 @@ mod tests {
             origin: Origin::User,
             reply_language: None,
         };
-        let runtime = tokio::runtime::Handle::current();
         for backend in [Backend::Agy, Backend::Cursor] {
             assert!(
                 matches!(
-                    spawn(&launch(backend), &runtime),
+                    CheckedLaunch::check(launch(backend)),
                     Err(Error::ReadsFolderSettings(refused)) if refused == backend
                 ),
                 "{backend:?}"
