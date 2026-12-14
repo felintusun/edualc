@@ -458,7 +458,7 @@ impl<F: Frontend> App<F> {
             let mut lines = vec![format!("{} stopped{how}.", self.status.backend.program())];
             lines.extend(self.log.iter().cloned());
             lines.push("Sending a message starts it again.".to_owned());
-            self.chat.error(lines.join("\n"));
+            self.fail(lines.join("\n"));
         }
     }
 }

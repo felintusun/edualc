@@ -1754,7 +1754,7 @@ impl<F: Frontend> App<F> {
 
     /// Keeps the last settings that could be read, until the file is put right.
     fn settings_unreadable(&mut self, problem: &str) {
-        self.chat.error(format!(
+        self.fail(format!(
             "{problem}\nThe window keeps the settings it read last until the file is put right."
         ));
     }
@@ -1792,7 +1792,7 @@ impl<F: Frontend> App<F> {
         self.check_api_key();
         // Said in the window, not only the log: what is changed now isn't kept.
         if let Some(error) = self.settings_problem.take() {
-            self.chat.error(format!(
+            self.fail(format!(
                 "{error}\nThe window runs with the default settings, and keeps no change until the \
                  file is put right."
             ));
@@ -1900,7 +1900,7 @@ impl<F: Frontend> App<F> {
                     self.enter_project(Folder::checked(path).into_path());
                 }
                 Err(problem) if typed => self.view.set_project_problem(&problem),
-                Err(problem) => self.chat.error(problem),
+                Err(problem) => self.fail(problem),
             },
             Event::Picked { request, folder } => {
                 // Nothing picked, or for a request since forgotten: nothing updates.
@@ -1923,7 +1923,7 @@ impl<F: Frontend> App<F> {
             Event::CodeColoured => self.view.command(Command::DrawColouredCode),
             Event::SeatFailed(failure) => {
                 tracing::warn!(%failure, "the frontend's desktop didn't do it");
-                self.chat.error(failure);
+                self.fail(failure);
             }
             Event::SpeechPlaying(id) => self.speech_playing(id),
             Event::SpeechEnded(id) => self.speech_ended(id),
@@ -1950,7 +1950,7 @@ impl<F: Frontend> App<F> {
                     }
                     // Text was pasted, most likely; the composer took it.
                     Err(PasteFailure::NoImage) => {}
-                    Err(failure) => self.chat.error(failure.to_string()),
+                    Err(failure) => self.fail(failure.to_string()),
                 }
             }
             Event::DaemonLost => {
@@ -1962,8 +1962,7 @@ impl<F: Frontend> App<F> {
                 self.forget_process();
                 match self.daemon {
                     Daemon::Running => {
-                        self.chat
-                            .error("Lost the edualc daemon. Restart edualc to go on.");
+                        self.fail("Lost the edualc daemon. Restart edualc to go on.");
                     }
                     // Said as it began.
                     Daemon::ShuttingDown => {}
@@ -1978,8 +1977,7 @@ impl<F: Frontend> App<F> {
                 self.answers.clear();
                 self.acting.clear();
                 self.listing_live = Refresh::Idle;
-                self.chat
-                    .error("Lost the connection to edualcd. Reconnecting…");
+                self.fail("Lost the connection to edualcd. Reconnecting…");
             }
             Event::Reconnected { hosted, live } => self.reconnected(hosted, live),
             Event::DaemonShuttingDown => {
@@ -2014,8 +2012,7 @@ impl<F: Frontend> App<F> {
             }
             Event::ProjectCreated { request, result } => self.project_created(request, result),
             Event::SettingsNotKept(why) => {
-                self.chat
-                    .error(format!("A change to your settings wasn't kept: {why}"));
+                self.fail(format!("A change to your settings wasn't kept: {why}"));
             }
             Event::DaemonSettingsRead(read) => self.daemon_settings_read(read),
             Event::WindowSettingsRead(read) => self.window_settings_read(read),
@@ -2071,7 +2068,7 @@ impl<F: Frontend> App<F> {
                 if let Some(hosted) = self.hosted.iter().find(|hosted| hosted.session == id)
                     && link::send(&self.link, ToDaemon::EndHosted { hosted: hosted.id }).is_err()
                 {
-                    self.chat.error("Lost the edualc daemon.");
+                    self.fail("Lost the edualc daemon.");
                 }
             }
             Action::CloseSession(id) => self.close_session(id),
@@ -2110,7 +2107,7 @@ impl<F: Frontend> App<F> {
                 )
                 .is_err()
                 {
-                    self.chat.error("Lost the edualc daemon.");
+                    self.fail("Lost the edualc daemon.");
                 }
             }
             Action::Back => self.back(),
@@ -2229,7 +2226,7 @@ impl<F: Frontend> App<F> {
             Action::OpenPeekedSession => self.open_peeked_session(),
             Action::EndHosted(hosted) => {
                 if link::send(&self.link, ToDaemon::EndHosted { hosted }).is_err() {
-                    self.chat.error("Lost the edualc daemon.");
+                    self.fail("Lost the edualc daemon.");
                 }
             }
             Action::ClosePeek => self.close_peek(),
@@ -2406,7 +2403,7 @@ impl<F: Frontend> App<F> {
             Action::ToggleShell => self.toggle_shell(),
             Action::ShutDown => {
                 if link::send(&self.link, ToDaemon::Local(Local::ShutDown)).is_err() {
-                    self.chat.error("Lost the edualc daemon.");
+                    self.fail("Lost the edualc daemon.");
                 }
             }
             Action::Quit => {
@@ -2746,8 +2743,7 @@ impl<F: Frontend> App<F> {
         if change.belongs_to_window() {
             self.view.seat(Seat::KeepSetting(change));
         } else if link::send(&self.link, ToDaemon::Local(Local::ChangeSettings(change))).is_err() {
-            self.chat
-                .error("A change to your settings wasn't kept: the edualc daemon is gone.");
+            self.fail("A change to your settings wasn't kept: the edualc daemon is gone.");
         }
     }
 
@@ -2768,7 +2764,7 @@ impl<F: Frontend> App<F> {
         self.last_act = self.last_act.next();
         let request = self.last_act;
         if link::send(&self.link, asking(request)).is_err() {
-            self.chat.error("Lost the edualc daemon.");
+            self.fail("Lost the edualc daemon.");
             return;
         }
         self.acting.insert(request, acting);
@@ -2793,13 +2789,13 @@ impl<F: Frontend> App<F> {
             }
             (Some(Acting::Desktop), Err(failure)) => {
                 tracing::warn!(%failure, "the daemon didn't do it");
-                self.chat.error(failure.to_string());
+                self.fail(failure.to_string());
             }
             // A folder picked is answered as `Picked`, a project as `Created`.
             (Some(Acting::Desktop | Acting::Picking(_) | Acting::CreatingProject), Ok(()))
             | (None, _) => {}
             (Some(Acting::Picking(_)), Err(failure)) => {
-                self.chat.error(failure.to_string());
+                self.fail(failure.to_string());
             }
             (Some(Acting::CreatingProject), Err(failure)) => {
                 self.view.set_new_project_error(&failure.to_string());
@@ -2820,7 +2816,15 @@ impl<F: Frontend> App<F> {
                 return;
             }
         }
-        self.view.set_notice(&why);
+        self.view.set_notice(&why.to_string());
+    }
+
+    /// Says what failed: in the conversation where one shows, or else a moment in the top bar.
+    fn fail(&mut self, failure: impl Into<String>) {
+        match &self.location {
+            Location::Session(_) => self.chat.error(failure),
+            Location::Start | Location::Project(_) => self.view.set_notice(&failure.into()),
+        }
     }
 
     /// Returns Claude Code's folder, where this window shares edualcd's machine and can read it.
@@ -6553,6 +6557,34 @@ mod tests {
                 ..
             })
         )));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_failure_shows_in_the_conversation_only_where_one_shows() {
+        let mut test = TestApp::start(None, Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        let entries = test.app.chat.entries.len();
+
+        test.send(Event::SeatFailed("couldn't open the link".to_owned()));
+        assert_eq!(test.latest_nav().notice, "Couldn't open the link");
+        assert_eq!(test.app.chat.entries.len(), entries);
+
+        test.send(Event::Action(Action::EnterProject(PathBuf::from(
+            "/tmp/proj-a",
+        ))));
+        test.send(Event::SeatFailed("couldn't open the folder".to_owned()));
+        assert_eq!(test.latest_nav().notice, "Couldn't open the folder");
+
+        test.send(Event::Action(Action::DismissNotice));
+        test.send(Event::Action(Action::NewSession(
+            provider::Backend::Claude,
+            provider::SignInWith::Account,
+        )));
+        let entries = test.app.chat.entries.len();
+        test.send(Event::SeatFailed("couldn't open the editor".to_owned()));
+        assert_eq!(test.app.chat.entries.len(), entries + 1);
+        assert_eq!(test.latest_nav().notice, "");
     }
 
     #[cfg(not(target_arch = "wasm32"))]

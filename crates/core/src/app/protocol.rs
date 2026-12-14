@@ -50,7 +50,7 @@ impl<F: Frontend> App<F> {
                 error,
             } => {
                 self.write(|process| process.refuse(&request, "edualc can't read this request"));
-                self.chat.error(format!(
+                self.fail(format!(
                     "{} asked something edualc can't read, and was told so: {error}",
                     self.status.backend.program()
                 ));
@@ -80,7 +80,7 @@ impl<F: Frontend> App<F> {
                 if self.chat.cancel_waiting_prompts() {
                     self.view.focus_composer();
                 }
-                self.chat.error(failure.to_string());
+                self.fail(failure.to_string());
             }
             Output::TurnChanged(summary) => {
                 self.status.turn_changed = Some(summary);
@@ -469,7 +469,7 @@ impl<F: Frontend> App<F> {
                     failed: self.last_prompt.take(),
                 };
             } else {
-                self.chat.error(text);
+                self.fail(text);
             }
         } else if result.reached_a_model() {
             self.status.sign_in = SignIn::SignedIn;
@@ -576,7 +576,7 @@ impl<F: Frontend> App<F> {
             },
             (Request::Effort(level), Err(error)) => {
                 self.redraw.menus = true;
-                self.chat.error(format!(
+                self.fail(format!(
                     "Couldn't set the effort to {}: {error}",
                     level.label()
                 ));
@@ -587,8 +587,7 @@ impl<F: Frontend> App<F> {
             }
             (Request::Rename(title), Ok(_)) => self.renamed(title),
             (Request::Rename(title), Err(error)) => {
-                self.chat
-                    .error(format!("Couldn't name the session “{title}”: {error}"));
+                self.fail(format!("Couldn't name the session “{title}”: {error}"));
             }
             (Request::Mode(mode), Ok(_)) => {
                 self.status.modes.chose(&mode);
@@ -604,11 +603,10 @@ impl<F: Frontend> App<F> {
                 tracing::warn!(%error, backend = %self.status.backend.program(), "session refused to initialize")
             }
             (Request::Model(value), Err(error)) => {
-                self.chat
-                    .error(format!("Couldn't switch to {value}: {error}"));
+                self.fail(format!("Couldn't switch to {value}: {error}"));
             }
             (Request::Mode(mode), Err(error)) => {
-                self.chat.error(format!(
+                self.fail(format!(
                     "Couldn't switch to {}: {error}",
                     self.status.modes.label(&mode)
                 ));
@@ -626,7 +624,7 @@ impl<F: Frontend> App<F> {
                         || "the task".to_owned(),
                         |running| format!("\u{201c}{}\u{201d}", running.task.description),
                     );
-                self.chat.error(format!("Couldn't stop {what}: {error}"));
+                self.fail(format!("Couldn't stop {what}: {error}"));
             }
         }
         // A refused switch puts the menu back.

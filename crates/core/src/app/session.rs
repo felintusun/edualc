@@ -115,7 +115,7 @@ impl<F: Frontend> App<F> {
             .find(|hosted| hosted.session == id && !hosted.attached)
             && link::send(&self.link, ToDaemon::EndHosted { hosted: hosted.id }).is_err()
         {
-            self.chat.error("Lost the edualc daemon.");
+            self.fail("Lost the edualc daemon.");
         }
         self.change_settings(Change::Close(id));
         self.refresh_overview();
@@ -436,7 +436,7 @@ impl<F: Frontend> App<F> {
         match Agent::attach(&self.link, self.generation, hosted.id) {
             Ok(process) => self.process = Some(process),
             Err(error) => {
-                self.chat.error(error.to_string());
+                self.fail(error.to_string());
                 return;
             }
         }
@@ -503,8 +503,7 @@ impl<F: Frontend> App<F> {
                 match unread {
                     ipc::Unread::NotWritten => {}
                     ipc::Unread::Failed(error) => {
-                        self.chat
-                            .error(format!("Couldn't read the session: {error}"));
+                        self.fail(format!("Couldn't read the session: {error}"));
                     }
                 }
             }

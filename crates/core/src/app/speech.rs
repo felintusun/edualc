@@ -401,23 +401,21 @@ impl<F: Frontend> App<F> {
                 ..
             }) => {
                 let Some(engine) = self.stt_choices().chosen() else {
-                    self.chat.error(
-                        "No speech-to-text engine found on PATH. Install whisper-cli or whisper, or set a custom command in Settings."
-                            .to_owned(),
+                    self.fail(
+                        "No speech-to-text engine found on PATH. Install whisper-cli or whisper, or set a custom command in Settings.",
                     );
                     return;
                 };
                 if engine == SttEngine::Custom && self.settings.stt_command().is_none() {
-                    self.chat.error(
+                    self.fail(
                         "Set a custom speech-to-text command in Settings before dictating."
                             .to_owned(),
                     );
                     return;
                 }
                 if self.found_recorder.is_none() {
-                    self.chat.error(
-                        "No microphone recorder found on PATH (pw-record, parecord, arecord, rec, or ffmpeg)."
-                            .to_owned(),
+                    self.fail(
+                        "No microphone recorder found on PATH (pw-record, parecord, arecord, rec, or ffmpeg).",
                     );
                     return;
                 }
@@ -477,7 +475,7 @@ impl<F: Frontend> App<F> {
                 }
             }
             Err(failure) => {
-                self.chat.error(failure);
+                self.fail(failure);
             }
         }
     }
@@ -495,16 +493,15 @@ impl<F: Frontend> App<F> {
         }
         let Some(engine) = self.tts_choices().chosen() else {
             if report_problem {
-                self.chat.error(
-                    "No speech engine found on PATH. Install espeak-ng or spd-say, or set a custom command in Settings."
-                        .to_owned(),
+                self.fail(
+                    "No speech engine found on PATH. Install espeak-ng or spd-say, or set a custom command in Settings.",
                 );
             }
             return;
         };
         if engine == TtsEngine::Custom && self.settings.tts_command().is_none() {
             if report_problem {
-                self.chat.error(
+                self.fail(
                     "Set a custom speech command in Settings before reading aloud.".to_owned(),
                 );
             }

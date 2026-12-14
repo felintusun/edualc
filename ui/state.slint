@@ -469,7 +469,8 @@ export global Nav {
     // The paired machine has colours of its own, chosen in this window.
     in property <bool> machine-look;
     callback use-usual-look;
-    // What edualcd refused just now, shown a moment in the top bar.
+    // What edualcd refused, or what failed with no conversation open, shown a moment in the
+    // top bar.
     in property <string> notice;
     callback dismiss-notice;
     in property <PlaceView> view: PlaceView.start;

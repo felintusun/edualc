@@ -193,7 +193,7 @@ impl<F: Frontend> App<F> {
     /// terminal's `/btw` does: the session so far stays as it was.
     pub(super) fn branch_side(&mut self) {
         let Some(id) = self.status.session_id.clone() else {
-            self.chat.error("Nothing to branch yet.");
+            self.fail("Nothing to branch yet.");
             return;
         };
         if !self.status.capabilities().side_questions

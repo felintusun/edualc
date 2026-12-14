@@ -120,7 +120,7 @@ impl<F: Frontend> App<F> {
         match Agent::start(&self.link, self.generation, launch) {
             Ok(process) => self.process = Some(process),
             Err(error) => {
-                self.chat.error(error.to_string());
+                self.fail(error.to_string());
                 return;
             }
         }
@@ -244,8 +244,7 @@ impl<F: Frontend> App<F> {
         };
         if let Err(error) = action(process) {
             tracing::warn!(%error, backend = %self.status.backend.program(), "lost session process");
-            self.chat
-                .error(format!("Lost {}: {error}", self.status.backend.program()));
+            self.fail(format!("Lost {}: {error}", self.status.backend.program()));
         }
     }
 

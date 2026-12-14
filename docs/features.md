@@ -173,7 +173,8 @@ its earlier saved sessions, with a filter box and **New session here**. Inside a
 across projects (**N need you**), your active worktree and git branch, the mode and model menus,
 side-question and usage controls, the theme popover (**Auto / Dark / Light** plus Gruvbox, Plain,
 Catppuccin, Tokyo Night, Rosé Pine, Everforest, Nord, Modus AAA, and Modus Colorblind), and
-Settings.
+Settings. Something that fails inside a session shows in its conversation; on the start page or
+a project page it shows a few seconds in the top bar.
 
 A running session's row shows its title, then its state (needs you, working or idle), the name to
 message it by, and its folder if that's a different one. The number of its running subagents

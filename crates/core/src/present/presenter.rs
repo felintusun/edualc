@@ -1340,9 +1340,9 @@ impl<F: Frontend> Presenter<F> {
         self.nav.machine_look = own;
     }
 
-    /// Shows what edualcd refused a moment, in the top bar; the same again changes nothing.
-    pub(crate) fn set_notice(&mut self, refused: &crate::ipc::Refused) {
-        self.nav.notice = capitalized(&refused.to_string());
+    /// Shows a note a moment, in the top bar; the same again changes nothing.
+    pub(crate) fn set_notice(&mut self, note: &str) {
+        self.nav.notice = capitalized(note);
     }
 
     pub(crate) fn clear_notice(&mut self) {

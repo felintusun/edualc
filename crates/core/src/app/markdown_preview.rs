@@ -238,7 +238,7 @@ impl<F: Frontend> App<F> {
                 if let Some(inline) = fallback.filter(|text| !text.trim().is_empty()) {
                     self.show_markdown_preview(Some(display_path), &inline);
                 } else {
-                    self.chat.error(error);
+                    self.fail(error);
                 }
             }
         }
