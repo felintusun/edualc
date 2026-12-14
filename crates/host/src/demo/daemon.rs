@@ -5,8 +5,8 @@ use std::path::Path;
 
 use crate::daemon::Line;
 use crate::ipc::{
-    Act, ActFailure, ActId, Answer, DevicesRefused, FromDaemon, Generation, PROTOCOL, Place, Read,
-    Serving, StartFailure, ToDaemon,
+    Act, ActFailure, ActId, Answer, DevicesRefused, FromDaemon, Generation, Local, LocalAct,
+    LocalRead, PROTOCOL, Place, Read, Serving, StartFailure, ToDaemon,
 };
 use crate::settings::Settings;
 use edualc_core::demo::script::{Session, Sink};
@@ -58,13 +58,14 @@ pub async fn run(line: Line) {
             ),
             ToDaemon::Act { request, act } => acted(&outbox, request, act),
             ToDaemon::Read { request, read } => read_for(&outbox, request, read),
+            ToDaemon::Local(Local::Act { request, act }) => acted_here(&outbox, request, &act),
+            ToDaemon::Local(Local::Read { request, read }) => read_here(&outbox, request, read),
             // Nothing is kept, and nothing changes on its own; the demo ends with edualcd. It
             // hosts no session apart from the window's.
-            ToDaemon::ShutDown
+            ToDaemon::Local(Local::ShutDown | Local::ChangeSettings(_))
             | ToDaemon::EndHosted { .. }
             | ToDaemon::AnswerHosted { .. }
             | ToDaemon::PeekHosted { .. }
-            | ToDaemon::ChangeSettings(_)
             | ToDaemon::Watch { .. }
             | ToDaemon::Unwatch(_)
             | ToDaemon::Detach { .. }
@@ -141,7 +142,6 @@ fn read_for(outbox: &Sender<FromDaemon>, request: ActId, read: Read) {
             Answer::Transcript { path, read }
         }
         Read::WorktreeOf { .. } | Read::LinkedWorktree { .. } => Answer::Worktree(None),
-        Read::TypedFolder(typed) => Answer::Folder(demo_folder(Path::new(typed.trim()))),
         Read::Folder(path) => Answer::Folder(demo_folder(&path)),
         Read::Changes { session, .. } => Answer::Changes(Ok(demo::changes(&session))),
         Read::Diff { session, path, .. } => Answer::Diff(Ok(demo::diff(&session, &path))),
@@ -167,8 +167,15 @@ fn read_for(outbox: &Sender<FromDaemon>, request: ActId, read: Read) {
         }),
         Read::Doctor => Answer::Doctor(demo_doctor()),
         Read::MarkdownFile { path, .. } => Answer::MarkdownFile(demo::markdown_file(&path)),
-        Read::Devices => Answer::Devices(Err(DevicesRefused::NotThisMachine)),
         Read::Serving => Answer::Serving(Serving::default()),
+    };
+    tell(outbox, FromDaemon::Answer { request, answer });
+}
+
+fn read_here(outbox: &Sender<FromDaemon>, request: ActId, read: LocalRead) {
+    let answer = match read {
+        LocalRead::TypedFolder(typed) => Answer::Folder(demo_folder(Path::new(typed.trim()))),
+        LocalRead::Devices => Answer::Devices(Err(DevicesRefused::Within)),
     };
     tell(outbox, FromDaemon::Answer { request, answer });
 }
@@ -220,26 +227,6 @@ fn acted(outbox: &Sender<FromDaemon>, request: ActId, act: Act) {
             request,
             trusted: Ok(true),
         },
-        Act::TrustForClaudeCode { .. } => FromDaemon::Done {
-            request,
-            result: Ok(()),
-        },
-        Act::CreateProject { .. } => FromDaemon::Created {
-            request,
-            result: Err(crate::ipc::CreateProjectError::InBrowser),
-        },
-        Act::SetProgramDefault { .. } => FromDaemon::Done {
-            request,
-            result: Err(ActFailure::ProgramDefault(
-                "the demo edits no program settings".to_owned(),
-            )),
-        },
-        Act::DeleteSession { .. } => FromDaemon::Done {
-            request,
-            result: Err(ActFailure::DeleteSession(
-                "the demo deletes no sessions".to_owned(),
-            )),
-        },
         // Not answered.
         Act::ChangesLooked { .. } | Act::MarkReviewed { .. } | Act::UnmarkReviewed { .. } => {
             return;
@@ -249,18 +236,45 @@ fn acted(outbox: &Sender<FromDaemon>, request: ActId, act: Act) {
             request,
             stored: Ok(false),
         },
-        Act::StoreApiKey(_) | Act::RemoveApiKey => FromDaemon::Done {
+    };
+    tell(outbox, message);
+}
+
+/// Answers what only a window on edualcd's machine may ask, as far as the demo can.
+fn acted_here(outbox: &Sender<FromDaemon>, request: ActId, act: &LocalAct) {
+    let message = match act {
+        LocalAct::TrustForClaudeCode { .. } => FromDaemon::Done {
+            request,
+            result: Ok(()),
+        },
+        LocalAct::CreateProject { .. } => FromDaemon::Created {
+            request,
+            result: Err(crate::ipc::CreateProjectError::InBrowser),
+        },
+        LocalAct::SetProgramDefault { .. } => FromDaemon::Done {
+            request,
+            result: Err(ActFailure::ProgramDefault(
+                "the demo edits no program settings".to_owned(),
+            )),
+        },
+        LocalAct::DeleteSession { .. } => FromDaemon::Done {
+            request,
+            result: Err(ActFailure::DeleteSession(
+                "the demo deletes no sessions".to_owned(),
+            )),
+        },
+        LocalAct::StoreApiKey(_) | LocalAct::RemoveApiKey => FromDaemon::Done {
             request,
             result: Err(ActFailure::Keyring("the demo keeps no API key".to_owned())),
         },
         // No device joins the demo.
-        Act::Invite => FromDaemon::Invited {
+        LocalAct::Invite => FromDaemon::Invited {
             request,
-            result: Err(DevicesRefused::NotThisMachine),
+            result: Err(DevicesRefused::Within),
         },
-        Act::ForgetDevice(_) => FromDaemon::Done {
+        LocalAct::ForgetDevice(_) => FromDaemon::Done {
             request,
-            result: Err(DevicesRefused::NotThisMachine.into()),
+            result: Err(DevicesRefused::Within.into()),
         },
     };
     tell(outbox, message);

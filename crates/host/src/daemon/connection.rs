@@ -8,15 +8,16 @@ use tokio::sync::mpsc;
 
 use crate::ids::SessionId;
 use crate::ipc::{
-    self, Act, ActId, Deframer, DeviceId, DevicesRefused, FromDaemon, Generation, HostedId,
-    StartFailure, ToDaemon,
+    self, Act, ActId, Asked, Deframer, DeviceId, DevicesRefused, FromDaemon, Generation, HostedId,
+    Local, LocalAct, LocalRead, Refused, StartFailure, ToDaemon,
 };
 use crate::net::Devices;
 use crate::provider::Launch;
 use crate::sessions::ClaudeHome;
 use crate::{files, sessions, settings, snapshots};
 
-use super::acts::act_for;
+use super::acts::{act_for, act_here};
+use super::admission::{self, Admitted, Refusal};
 use super::hub::ToHub;
 
 /// What every window's connection reaches: the daemon's actors, and Claude Code's folder.
@@ -194,12 +195,26 @@ pub(super) enum Effect {
     },
     /// For the devices' keeper, answered to the window.
     Devices { request: ActId, ask: DevicesAsk },
-    /// Refused: only a window on this machine manages the devices.
-    DevicesNotHere { request: ActId, ask: DevicesAsk },
-    /// Refused: only a window on this machine shuts the daemon down.
-    ShutDownNotHere,
+    /// For the daemon's acts on this machine, answered to the window.
+    ActHere { request: ActId, act: LocalAct },
+    /// Answered to the window: the folder a typed path names.
+    TypedFolder { request: ActId, typed: String },
     /// Answered to the window: what this daemon serves.
     Serving { request: ActId },
+    /// Told to the window: what it asked was refused.
+    Refused { asked: Asked, why: Refused },
+}
+
+impl From<Refusal> for Effect {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Start { key, why } => Self::Refuse {
+                key,
+                failure: StartFailure::Refused(why),
+            },
+            Refusal::Asked { asked, why } => Self::Refused { asked, why },
+        }
+    }
 }
 
 /// What a window asks of the devices' keeper.
@@ -295,14 +310,6 @@ impl Connection {
         }
     }
 
-    /// Returns what an ask of the devices comes to from this window.
-    fn devices(&self, request: ActId, ask: DevicesAsk) -> Vec<Effect> {
-        match self.caller {
-            Caller::ThisMachine => vec![Effect::Devices { request, ask }],
-            Caller::Device(_) | Caller::Demo => vec![Effect::DevicesNotHere { request, ask }],
-        }
-    }
-
     pub(super) async fn event_loop(
         mut self,
         mut requests: mpsc::Receiver<ToDaemon>,
@@ -333,7 +340,12 @@ impl Connection {
         let (watching, watch_orders) = mpsc::channel(QUEUE);
         tokio::spawn(files::watch(claude.clone(), watch_orders, outbox.clone()));
         while let Some(request) = requests.recv().await {
-            for effect in self.handle(request) {
+            let offered = admission::offered_to(&self.caller, &request, &claude, &catalog).await;
+            let effects = match admission::admit(request, &offered) {
+                Ok(admitted) => self.handle(admitted),
+                Err(refusal) => vec![Effect::from(refusal)],
+            };
+            for effect in effects {
                 match effect {
                     Effect::Read { request, read } => {
                         tokio::spawn(files::answer(
@@ -404,12 +416,26 @@ impl Connection {
                     Effect::Devices { request, ask } => {
                         tokio::spawn(manage(devices.clone(), request, ask, outbox.clone()));
                     }
-                    Effect::DevicesNotHere { request, ask } => {
-                        let refused = Err(DevicesRefused::NotThisMachine);
-                        manage(refused, request, ask, outbox.clone()).await;
+                    Effect::ActHere { request, act } => {
+                        let outbox = outbox.clone();
+                        tokio::spawn(act_here(claude.clone(), request, act, outbox));
                     }
-                    Effect::ShutDownNotHere => {
-                        tell(&outbox, FromDaemon::ShutDownRefused).await;
+                    Effect::TypedFolder { request, typed } => {
+                        let outbox = outbox.clone();
+                        tokio::spawn(async move {
+                            let read =
+                                tokio::task::spawn_blocking(move || files::typed_folder(&typed))
+                                    .await;
+                            match read {
+                                Ok(answer) => {
+                                    tell(&outbox, FromDaemon::Answer { request, answer }).await;
+                                }
+                                Err(error) => tracing::error!(%error, "reading a folder failed"),
+                            }
+                        });
+                    }
+                    Effect::Refused { asked, why } => {
+                        tell(&outbox, FromDaemon::Refused { asked, why }).await;
                     }
                     Effect::Serving { request } => {
                         let answer = ipc::Answer::Serving(serving);
@@ -443,9 +469,9 @@ impl Connection {
         self
     }
 
-    /// Returns what a request comes to.
-    pub(super) fn handle(&mut self, request: ToDaemon) -> Vec<Effect> {
-        match request {
+    /// Returns what a request edualcd took comes to.
+    pub(super) fn handle(&mut self, request: Admitted) -> Vec<Effect> {
+        match request.into_request() {
             ToDaemon::Start { key, .. } | ToDaemon::Attach { key, .. }
                 if self.keys.contains_key(&key) =>
             {
@@ -543,49 +569,57 @@ impl Connection {
                 path,
                 mark: snapshots::Mark::Off,
             }],
-            ToDaemon::Act {
-                request,
-                act: Act::DeleteSession { backend, session },
-            } => vec![Effect::Hub(Ask::DeleteSession {
-                request,
-                backend,
-                session,
-            })],
-            ToDaemon::Act {
-                request,
-                act: Act::SetProgramDefault { backend, change },
-            } => vec![Effect::SetProgramDefault {
-                request,
-                backend,
-                change,
-            }],
-            ToDaemon::Act {
-                request,
-                act: Act::Invite,
-            } => self.devices(request, DevicesAsk::Invite),
-            ToDaemon::Act {
-                request,
-                act: Act::ForgetDevice(device),
-            } => self.devices(request, DevicesAsk::Forget(device)),
             ToDaemon::Act { request, act } => vec![Effect::Act { request, act }],
-            ToDaemon::ShutDown => match self.caller {
-                Caller::ThisMachine => vec![Effect::Hub(Ask::ShutDown)],
-                Caller::Device(_) | Caller::Demo => vec![Effect::ShutDownNotHere],
-            },
-            ToDaemon::Read {
-                request,
-                read: ipc::Read::Devices,
-            } => self.devices(request, DevicesAsk::List),
             ToDaemon::Read {
                 request,
                 read: ipc::Read::Serving,
             } => vec![Effect::Serving { request }],
             ToDaemon::Read { request, read } => vec![Effect::Read { request, read }],
-            ToDaemon::ChangeSettings(change) => vec![Effect::ChangeSettings(change)],
+            ToDaemon::Local(local) => vec![here(local)],
             ToDaemon::Watch { watched, target } => {
                 vec![Effect::Watch(files::Order::Watch(watched, target))]
             }
             ToDaemon::Unwatch(watched) => vec![Effect::Watch(files::Order::Unwatch(watched))],
         }
+    }
+}
+
+/// Returns what a request only a window on this machine may make comes to; [`admission`]
+/// refused it from any other.
+fn here(local: Local) -> Effect {
+    match local {
+        Local::ShutDown => Effect::Hub(Ask::ShutDown),
+        Local::ChangeSettings(change) => Effect::ChangeSettings(change),
+        Local::Act { request, act } => match act {
+            LocalAct::DeleteSession { backend, session } => Effect::Hub(Ask::DeleteSession {
+                request,
+                backend,
+                session,
+            }),
+            LocalAct::SetProgramDefault { backend, change } => Effect::SetProgramDefault {
+                request,
+                backend,
+                change,
+            },
+            LocalAct::Invite => Effect::Devices {
+                request,
+                ask: DevicesAsk::Invite,
+            },
+            LocalAct::ForgetDevice(device) => Effect::Devices {
+                request,
+                ask: DevicesAsk::Forget(device),
+            },
+            act @ (LocalAct::TrustForClaudeCode { .. }
+            | LocalAct::StoreApiKey(_)
+            | LocalAct::RemoveApiKey
+            | LocalAct::CreateProject { .. }) => Effect::ActHere { request, act },
+        },
+        Local::Read { request, read } => match read {
+            LocalRead::TypedFolder(typed) => Effect::TypedFolder { request, typed },
+            LocalRead::Devices => Effect::Devices {
+                request,
+                ask: DevicesAsk::List,
+            },
+        },
     }
 }

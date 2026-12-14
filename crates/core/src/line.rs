@@ -205,7 +205,7 @@ impl Connected {
                     | FromDaemon::Trusted { .. }
                     | FromDaemon::Hosted(_)
                     | FromDaemon::ShuttingDown
-                    | FromDaemon::ShutDownRefused
+                    | FromDaemon::Refused { .. }
                     | FromDaemon::Answer { .. }
                     | FromDaemon::Lines { .. }
                     | FromDaemon::Changed(_)

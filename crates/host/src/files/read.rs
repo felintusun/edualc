@@ -1,6 +1,6 @@
 //! What the daemon reads for a window: the sessions, the projects, a transcript.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -110,6 +110,34 @@ pub fn resolve(home: &ClaudeHome, place: &Place) -> Source {
     }
 }
 
+/// Returns the folders the programs worked in, as `Read::Projects` lists them.
+///
+/// # Errors
+///
+/// Fails if the thread listing them panicked.
+pub(crate) async fn worked_in(
+    home: ClaudeHome,
+    catalog: &Catalog,
+) -> Result<BTreeSet<PathBuf>, tokio::task::JoinError> {
+    let external = query_catalog(catalog, false).await;
+    tokio::task::spawn_blocking(move || {
+        merge_projects(sessions::projects(&home), &external)
+            .into_iter()
+            .map(|project| project.path)
+            .collect()
+    })
+    .await
+}
+
+/// Returns the folder a typed path names, resolved, with a leading `~` as the home folder.
+pub(crate) fn typed_folder(typed: &str) -> Answer {
+    Answer::Folder(
+        Folder::typed(typed, dirs::home_dir().as_deref())
+            .map(Folder::into_path)
+            .map_err(|problem| problem.to_string()),
+    )
+}
+
 /// Reads what a window asked for, off the runtime's thread, and tells it.
 pub async fn answer(
     home: ClaudeHome,
@@ -154,7 +182,6 @@ pub async fn answer(
         Read::Transcript { .. }
         | Read::WorktreeOf { .. }
         | Read::LinkedWorktree { .. }
-        | Read::TypedFolder(_)
         | Read::Folder(_)
         | Read::Changes { .. }
         | Read::Diff { .. }
@@ -162,7 +189,6 @@ pub async fn answer(
         | Read::ProgramDefaults { .. }
         | Read::Doctor
         | Read::MarkdownFile { .. }
-        | Read::Devices
         | Read::Serving => Vec::new(),
     };
     let pieces = outbox.clone();
@@ -249,11 +275,6 @@ fn read_for(
                 .and_then(|transcript| sessions::worktree_of(&transcript)),
         ),
         Read::LinkedWorktree { cwd } => Answer::Worktree(sessions::linked_worktree(&cwd)),
-        Read::TypedFolder(typed) => Answer::Folder(
-            Folder::typed(&typed, dirs::home_dir().as_deref())
-                .map(Folder::into_path)
-                .map_err(|problem| problem.to_string()),
-        ),
         Read::Folder(path) => Answer::Folder(
             Folder::at(path)
                 .map(Folder::into_path)
@@ -278,9 +299,6 @@ fn read_for(
             unreachable!(
                 "ProviderUsage and ProgramDefaults are handled asynchronously in files::answer"
             )
-        }
-        Read::Devices => {
-            unreachable!("a window's connection asks the devices' keeper for the Devices")
         }
         Read::Serving => unreachable!("a window's connection answers what edualcd serves"),
         Read::Saved(id) => {
@@ -316,11 +334,23 @@ fn read_for(
 const MAX_MARKDOWN_BYTES: u64 = 512 * 1024;
 
 fn read_markdown_file(root: &Path, path: &Path) -> Result<String, String> {
-    let full = if path.is_absolute() {
+    let named = if path.is_absolute() {
         path.to_path_buf()
     } else {
         root.join(path)
     };
+    // Resolved, links and all: a link in the project could name any file of yours, which a
+    // device that may read the project's Markdown mustn't reach.
+    let unreadable = |error: std::io::Error| format!("Couldn't read {}: {error}", named.display());
+    let root = std::fs::canonicalize(root).map_err(unreadable)?;
+    let full = std::fs::canonicalize(&named).map_err(unreadable)?;
+    if !full.starts_with(&root) {
+        return Err(format!(
+            "{} leads out of {}.",
+            named.display(),
+            root.display()
+        ));
+    }
     let is_md = full
         .extension()
         .and_then(|ext| ext.to_str())
@@ -581,6 +611,29 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_markdown_file_is_read_only_inside_its_project_links_resolved() {
+        let dir = std::env::temp_dir().join(format!("edualc-md-links-{}", std::process::id()));
+        let project = dir.join("project");
+        std::fs::create_dir_all(project.join("docs")).expect("a scratch project");
+        std::fs::write(project.join("docs/notes.md"), "# Notes\n").expect("written");
+        std::fs::write(dir.join("secret"), "key\n").expect("written");
+        std::os::unix::fs::symlink(dir.join("secret"), project.join("leak.md")).expect("linked");
+        std::os::unix::fs::symlink(&dir, project.join("up")).expect("linked");
+        std::os::unix::fs::symlink(project.join("docs/notes.md"), project.join("here.md"))
+            .expect("linked");
+
+        let read = |path: &str| read_markdown_file(&project, Path::new(path));
+        assert_eq!(read("docs/notes.md").as_deref(), Ok("# Notes\n"));
+        assert_eq!(read("./here.md").as_deref(), Ok("# Notes\n"));
+        assert!(read("leak.md").is_err_and(|why| why.contains("leads out")));
+        assert!(read("up/project/docs/notes.md").is_ok());
+        std::fs::write(dir.join("outside.md"), "# Out\n").expect("written");
+        assert!(read("up/outside.md").is_err_and(|why| why.contains("leads out")));
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
+    }
 
     #[test]
     fn external_sessions_merge_dedup_and_sort_by_modified() {

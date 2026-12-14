@@ -85,8 +85,17 @@ device of its own, with a token of its own:
   and is never in an address, since proxies and servers log those.
 - Tokens and codes are held in memory that is cleared when they go, and logs never show them.
 - Settings in edualc's window on this machine lists the devices; forgetting one cuts its open
-  connections and lets it in no more. Only a window on this machine lists, invites or forgets
-  devices.
+  connections and lets it in no more.
+
+A device drives the agents; it doesn't run this machine. edualcd takes from it only what names
+a project this machine has worked in: starting and resuming sessions there, reading their
+transcripts by session, their changes and their Markdown files. It refuses a device a
+transcript named by its path, a file outside its project, and any other folder. Only a window on
+this machine changes edualc's settings, trusts a folder, stores the API key, makes a project,
+deletes a session, changes a program's defaults, manages the devices or stops edualcd. A
+session a device starts in a folder this machine hasn't trusted starts without the folder's own
+settings. What an agent does on this machine once it runs is still up to the agent and its
+program's own permissions.
 
 A connection that speaks another protocol is refused before the WebSocket opens. A connection is
 pinged every 15 seconds and dropped after 45 seconds in which nothing came from it.

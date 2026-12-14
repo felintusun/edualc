@@ -2,7 +2,7 @@
 //! only whether one is kept.
 
 use super::{Acting, ApiKeyKept, App};
-use crate::ipc::{Act, ActFailure, ApiKey, ToDaemon};
+use crate::ipc::{Act, ActFailure, ApiKey, LocalAct, ToDaemon};
 use crate::link;
 use crate::present::Frontend;
 
@@ -40,7 +40,7 @@ impl<F: Frontend> App<F> {
             self.api_key_note = "Not an API key.".to_owned();
             return;
         };
-        self.ask_daemon(Act::StoreApiKey(key), Acting::ApiKey);
+        self.ask_daemon_here(LocalAct::StoreApiKey(key), Acting::ApiKey);
     }
 
     /// Shows in the settings whether the keyring stored or removed the key, or why it failed.

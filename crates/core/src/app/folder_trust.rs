@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::ipc::{Act, ActFailure, ActId, Runs, ToDaemon};
+use crate::ipc::{Act, ActFailure, ActId, LocalAct, Runs, ToDaemon};
 use crate::link;
 use crate::present::Frontend;
 use crate::provider::{FolderConfiguration, Resume};
@@ -129,8 +129,8 @@ impl<F: Frontend> App<F> {
         // As the card says: for Claude Code, trusted in `~/.claude.json` too so its permission
         // rules apply.
         match self.status.backend {
-            crate::provider::Backend::Claude => self.ask_daemon(
-                Act::TrustForClaudeCode {
+            crate::provider::Backend::Claude => self.ask_daemon_here(
+                LocalAct::TrustForClaudeCode {
                     folder: cwd.clone(),
                 },
                 Acting::Desktop,
@@ -188,7 +188,7 @@ impl<F: Frontend> App<F> {
 
     pub(super) fn trust_for_claude_code(&mut self) {
         if let ClaudeTrustAsk::Asking(folder) = std::mem::take(&mut self.claude_trust_ask) {
-            self.ask_daemon(Act::TrustForClaudeCode { folder }, Acting::Desktop);
+            self.ask_daemon_here(LocalAct::TrustForClaudeCode { folder }, Acting::Desktop);
         }
     }
 

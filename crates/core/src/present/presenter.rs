@@ -709,7 +709,7 @@ impl<F: Frontend> Presenter<F> {
     /// Shows the devices paired with edualcd, or why edualcd doesn't list them.
     pub(crate) fn set_devices(
         &mut self,
-        devices: &Result<Vec<crate::ipc::Device>, crate::ipc::DevicesRefused>,
+        devices: Result<&[crate::ipc::Device], &impl std::fmt::Display>,
     ) {
         self.preferences.devices_loading = false;
         match devices {

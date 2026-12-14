@@ -29,6 +29,18 @@ use crate::ids::{MessageId, PromptId, RequestId, SessionId, ToolUseId};
 #[serde(transparent)]
 pub struct TaskId(String);
 
+impl TaskId {
+    /// Returns whether it is a plain name, of letters, digits, `-` and `_`, so the file named
+    /// after it stays in its folder.
+    pub fn is_plain(&self) -> bool {
+        !self.0.is_empty()
+            && self
+                .0
+                .chars()
+                .all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_'))
+    }
+}
+
 /// One of an agent program's own modes (agy's `accept-edits`), by the program's name for it.
 #[derive(
     Debug, Clone, PartialEq, Eq, Deserialize, Serialize, derive_more::Display, derive_more::From,

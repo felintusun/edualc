@@ -14,7 +14,8 @@ use crate::demo::world as demo;
 use crate::external::wire::ControlRequest;
 use crate::ids::SessionId;
 use crate::ipc::{
-    Act, ActFailure, ActId, Answer, Assembler, DevicesRefused, Generation, Place, Read, ToDaemon,
+    Act, ActFailure, ActId, Answer, Assembler, DevicesRefused, Generation, Local, LocalAct,
+    LocalRead, Place, Read, ToDaemon,
 };
 
 /// Maximum chat turns retained in memory per browser session (system message + 24 turns).
@@ -125,6 +126,8 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
             }
             ToDaemon::Act { request, act } => acted(&events, request, act),
             ToDaemon::Read { request, read } => read_for(&events, request, read),
+            ToDaemon::Local(Local::Act { request, act }) => acted_here(&events, request, &act),
+            ToDaemon::Local(Local::Read { request, read }) => read_here(&events, request, read),
             // Nothing is written to a disk, and nothing in the demo changes but by the script;
             // the page's daemon serves this window alone, and ends with the page.
             ToDaemon::Hello { .. }
@@ -135,8 +138,7 @@ pub(crate) async fn run(requests: Receiver<ToDaemon>, events: Sender<Event>) {
             | ToDaemon::AnswerHosted { .. }
             | ToDaemon::PeekHosted { .. }
             | ToDaemon::Identify { .. }
-            | ToDaemon::ShutDown
-            | ToDaemon::ChangeSettings(_)
+            | ToDaemon::Local(Local::ShutDown | Local::ChangeSettings(_))
             | ToDaemon::Watch { .. }
             | ToDaemon::Unwatch(_)
             | ToDaemon::Wake { .. } => {}
@@ -180,7 +182,6 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
             Answer::Transcript { path, read }
         }
         Read::WorktreeOf { .. } | Read::LinkedWorktree { .. } => Answer::Worktree(None),
-        Read::TypedFolder(typed) => Answer::Folder(demo_folder(Path::new(typed.trim()))),
         Read::Folder(path) => Answer::Folder(demo_folder(&path)),
         Read::Changes { session, .. } => Answer::Changes(Ok(demo::changes(&session))),
         Read::Diff { session, path, .. } => Answer::Diff(Ok(demo::diff(&session, &path))),
@@ -217,14 +218,28 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
             state: Err("The browser demo keeps nothing.".to_owned()),
         }),
         Read::MarkdownFile { path, .. } => Answer::MarkdownFile(demo::markdown_file(&path)),
-        // No device joins the browser demo.
-        Read::Devices => Answer::Devices(Err(DevicesRefused::NotThisMachine)),
         Read::Serving => Answer::Serving(crate::ipc::Serving::default()),
     };
     let event = Event::Answered {
         request,
         answer,
         lines: crate::sessions::parse_lines(&lines),
+    };
+    if events.try_send(event).is_err() {
+        tracing::debug!("the window is gone");
+    }
+}
+
+fn read_here(events: &Sender<Event>, request: ActId, read: LocalRead) {
+    let answer = match read {
+        LocalRead::TypedFolder(typed) => Answer::Folder(demo_folder(Path::new(typed.trim()))),
+        // No device joins the browser demo.
+        LocalRead::Devices => Answer::Devices(Err(DevicesRefused::Within)),
+    };
+    let event = Event::Answered {
+        request,
+        answer,
+        lines: Vec::new(),
     };
     if events.try_send(event).is_err() {
         tracing::debug!("the window is gone");
@@ -257,42 +272,50 @@ fn acted(events: &Sender<Event>, request: ActId, act: Act) {
         },
         // A page has no keyring to keep a key in.
         Act::CheckApiKey => Event::ApiKeyStored(Ok(false)),
-        Act::StoreApiKey(_) | Act::RemoveApiKey => Event::Acted {
+        // Not answered.
+        Act::ChangesLooked { .. } | Act::MarkReviewed { .. } | Act::UnmarkReviewed { .. } => {
+            return;
+        }
+    };
+    if events.try_send(event).is_err() {
+        tracing::debug!("the window is gone");
+    }
+}
+
+/// Answers what only a window on edualcd's machine may ask, as far as a browser can.
+fn acted_here(events: &Sender<Event>, request: ActId, act: &LocalAct) {
+    let event = match act {
+        LocalAct::StoreApiKey(_) | LocalAct::RemoveApiKey => Event::Acted {
             request,
             result: Err(ActFailure::Keyring(
                 "the browser demo keeps no API key".to_owned(),
             )),
         },
-        Act::CreateProject { .. } => Event::ProjectCreated {
+        LocalAct::CreateProject { .. } => Event::ProjectCreated {
             request,
             result: Err(crate::ipc::CreateProjectError::InBrowser),
         },
-        Act::SetProgramDefault { .. } => Event::Acted {
+        LocalAct::SetProgramDefault { .. } => Event::Acted {
             request,
             result: Err(ActFailure::ProgramDefault(
                 "the browser demo edits no program settings".to_owned(),
             )),
         },
-        Act::DeleteSession { .. } => Event::Acted {
+        LocalAct::DeleteSession { .. } => Event::Acted {
             request,
             result: Err(ActFailure::DeleteSession(
                 "the browser demo deletes no sessions".to_owned(),
             )),
         },
-        // Not answered; and a window asks for no join code, nor does the page.
-        Act::ChangesLooked { .. }
-        | Act::MarkReviewed { .. }
-        | Act::UnmarkReviewed { .. }
-        | Act::Invite => {
-            return;
-        }
-        Act::TrustForClaudeCode { .. } => Event::Acted {
+        // A window asks for no join code, nor does the page.
+        LocalAct::Invite => return,
+        LocalAct::TrustForClaudeCode { .. } => Event::Acted {
             request,
             result: Ok(()),
         },
-        Act::ForgetDevice(_) => Event::Acted {
+        LocalAct::ForgetDevice(_) => Event::Acted {
             request,
-            result: Err(DevicesRefused::NotThisMachine.into()),
+            result: Err(DevicesRefused::Within.into()),
         },
     };
     if events.try_send(event).is_err() {

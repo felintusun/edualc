@@ -16,8 +16,8 @@ use crate::external::wire::{self, ControlRequest, ToolName, TranscriptLine};
 use crate::folder::Folder;
 use crate::ids::{PromptId, RequestId, SessionId};
 use crate::ipc::{
-    self, Act, ActFailure, ActId, CreateProjectError, Generation, Hosted, PasteFailure, Pasted,
-    ProjectOverview, Read, Target, ToDaemon, Watched,
+    self, Act, ActFailure, ActId, CreateProjectError, Generation, Hosted, Local, LocalAct,
+    LocalRead, PasteFailure, Pasted, ProjectOverview, Read, Target, ToDaemon, Watched,
 };
 use crate::link::{self, Link};
 use crate::overview;
@@ -180,8 +180,11 @@ pub enum Event {
     DaemonLost,
     /// A window asked the daemon to shut down; its sessions end, then the daemon.
     DaemonShuttingDown,
-    /// The daemon runs on another machine, which doesn't let this window shut it down.
-    ShutDownRefused,
+    /// The daemon runs on another machine, which refused what this window asked.
+    Refused {
+        asked: ipc::Asked,
+        why: ipc::Refused,
+    },
     /// The sessions the daemon runs, sent again whenever they change.
     Hosted(Vec<Hosted>),
     /// Recent conversation steps of a hosted session being peeked into.
@@ -1836,7 +1839,7 @@ impl<F: Frontend> App<F> {
                 {
                     match target {
                         PickingTarget::OpenFolder => {
-                            self.read_folder(Read::Folder(folder), false);
+                            self.read_folder(folder);
                         }
                         PickingTarget::NewProjectParent => {
                             self.view.set_new_project_parent(&folder.to_string_lossy());
@@ -1914,10 +1917,7 @@ impl<F: Frontend> App<F> {
                 self.chat
                     .info("edualc is shutting down. Every session ends.");
             }
-            Event::ShutDownRefused => {
-                self.chat
-                    .error("Only a window on edualcd's own machine can shut it down.");
-            }
+            Event::Refused { asked, why } => self.refused(asked, why),
             Event::Hosted(hosted) => {
                 self.view.set_running_sessions(hosted.len());
                 self.hosted = hosted;
@@ -1986,7 +1986,7 @@ impl<F: Frontend> App<F> {
             }
             Action::ContinueWith(sign_in) => self.continue_with(sign_in),
             Action::StoreApiKey(pasted) => self.store_api_key(&pasted.0),
-            Action::RemoveApiKey => self.ask_daemon(Act::RemoveApiKey, Acting::ApiKey),
+            Action::RemoveApiKey => self.ask_daemon_here(LocalAct::RemoveApiKey, Acting::ApiKey),
             Action::OpenSession(id) => self.open_session(id),
             Action::OpenSessionFolder(id) => {
                 if let Some(folder) = self.session_folder(&id) {
@@ -2045,7 +2045,12 @@ impl<F: Frontend> App<F> {
             Action::BrowseNewProjectParent => self.pick_folder(PickingTarget::NewProjectParent),
             Action::CreateProject { parent, name } => self.create_project(&parent, name),
             Action::ClearNewProjectError => self.view.set_new_project_error(""),
-            Action::OpenProject(typed) => self.read_folder(Read::TypedFolder(typed), true),
+            Action::OpenProject(typed) => {
+                self.read_here(
+                    LocalRead::TypedFolder(typed),
+                    Reading::Folder { typed: true },
+                );
+            }
             Action::BrowseProject => self.pick_folder(PickingTarget::OpenFolder),
             Action::ListProjects => {
                 self.view.set_project_problem("");
@@ -2307,7 +2312,7 @@ impl<F: Frontend> App<F> {
             }
             Action::ToggleShell => self.toggle_shell(),
             Action::ShutDown => {
-                if link::send(&self.link, ToDaemon::ShutDown).is_err() {
+                if link::send(&self.link, ToDaemon::Local(Local::ShutDown)).is_err() {
                     self.chat.error("Lost the edualc daemon.");
                 }
             }
@@ -2590,18 +2595,30 @@ impl<F: Frontend> App<F> {
 
     /// Asks the daemon to read something; `reading` says what its answer becomes.
     fn read(&mut self, read: Read, reading: Reading) {
+        self.read_with(|request| ToDaemon::Read { request, read }, reading);
+    }
+
+    /// Reads what only a window on edualcd's own machine may; a device is refused.
+    fn read_here(&mut self, read: LocalRead, reading: Reading) {
+        self.read_with(
+            |request| ToDaemon::Local(Local::Read { request, read }),
+            reading,
+        );
+    }
+
+    fn read_with(&mut self, reading_as: impl FnOnce(ActId) -> ToDaemon, reading: Reading) {
         self.last_act = self.last_act.next();
         let request = self.last_act;
-        if link::send(&self.link, ToDaemon::Read { request, read }).is_ok() {
+        if link::send(&self.link, reading_as(request)).is_ok() {
             self.answers.insert(request, reading);
         } else {
             tracing::warn!("the daemon is gone: nothing is read");
         }
     }
 
-    /// Asks the daemon to resolve the folder to open.
-    fn read_folder(&mut self, read: Read, typed: bool) {
-        self.read(read, Reading::Folder { typed });
+    /// Asks the daemon to resolve the folder at `path`, to open it.
+    fn read_folder(&mut self, path: PathBuf) {
+        self.read(Read::Folder(path), Reading::Folder { typed: false });
     }
 
     /// Reads whether the working folder is a linked git worktree.
@@ -2632,7 +2649,7 @@ impl<F: Frontend> App<F> {
     /// so what another window changed meanwhile is kept too.
     fn change_settings(&mut self, change: settings::Change) {
         self.settings.apply(change.clone());
-        if link::send(&self.link, ToDaemon::ChangeSettings(change)).is_err() {
+        if link::send(&self.link, ToDaemon::Local(Local::ChangeSettings(change))).is_err() {
             self.chat
                 .error("A change to your settings wasn't kept: the edualc daemon is gone.");
         }
@@ -2640,9 +2657,21 @@ impl<F: Frontend> App<F> {
 
     /// Asks the daemon to do something on its machine; its answer comes as `Event::Acted`.
     fn ask_daemon(&mut self, act: Act, acting: Acting) {
+        self.ask_daemon_with(|request| ToDaemon::Act { request, act }, acting);
+    }
+
+    /// Asks what only a window on edualcd's own machine may; a device is refused.
+    fn ask_daemon_here(&mut self, act: LocalAct, acting: Acting) {
+        self.ask_daemon_with(
+            |request| ToDaemon::Local(Local::Act { request, act }),
+            acting,
+        );
+    }
+
+    fn ask_daemon_with(&mut self, asking: impl FnOnce(ActId) -> ToDaemon, acting: Acting) {
         self.last_act = self.last_act.next();
         let request = self.last_act;
-        if link::send(&self.link, ToDaemon::Act { request, act }).is_err() {
+        if link::send(&self.link, asking(request)).is_err() {
             self.chat.error("Lost the edualc daemon.");
             return;
         }
@@ -2680,6 +2709,21 @@ impl<F: Frontend> App<F> {
                 self.view.set_new_project_error(&failure.to_string());
             }
         }
+    }
+
+    /// Lets go of what waited for a request edualcd refused, and says why.
+    fn refused(&mut self, asked: ipc::Asked, why: ipc::Refused) {
+        if let ipc::Asked::Request(request) = asked {
+            if self.acting.contains_key(&request) {
+                self.acted(request, Err(ActFailure::Refused(why)));
+                return;
+            }
+            if let Some(Reading::Devices) = self.answers.remove(&request) {
+                self.devices_refused(why);
+                return;
+            }
+        }
+        self.chat.error(format!("edualcd refused: {why}."));
     }
 
     fn quit(&mut self) {
@@ -3138,12 +3182,14 @@ mod tests {
         let sent = driven.sent();
         assert!(sent.iter().any(|message| matches!(
             message,
-            ToDaemon::ChangeSettings(settings::Change::Trust(folder)) if *folder == driven.cwd
+            ToDaemon::Local(Local::ChangeSettings(settings::Change::Trust(folder)))
+                if *folder == driven.cwd
         )));
         // As the card says, for Claude Code too.
         assert!(sent.iter().any(|message| matches!(
             message,
-            ToDaemon::Act { act: Act::TrustForClaudeCode { folder }, .. } if *folder == driven.cwd
+            ToDaemon::Local(Local::Act { act: LocalAct::TrustForClaudeCode { folder }, .. })
+                if *folder == driven.cwd
         )));
         assert!(
             sent.iter()
@@ -3180,10 +3226,10 @@ mod tests {
         assert!(
             !sent.iter().any(|message| matches!(
                 message,
-                ToDaemon::Act {
-                    act: Act::TrustForClaudeCode { .. },
+                ToDaemon::Local(Local::Act {
+                    act: LocalAct::TrustForClaudeCode { .. },
                     ..
-                }
+                })
             )),
             "nothing is recorded unasked"
         );
@@ -3197,7 +3243,7 @@ mod tests {
         assert!(!driven.session().asks_claude_trust);
         assert!(driven.sent().iter().any(|message| matches!(
             message,
-            ToDaemon::ChangeSettings(settings::Change::NotForClaudeCode(folder))
+            ToDaemon::Local(Local::ChangeSettings(settings::Change::NotForClaudeCode(folder)))
                 if *folder == driven.cwd
         )));
         assert!(
@@ -3762,7 +3808,7 @@ mod tests {
         let changed = |sent: Vec<ToDaemon>| -> Vec<settings::Change> {
             sent.into_iter()
                 .filter_map(|message| {
-                    if let ToDaemon::ChangeSettings(change) = message {
+                    if let ToDaemon::Local(Local::ChangeSettings(change)) = message {
                         Some(change)
                     } else {
                         None
@@ -5102,10 +5148,10 @@ mod tests {
             .drain_daemon()
             .into_iter()
             .find_map(|msg| {
-                if let ToDaemon::Act {
+                if let ToDaemon::Local(Local::Act {
                     request,
-                    act: Act::CreateProject { parent, name },
-                } = msg
+                    act: LocalAct::CreateProject { parent, name },
+                }) = msg
                 {
                     assert_eq!(parent, Path::new("/tmp"));
                     assert_eq!(name.as_str(), "fresh-app");
@@ -5132,10 +5178,10 @@ mod tests {
             .drain_daemon()
             .into_iter()
             .find_map(|msg| {
-                if let ToDaemon::Act {
+                if let ToDaemon::Local(Local::Act {
                     request,
-                    act: Act::CreateProject { .. },
-                } = msg
+                    act: LocalAct::CreateProject { .. },
+                }) = msg
                 {
                     Some(request)
                 } else {
@@ -5477,11 +5523,15 @@ mod tests {
         let sent = test.drain_daemon();
         assert!(sent.iter().any(|msg| matches!(
             msg,
-            ToDaemon::ChangeSettings(settings::Change::Look(settings::Look::Catppuccin))
+            ToDaemon::Local(Local::ChangeSettings(settings::Change::Look(
+                settings::Look::Catppuccin
+            )))
         )));
         assert!(sent.iter().any(|msg| matches!(
             msg,
-            ToDaemon::ChangeSettings(settings::Change::Appearance(settings::Appearance::Dark))
+            ToDaemon::Local(Local::ChangeSettings(settings::Change::Appearance(
+                settings::Appearance::Dark
+            )))
         )));
     }
 
@@ -5969,7 +6019,7 @@ mod tests {
         test.send(Event::Action(Action::ChooseEditor(1)));
         assert!(test.drain_daemon().iter().any(|sent| matches!(
             sent,
-            ToDaemon::ChangeSettings(settings::Change::Editor(Editor::Zed))
+            ToDaemon::Local(Local::ChangeSettings(settings::Change::Editor(Editor::Zed)))
         )));
         assert_eq!(test.latest_preferences().editor_index, 1);
         assert_eq!(test.latest_preferences().open_in, "Open in Zed");
@@ -6094,10 +6144,10 @@ mod tests {
             sent.iter().any(|sent| {
                 matches!(
                     sent,
-                    ToDaemon::Read {
-                        read: Read::Devices,
+                    ToDaemon::Local(Local::Read {
+                        read: LocalRead::Devices,
                         ..
-                    }
+                    })
                 )
             })
         };
@@ -6133,10 +6183,10 @@ mod tests {
             .drain_daemon()
             .into_iter()
             .find_map(|sent| {
-                let ToDaemon::Act {
+                let ToDaemon::Local(Local::Act {
                     request,
-                    act: Act::ForgetDevice(forgotten),
-                } = sent
+                    act: LocalAct::ForgetDevice(forgotten),
+                }) = sent
                 else {
                     return None;
                 };
@@ -6155,10 +6205,10 @@ mod tests {
             .drain_daemon()
             .into_iter()
             .find_map(|sent| {
-                let ToDaemon::Act {
+                let ToDaemon::Local(Local::Act {
                     request,
-                    act: Act::ForgetDevice(forgotten),
-                } = sent
+                    act: LocalAct::ForgetDevice(forgotten),
+                }) = sent
                 else {
                     return None;
                 };
@@ -6176,17 +6226,32 @@ mod tests {
         assert_eq!(preferences.devices_note, "");
 
         // A window on another machine is told why; it has nothing to forget.
-        test.send(Event::DevicesRead(Err(ipc::DevicesRefused::NotThisMachine)));
+        test.send(Event::Action(Action::LoadDevices));
+        let request = test.drain_daemon().into_iter().find_map(|sent| {
+            let ToDaemon::Local(Local::Read {
+                request,
+                read: LocalRead::Devices,
+            }) = sent
+            else {
+                return None;
+            };
+            Some(request)
+        });
+        test.send(Event::Refused {
+            asked: ipc::Asked::Request(request.expect("the devices are read again")),
+            why: ipc::Refused::NotThisMachine,
+        });
+        assert!(!test.latest_preferences().devices_loading);
         let preferences = test.latest_preferences().clone();
         assert_eq!(preferences.devices, []);
         assert!(!preferences.devices_note.is_empty());
         test.send(Event::Action(Action::ForgetDevice(0)));
         assert!(!test.drain_daemon().iter().any(|sent| matches!(
             sent,
-            ToDaemon::Act {
-                act: Act::ForgetDevice(_),
+            ToDaemon::Local(Local::Act {
+                act: LocalAct::ForgetDevice(_),
                 ..
-            }
+            })
         )));
     }
 
@@ -6320,13 +6385,13 @@ mod tests {
         }));
         assert!(test.drain_daemon().iter().any(|msg| matches!(
             msg,
-            ToDaemon::Act {
-                act: Act::SetProgramDefault {
+            ToDaemon::Local(Local::Act {
+                act: LocalAct::SetProgramDefault {
                     backend: provider::Backend::Claude,
                     change: ipc::ProgramDefaultChange::Model(Some(model)),
                 },
                 ..
-            } if model == "sonnet"
+            }) if model == "sonnet"
         )));
 
         test.send(Event::Action(Action::SetProgramDefaultMode {
@@ -6335,13 +6400,13 @@ mod tests {
         }));
         assert!(test.drain_daemon().iter().any(|msg| matches!(
             msg,
-            ToDaemon::Act {
-                act: Act::SetProgramDefault {
+            ToDaemon::Local(Local::Act {
+                act: LocalAct::SetProgramDefault {
                     backend: provider::Backend::Claude,
                     change: ipc::ProgramDefaultChange::Mode(None),
                 },
                 ..
-            }
+            })
         )));
     }
 
@@ -6901,20 +6966,20 @@ mod tests {
             .sent()
             .into_iter()
             .find_map(|msg| {
-                let ToDaemon::Act {
+                let ToDaemon::Local(Local::Act {
                     request,
                     act:
-                        Act::DeleteSession {
+                        LocalAct::DeleteSession {
                             backend: provider::Backend::Opencode,
                             session,
                         },
-                } = msg
+                }) = msg
                 else {
                     return None;
                 };
                 (session == opencode_id).then_some(request)
             })
-            .expect("Act::DeleteSession sent");
+            .expect("LocalAct::DeleteSession sent");
         driven.take(Event::Acted {
             request,
             result: Ok(()),
@@ -6929,20 +6994,20 @@ mod tests {
             .sent()
             .into_iter()
             .find_map(|msg| {
-                let ToDaemon::Act {
+                let ToDaemon::Local(Local::Act {
                     request,
                     act:
-                        Act::DeleteSession {
+                        LocalAct::DeleteSession {
                             backend: provider::Backend::Agy,
                             session,
                         },
-                } = msg
+                }) = msg
                 else {
                     return None;
                 };
                 (session == agy_id).then_some(request)
             })
-            .expect("Act::DeleteSession sent");
+            .expect("LocalAct::DeleteSession sent");
         driven.take(Event::Acted {
             request,
             result: Err(ActFailure::DeleteSession(

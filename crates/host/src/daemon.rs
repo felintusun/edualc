@@ -2,6 +2,7 @@
 //! started them, and does what windows ask of the desktop.
 
 mod acts;
+mod admission;
 mod connection;
 mod hub;
 mod pending;
@@ -445,6 +446,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::acts::create_project;
+    use super::admission::{self, Admitted, Offered};
     use super::connection::{Ask, Connection, DevicesAsk, Effect, manage};
     use super::hub::{Order, Step, ToHub};
     use super::pending::Pending;
@@ -456,8 +458,8 @@ mod tests {
     use crate::external::wire;
     use crate::ids::{PromptId, SessionId};
     use crate::ipc::{
-        ActFailure, ActId, CreateProjectError, Generation, HostedId, HostedState, ProjectName,
-        StartFailure, Stream,
+        ActFailure, ActId, CreateProjectError, Generation, HostedId, HostedState, Local, LocalAct,
+        LocalRead, ProjectName, StartFailure, Stream,
     };
     use crate::provider::{Conversation, FolderConfiguration, Launch, SignInWith};
     use crate::spawn;
@@ -673,8 +675,9 @@ mod tests {
         let key = Generation::default().next();
         let unused_key = key.next();
         let mut connection = Connection::new(WindowId(1), Caller::ThisMachine);
+        let mut handle = |request| Connection::handle(&mut connection, taken_here(request));
         assert_eq!(
-            connection.handle(ToDaemon::Start {
+            handle(ToDaemon::Start {
                 key,
                 launch: launch()
             }),
@@ -684,7 +687,7 @@ mod tests {
             })]
         );
         assert_eq!(
-            connection.handle(ToDaemon::Attach {
+            handle(ToDaemon::Attach {
                 key,
                 hosted: HostedId::default().next()
             }),
@@ -693,35 +696,32 @@ mod tests {
                 failure: StartFailure::KeyInUse
             }]
         );
-        assert!(connection.handle(piece(key, "{\"a\":", false)).is_empty());
+        assert!(handle(piece(key, "{\"a\":", false)).is_empty());
         assert_eq!(
-            connection.handle(piece(key, "1}", true)),
+            handle(piece(key, "1}", true)),
             vec![Effect::Hub(Ask::Line {
                 key,
                 line: "{\"a\":1}".to_owned()
             })]
         );
         assert!(
-            connection.handle(piece(unused_key, "x", true)).is_empty(),
+            handle(piece(unused_key, "x", true)).is_empty(),
             "no key, no line"
         );
         assert_eq!(
-            connection.handle(ToDaemon::Detach { key }),
+            handle(ToDaemon::Detach { key }),
             vec![Effect::Hub(Ask::Detach { key })]
         );
-        assert!(
-            connection.handle(ToDaemon::End { key }).is_empty(),
-            "let go once"
-        );
+        assert!(handle(ToDaemon::End { key }).is_empty(), "let go once");
         let hosted = HostedId::default().next();
         assert_eq!(
-            connection.handle(ToDaemon::EndHosted { hosted }),
+            handle(ToDaemon::EndHosted { hosted }),
             vec![Effect::Hub(Ask::EndHosted { hosted })],
             "any session, shown here or not"
         );
         let request = crate::ipc::ActId::default().next();
         assert_eq!(
-            connection.handle(ToDaemon::Spawn {
+            handle(ToDaemon::Spawn {
                 request,
                 launch: launch(),
                 prompt: Some("hi".to_owned()),
@@ -1249,44 +1249,38 @@ mod tests {
         drop(hub);
     }
 
+    fn taken_here(request: ToDaemon) -> Admitted {
+        admission::admit(request, &Offered::Everything).expect("a window here is refused nothing")
+    }
+
     #[test]
     fn a_window_asks_the_hub_to_shut_down() {
-        let mut connection = Connection::new(WindowId(1), Caller::ThisMachine);
+        let mut here = Connection::new(WindowId(1), Caller::ThisMachine);
         assert_eq!(
-            connection.handle(ToDaemon::ShutDown),
+            here.handle(taken_here(ToDaemon::Local(Local::ShutDown))),
             [Effect::Hub(Ask::ShutDown)]
         );
     }
 
     #[test]
-    fn only_a_window_on_this_machine_shuts_the_daemon_down() {
-        let device = ipc::DeviceId::default().next();
-        for caller in [Caller::Device(device), Caller::Demo] {
-            let mut connection = Connection::new(WindowId(2), caller);
-            assert_eq!(
-                connection.handle(ToDaemon::ShutDown),
-                [Effect::ShutDownNotHere]
-            );
-        }
-    }
-
-    #[test]
-    fn only_a_window_on_this_machine_manages_the_devices() {
+    fn a_window_on_this_machine_manages_the_devices() {
         let request = ActId::default();
         let device = ipc::DeviceId::default().next();
-        let asked = |ask| match ask {
-            DevicesAsk::List => ToDaemon::Read {
-                request,
-                read: ipc::Read::Devices,
-            },
-            DevicesAsk::Invite => ToDaemon::Act {
-                request,
-                act: ipc::Act::Invite,
-            },
-            DevicesAsk::Forget(device) => ToDaemon::Act {
-                request,
-                act: ipc::Act::ForgetDevice(device),
-            },
+        let asked = |ask| {
+            ToDaemon::Local(match ask {
+                DevicesAsk::List => Local::Read {
+                    request,
+                    read: LocalRead::Devices,
+                },
+                DevicesAsk::Invite => Local::Act {
+                    request,
+                    act: LocalAct::Invite,
+                },
+                DevicesAsk::Forget(device) => Local::Act {
+                    request,
+                    act: LocalAct::ForgetDevice(device),
+                },
+            })
         };
         for ask in [
             DevicesAsk::List,
@@ -1294,25 +1288,18 @@ mod tests {
             DevicesAsk::Forget(device),
         ] {
             let mut here = Connection::new(WindowId(1), Caller::ThisMachine);
-            let mut joined = Connection::new(WindowId(2), Caller::Device(device));
-            let mut demo = Connection::new(WindowId(3), Caller::Demo);
-            assert_eq!(here.handle(asked(ask)), [Effect::Devices { request, ask }]);
             assert_eq!(
-                joined.handle(asked(ask)),
-                [Effect::DevicesNotHere { request, ask }]
-            );
-            assert_eq!(
-                demo.handle(asked(ask)),
-                [Effect::DevicesNotHere { request, ask }]
+                here.handle(taken_here(asked(ask))),
+                [Effect::Devices { request, ask }]
             );
         }
     }
 
     #[tokio::test]
-    async fn a_device_is_told_it_may_not_manage_the_devices() {
+    async fn a_window_is_told_why_no_device_joins() {
         let (outbox, mut told) = mpsc::channel(4);
         manage(
-            Err(ipc::DevicesRefused::NotThisMachine),
+            Err(ipc::DevicesRefused::Within),
             ActId::default(),
             DevicesAsk::Invite,
             outbox,
@@ -1322,7 +1309,7 @@ mod tests {
             told.recv().await,
             Some(FromDaemon::Invited {
                 request: ActId::default(),
-                result: Err(ipc::DevicesRefused::NotThisMachine),
+                result: Err(ipc::DevicesRefused::Within),
             })
         );
     }

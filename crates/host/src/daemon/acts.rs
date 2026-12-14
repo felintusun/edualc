@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use tokio::sync::mpsc;
 
 use crate::ids::SessionId;
-use crate::ipc::{self, Act, ActFailure, ActId, CreateProjectError, FromDaemon, ProjectName};
+use crate::ipc::{
+    self, Act, ActFailure, ActId, CreateProjectError, FromDaemon, LocalAct, ProjectName,
+};
 use crate::provider::Backend;
 use crate::sessions::ClaudeHome;
 use crate::{acp, files, snapshots, trust};
@@ -20,18 +22,11 @@ pub(super) async fn act_for(
     act: Act,
     outbox: mpsc::Sender<FromDaemon>,
 ) {
-    let keyring_failure = |error: crate::keyring::Error| ActFailure::Keyring(error.to_string());
     match act {
-        Act::StoreApiKey(key) => {
-            let result = crate::keyring::store(&key).await.map_err(keyring_failure);
-            tell(&outbox, FromDaemon::Done { request, result }).await;
-        }
-        Act::RemoveApiKey => {
-            let result = crate::keyring::remove().await.map_err(keyring_failure);
-            tell(&outbox, FromDaemon::Done { request, result }).await;
-        }
         Act::CheckApiKey => {
-            let stored = crate::keyring::stored().await.map_err(keyring_failure);
+            let stored = crate::keyring::stored()
+                .await
+                .map_err(|error| keyring_failure(&error));
             tell(&outbox, FromDaemon::ApiKeyStored { request, stored }).await;
         }
         Act::CheckClaudeTrust { folder } => {
@@ -47,30 +42,6 @@ pub(super) async fn act_for(
                 }
             };
             tell(&outbox, FromDaemon::ClaudeTrust { request, trusted }).await;
-        }
-        // It may wait a moment for Claude Code's lock (see `files::trust_for_claude_code`).
-        Act::TrustForClaudeCode { folder } => {
-            let recorded =
-                tokio::task::spawn_blocking(move || files::trust_for_claude_code(&claude, &folder))
-                    .await;
-            let result = match recorded {
-                Ok(recorded) => recorded
-                    .map(|_| ())
-                    .map_err(|error| claude_trust_failure(&error)),
-                Err(error) => {
-                    tracing::error!(%error, "recording Claude Code's trust failed");
-                    Err(ActFailure::Crashed)
-                }
-            };
-            tell(&outbox, FromDaemon::Done { request, result }).await;
-        }
-        Act::CreateProject { parent, name } => {
-            let created = tokio::task::spawn_blocking(move || create_project(&parent, &name)).await;
-            let result = created.unwrap_or_else(|error| {
-                tracing::error!(%error, "making the project folder failed");
-                Err(CreateProjectError::Crashed)
-            });
-            tell(&outbox, FromDaemon::Created { request, result }).await;
         }
         Act::CheckTrust { folder } => {
             // We read what the folder would run only for one that isn't trusted: it is asked
@@ -94,15 +65,66 @@ pub(super) async fn act_for(
             });
             tell(&outbox, FromDaemon::Trusted { request, trust }).await;
         }
+        // For the changes' keeper, which a window's connection hands them to.
+        Act::ChangesLooked { .. } | Act::MarkReviewed { .. } | Act::UnmarkReviewed { .. } => {}
+    }
+}
+
+fn keyring_failure(error: &crate::keyring::Error) -> ActFailure {
+    ActFailure::Keyring(error.to_string())
+}
+
+/// Does what a window on this machine asked of it, on a thread of its own where it may take a
+/// while, and tells the window.
+pub(super) async fn act_here(
+    claude: ClaudeHome,
+    request: ActId,
+    act: LocalAct,
+    outbox: mpsc::Sender<FromDaemon>,
+) {
+    match act {
+        LocalAct::StoreApiKey(key) => {
+            let result = crate::keyring::store(&key)
+                .await
+                .map_err(|error| keyring_failure(&error));
+            tell(&outbox, FromDaemon::Done { request, result }).await;
+        }
+        LocalAct::RemoveApiKey => {
+            let result = crate::keyring::remove()
+                .await
+                .map_err(|error| keyring_failure(&error));
+            tell(&outbox, FromDaemon::Done { request, result }).await;
+        }
+        // It may wait a moment for Claude Code's lock (see `files::trust_for_claude_code`).
+        LocalAct::TrustForClaudeCode { folder } => {
+            let recorded =
+                tokio::task::spawn_blocking(move || files::trust_for_claude_code(&claude, &folder))
+                    .await;
+            let result = match recorded {
+                Ok(recorded) => recorded
+                    .map(|_| ())
+                    .map_err(|error| claude_trust_failure(&error)),
+                Err(error) => {
+                    tracing::error!(%error, "recording Claude Code's trust failed");
+                    Err(ActFailure::Crashed)
+                }
+            };
+            tell(&outbox, FromDaemon::Done { request, result }).await;
+        }
+        LocalAct::CreateProject { parent, name } => {
+            let created = tokio::task::spawn_blocking(move || create_project(&parent, &name)).await;
+            let result = created.unwrap_or_else(|error| {
+                tracing::error!(%error, "making the project folder failed");
+                Err(CreateProjectError::Crashed)
+            });
+            tell(&outbox, FromDaemon::Created { request, result }).await;
+        }
         // For the keepers a window's connection hands them to, and the hub, which knows the
         // sessions the daemon hosts.
-        Act::ChangesLooked { .. }
-        | Act::MarkReviewed { .. }
-        | Act::UnmarkReviewed { .. }
-        | Act::SetProgramDefault { .. }
-        | Act::DeleteSession { .. }
-        | Act::Invite
-        | Act::ForgetDevice(_) => {}
+        LocalAct::SetProgramDefault { .. }
+        | LocalAct::DeleteSession { .. }
+        | LocalAct::Invite
+        | LocalAct::ForgetDevice(_) => {}
     }
 }
 

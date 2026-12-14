@@ -5,7 +5,8 @@ use std::net::IpAddr;
 
 use edualc_core::ipc::pairing::{Endpoint, Invitation};
 use edualc_core::ipc::{
-    self, Act, ActId, Answer, Channel, Deframer, FromDaemon, PROTOCOL, Read, ShortCode, ToDaemon,
+    self, ActId, Answer, Channel, Deframer, FromDaemon, LocalAct, LocalRead, PROTOCOL, Read,
+    ShortCode, ToDaemon,
 };
 use edualc_host::net::{
     self,
@@ -95,10 +96,21 @@ impl Local {
     ///
     /// Fails if the line breaks.
     pub fn read(&mut self, read: Read) -> Result<Answer, Error> {
+        self.answer(|request| ToDaemon::Read { request, read })
+    }
+
+    /// Asks edualcd to read what only a window on its machine may, and returns its answer.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the line breaks.
+    pub fn read_here(&mut self, read: LocalRead) -> Result<Answer, Error> {
+        self.answer(|request| ToDaemon::Local(ipc::Local::Read { request, read }))
+    }
+
+    fn answer(&mut self, asked: impl FnOnce(ActId) -> ToDaemon) -> Result<Answer, Error> {
         let request = self.next();
-        self.channel
-            .send(&ToDaemon::Read { request, read })
-            .map_err(Error::Line)?;
+        self.channel.send(&asked(request)).map_err(Error::Line)?;
         loop {
             if let FromDaemon::Answer {
                 request: answered,
@@ -119,10 +131,10 @@ impl Local {
     pub fn invite(&mut self) -> Result<ipc::Invited, Error> {
         let request = self.next();
         self.channel
-            .send(&ToDaemon::Act {
+            .send(&ToDaemon::Local(ipc::Local::Act {
                 request,
-                act: Act::Invite,
-            })
+                act: LocalAct::Invite,
+            }))
             .map_err(Error::Line)?;
         loop {
             if let FromDaemon::Invited {

@@ -145,8 +145,6 @@ pub struct Invited {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error)]
 #[serde(deny_unknown_fields)]
 pub enum DevicesRefused {
-    #[error("only a window on edualcd's own machine manages its devices")]
-    NotThisMachine,
     #[error("this edualcd runs inside the window: no device joins it")]
     Within,
     #[error("edualcd serves neither the network nor Bluetooth, so no device can join")]

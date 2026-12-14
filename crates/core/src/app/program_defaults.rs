@@ -1,7 +1,9 @@
 //! Each program's own default model and mode in Settings, read from and written to its own
 //! settings file through the daemon.
 
-use crate::ipc::{Act, ActFailure, DefaultOption, ProgramDefaultChange, ProgramDefaults, Read};
+use crate::ipc::{
+    ActFailure, DefaultOption, LocalAct, ProgramDefaultChange, ProgramDefaults, Read,
+};
 use crate::present::Frontend;
 use crate::provider::Backend;
 
@@ -129,8 +131,8 @@ impl<F: Frontend> App<F> {
         entry.note = None;
         self.view
             .set_program_defaults(&self.program_defaults.entries);
-        self.ask_daemon(
-            Act::SetProgramDefault {
+        self.ask_daemon_here(
+            LocalAct::SetProgramDefault {
                 backend,
                 change: ProgramDefaultChange::Model(next),
             },
@@ -157,8 +159,8 @@ impl<F: Frontend> App<F> {
         entry.note = None;
         self.view
             .set_program_defaults(&self.program_defaults.entries);
-        self.ask_daemon(
-            Act::SetProgramDefault {
+        self.ask_daemon_here(
+            LocalAct::SetProgramDefault {
                 backend,
                 change: ProgramDefaultChange::Mode(next),
             },

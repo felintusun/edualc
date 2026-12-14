@@ -26,7 +26,7 @@ impl<F: Frontend> App<F> {
             return;
         };
         // We read the folder first: the worktree may be gone since it was read.
-        self.read_folder(crate::ipc::Read::Folder(worktree.path), false);
+        self.read_folder(worktree.path);
     }
 
     /// Looks for the worktree the session entered, as its transcript says after a turn.

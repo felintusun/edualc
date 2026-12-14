@@ -1,0 +1,362 @@
+//! What edualcd takes from a window here and from a device.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use crate::external::wire::TaskId;
+use crate::ids::SessionId;
+use crate::ipc::{
+    Act, ActId, Asked, Generation, Local, LocalAct, LocalRead, Place, Read, Refused, Target,
+    ToDaemon, Watched,
+};
+use crate::provider::{Conversation, FolderConfiguration, Launch};
+use crate::settings;
+
+use super::{Offered, Refusal, admit};
+
+const PROJECT: &str = "/work/app";
+
+fn session() -> SessionId {
+    SessionId::try_from("11111111-2222-4333-8444-555555555555".to_owned()).expect("a session id")
+}
+
+fn launch_in(cwd: &str) -> Launch {
+    Launch {
+        backend: crate::provider::Backend::Claude,
+        cwd: PathBuf::from(cwd),
+        conversation: Conversation::New(session()),
+        model: None,
+        folder_configuration: FolderConfiguration::Read,
+        sign_in: crate::provider::SignInWith::Account,
+        origin: crate::provider::Origin::User,
+        reply_language: None,
+    }
+}
+
+fn offered(trusted: bool) -> Offered {
+    let worked_in = BTreeSet::from([PathBuf::from(PROJECT)]);
+    let trusted = if trusted {
+        worked_in.clone()
+    } else {
+        BTreeSet::new()
+    };
+    Offered::Projects { worked_in, trusted }
+}
+
+fn request() -> ActId {
+    ActId::default().next()
+}
+
+fn read(read: Read) -> ToDaemon {
+    ToDaemon::Read {
+        request: request(),
+        read,
+    }
+}
+
+/// Returns the request edualcd goes on with, in its Debug form: `ToDaemon` has no `PartialEq`
+/// outside edualc-core.
+fn admitted(request: ToDaemon, offered: &Offered) -> Result<String, Refusal> {
+    admit(request, offered).map(|admitted| format!("{:?}", admitted.into_request()))
+}
+
+fn taken(request: &ToDaemon) -> Result<String, Refusal> {
+    Ok(format!("{request:?}"))
+}
+
+fn refused_request(why: Refused) -> Result<String, Refusal> {
+    Err(Refusal::Asked {
+        asked: Asked::Request(request()),
+        why,
+    })
+}
+
+fn start_in(cwd: &str) -> ToDaemon {
+    ToDaemon::Start {
+        key: Generation::default(),
+        launch: launch_in(cwd),
+    }
+}
+
+fn local_asks() -> [(ToDaemon, Asked); 5] {
+    [
+        (ToDaemon::Local(Local::ShutDown), Asked::ShutDown),
+        (
+            ToDaemon::Local(Local::ChangeSettings(settings::Change::Notifications(
+                false,
+            ))),
+            Asked::Settings,
+        ),
+        (
+            ToDaemon::Local(Local::Act {
+                request: request(),
+                act: LocalAct::RemoveApiKey,
+            }),
+            Asked::Request(request()),
+        ),
+        (
+            ToDaemon::Local(Local::Act {
+                request: request(),
+                act: LocalAct::TrustForClaudeCode {
+                    folder: PathBuf::from(PROJECT),
+                },
+            }),
+            Asked::Request(request()),
+        ),
+        (
+            ToDaemon::Local(Local::Read {
+                request: request(),
+                read: LocalRead::TypedFolder("~".to_owned()),
+            }),
+            Asked::Request(request()),
+        ),
+    ]
+}
+
+#[test]
+fn a_window_on_this_machine_is_refused_nothing() {
+    for (asked, _) in local_asks() {
+        let expected = taken(&asked);
+        assert_eq!(admitted(asked, &Offered::Everything), expected);
+    }
+    assert_eq!(
+        admitted(start_in("/anywhere"), &Offered::Everything),
+        taken(&start_in("/anywhere"))
+    );
+}
+
+#[test]
+fn a_device_is_refused_what_only_this_machine_may_ask() {
+    for offered in [offered(true), Offered::Unlisted] {
+        for (asked, told) in local_asks() {
+            assert_eq!(
+                admitted(asked, &offered),
+                Err(Refusal::Asked {
+                    asked: told,
+                    why: Refused::NotThisMachine,
+                })
+            );
+        }
+    }
+}
+
+#[test]
+fn a_device_starts_with_the_folders_settings_only_where_this_machine_trusts_it() {
+    assert_eq!(
+        admitted(start_in(PROJECT), &offered(true)),
+        taken(&start_in(PROJECT))
+    );
+    let mut untrusted = launch_in(PROJECT);
+    untrusted.folder_configuration = FolderConfiguration::Skipped;
+    assert_eq!(
+        admitted(start_in(PROJECT), &offered(false)),
+        taken(&ToDaemon::Start {
+            key: Generation::default(),
+            launch: untrusted,
+        })
+    );
+}
+
+#[test]
+fn a_device_spawns_without_the_folders_settings_where_this_machine_doesnt_trust_it() {
+    let spawn = |folder_configuration| {
+        let mut launch = launch_in(PROJECT);
+        launch.folder_configuration = folder_configuration;
+        ToDaemon::Spawn {
+            request: request(),
+            launch,
+            prompt: None,
+        }
+    };
+    assert_eq!(
+        admitted(spawn(FolderConfiguration::Read), &offered(false)),
+        taken(&spawn(FolderConfiguration::Skipped))
+    );
+    assert_eq!(
+        admitted(spawn(FolderConfiguration::Read), &offered(true)),
+        taken(&spawn(FolderConfiguration::Read))
+    );
+}
+
+#[test]
+fn a_device_is_refused_a_folder_this_machine_never_worked_in() {
+    assert_eq!(
+        admitted(start_in("/home/you/.ssh"), &offered(true)),
+        Err(Refusal::Start {
+            key: Generation::default(),
+            why: Refused::FolderNotOffered,
+        })
+    );
+    for elsewhere in [
+        Read::Sessions {
+            cwd: PathBuf::from("/etc"),
+            limit: 5,
+            known: Vec::new(),
+        },
+        Read::Folder(PathBuf::from("/work")),
+        Read::LinkedWorktree {
+            cwd: PathBuf::from("/work/app/.."),
+        },
+        Read::Transcript {
+            place: Place::Session {
+                cwd: PathBuf::from("/work/other"),
+                id: session(),
+            },
+            from: 0,
+        },
+    ] {
+        assert_eq!(
+            admitted(read(elsewhere), &offered(true)),
+            refused_request(Refused::FolderNotOffered)
+        );
+    }
+    let check = ToDaemon::Act {
+        request: request(),
+        act: Act::CheckTrust {
+            folder: PathBuf::from("/"),
+        },
+    };
+    assert_eq!(
+        admitted(check, &offered(true)),
+        refused_request(Refused::FolderNotOffered)
+    );
+}
+
+#[test]
+fn a_device_reads_and_watches_a_project_it_was_offered() {
+    let transcript = || Place::Session {
+        cwd: PathBuf::from(PROJECT),
+        id: session(),
+    };
+    let reading = || {
+        read(Read::Transcript {
+            place: transcript(),
+            from: 0,
+        })
+    };
+    assert_eq!(admitted(reading(), &offered(false)), taken(&reading()));
+    let watched = Watched::new();
+    let watch = || ToDaemon::Watch {
+        watched,
+        target: Target::Transcript(transcript()),
+    };
+    assert_eq!(admitted(watch(), &offered(false)), taken(&watch()));
+}
+
+#[test]
+fn a_device_names_a_transcript_by_its_session_not_its_path() {
+    let by_path = || Place::Path(PathBuf::from("/work/app/../../home/you/notes.jsonl"));
+    assert_eq!(
+        admitted(
+            read(Read::Transcript {
+                place: by_path(),
+                from: 0
+            }),
+            &offered(true)
+        ),
+        refused_request(Refused::TranscriptByPath)
+    );
+    let watched = Watched::new();
+    assert_eq!(
+        admitted(
+            ToDaemon::Watch {
+                watched,
+                target: Target::Transcript(by_path()),
+            },
+            &offered(true)
+        ),
+        Err(Refusal::Asked {
+            asked: Asked::Watch(watched),
+            why: Refused::TranscriptByPath,
+        })
+    );
+}
+
+#[test]
+fn a_device_names_a_subagents_transcript_by_a_plain_task() {
+    let subagent = |task: &str| {
+        read(Read::Transcript {
+            place: Place::Subagent {
+                cwd: PathBuf::from(PROJECT),
+                id: session(),
+                task: TaskId::from(task.to_owned()),
+            },
+            from: 0,
+        })
+    };
+    let plain = subagent("abd53f17ea727bd1f");
+    assert_eq!(
+        admitted(plain, &offered(true)),
+        taken(&subagent("abd53f17ea727bd1f"))
+    );
+    for path in ["x/../../../../home/you/notes", "..\\notes", ""] {
+        assert_eq!(
+            admitted(subagent(path), &offered(true)),
+            refused_request(Refused::TranscriptByPath),
+            "{path:?}"
+        );
+    }
+}
+
+#[test]
+fn a_device_reads_a_markdown_file_only_inside_its_project() {
+    let markdown = |path: &str| {
+        read(Read::MarkdownFile {
+            root: PathBuf::from(PROJECT),
+            path: PathBuf::from(path),
+        })
+    };
+    for inside in ["docs/plan.md", "/work/app/README.md"] {
+        assert_eq!(
+            admitted(markdown(inside), &offered(true)),
+            taken(&markdown(inside))
+        );
+    }
+    for outside in ["../other/notes.md", "/home/you/notes.md", "docs/../../x.md"] {
+        assert_eq!(
+            admitted(markdown(outside), &offered(true)),
+            refused_request(Refused::FolderNotOffered),
+            "{outside}"
+        );
+    }
+}
+
+#[test]
+fn a_device_is_refused_every_folder_while_the_projects_are_unlisted() {
+    assert_eq!(
+        admitted(
+            read(Read::Folder(PathBuf::from(PROJECT))),
+            &Offered::Unlisted
+        ),
+        refused_request(Refused::ProjectsUnlisted)
+    );
+    assert_eq!(
+        admitted(start_in(PROJECT), &Offered::Unlisted),
+        Err(Refusal::Start {
+            key: Generation::default(),
+            why: Refused::ProjectsUnlisted,
+        })
+    );
+    assert_eq!(
+        admitted(read(Read::Projects), &Offered::Unlisted),
+        taken(&read(Read::Projects))
+    );
+}
+
+#[test]
+fn a_device_drives_the_sessions_it_was_offered() {
+    for driving in [
+        ToDaemon::End {
+            key: Generation::default(),
+        },
+        read(Read::Projects),
+        read(Read::Live),
+        ToDaemon::Act {
+            request: request(),
+            act: Act::CheckApiKey,
+        },
+    ] {
+        let expected = taken(&driving);
+        assert_eq!(admitted(driving, &offered(false)), expected);
+    }
+}

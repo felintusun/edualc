@@ -4,7 +4,9 @@
 use std::time::{Duration, SystemTime};
 
 use edualc_core::ipc::pairing::Invitation;
-use edualc_core::ipc::{self, Answer, Device, DeviceId, DevicesRefused, Read, ShortCode};
+use edualc_core::ipc::{
+    self, Answer, Device, DeviceId, DevicesRefused, LocalRead, Read, ShortCode,
+};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize as _};
@@ -229,7 +231,7 @@ impl Seen {
         let Answer::Live(live) = local.read(Read::Live)? else {
             return Err(local::Error::Misanswered);
         };
-        let Answer::Devices(devices) = local.read(Read::Devices)? else {
+        let Answer::Devices(devices) = local.read_here(LocalRead::Devices)? else {
             return Err(local::Error::Misanswered);
         };
         Ok(Self {

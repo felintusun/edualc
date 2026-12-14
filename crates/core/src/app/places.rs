@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::cleanup;
 use crate::ids::SessionId;
-use crate::ipc::{Act, ActFailure, ActId, CreateProjectError, ProjectName, Read};
+use crate::ipc::{ActFailure, ActId, CreateProjectError, LocalAct, ProjectName, Read};
 use crate::overview;
 use crate::present::Frontend;
 use crate::provider;
@@ -190,8 +190,8 @@ impl<F: Frontend> App<F> {
             PathBuf::from(parent.trim())
         };
         self.view.set_new_project_error("");
-        self.ask_daemon(
-            Act::CreateProject {
+        self.ask_daemon_here(
+            LocalAct::CreateProject {
                 parent: parent_path,
                 name,
             },
@@ -348,8 +348,8 @@ impl<F: Frontend> App<F> {
             self.deleting = Deleting::Failed("That session is still running.".to_owned());
             return;
         }
-        self.ask_daemon(
-            Act::DeleteSession {
+        self.ask_daemon_here(
+            LocalAct::DeleteSession {
                 backend: pending.backend,
                 session: pending.id.clone(),
             },

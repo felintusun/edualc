@@ -166,7 +166,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 78;
+pub const PROTOCOL: u32 = 79;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -291,19 +291,14 @@ pub enum ToDaemon {
         request: ActId,
         act: Act,
     },
-    /// Ends every session the daemon runs, in every window, and then the daemon, so that the
-    /// next window starts the edualc installed now.
-    ShutDown,
     /// Reads the programs' or edualc's files, which a page can't read itself; answered by
     /// `Answer` with the same `request`, after a transcript's `Lines`.
     Read {
         request: ActId,
         read: Read,
     },
-    /// Makes one change to the config (`~/.config/edualc/config.toml`) or state
-    /// (`~/.local/state/edualc/state.json`) as they are on disk now; answered by
-    /// `SettingsNotKept` only if it couldn't be kept.
-    ChangeSettings(crate::settings::Change),
+    /// What only a window on edualcd's own machine may ask.
+    Local(Local),
     /// Tells the window, as `Changed`, when what `target` names changes, until `Unwatch`.
     Watch {
         watched: Watched,
@@ -317,6 +312,26 @@ pub enum ToDaemon {
         key: Generation,
         wake: Option<Wake>,
     },
+}
+
+/// What only a window on edualcd's own machine may ask. edualcd refuses all of it from a device,
+/// as [`FromDaemon::Refused`]: a device drives the agents, and changes nothing else on edualcd's
+/// machine.
+#[cfg_attr(test, derive(PartialEq, Eq, bolero::TypeGenerator))]
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Local {
+    /// Ends every session the daemon runs, in every window, and then the daemon, so that the
+    /// next window starts the edualc installed now.
+    ShutDown,
+    /// Makes one change to the config (`~/.config/edualc/config.toml`) or state
+    /// (`~/.local/state/edualc/state.json`) as they are on disk now; answered by
+    /// `SettingsNotKept` only if it couldn't be kept.
+    ChangeSettings(crate::settings::Change),
+    /// Acts on edualcd's machine; answered with the same `request`.
+    Act { request: ActId, act: LocalAct },
+    /// Reads on edualcd's machine; answered by `Answer` with the same `request`.
+    Read { request: ActId, read: LocalRead },
 }
 
 /// A line the daemon writes to a session at a time: the session goes on by itself, without a
@@ -426,9 +441,6 @@ pub enum Read {
         #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         cwd: PathBuf,
     },
-    /// The folder a typed path names, resolved, with a leading `~` as the home folder:
-    /// `Answer::Folder`.
-    TypedFolder(String),
     /// The folder at a path, such as the picker's or a worktree's, resolved: `Answer::Folder`.
     Folder(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
     /// What a session changed in its folder, in `scope`: `Answer::Changes`.
@@ -466,11 +478,20 @@ pub enum Read {
         #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         path: PathBuf,
     },
-    /// The devices that joined edualcd: `Answer::Devices`. Only a window on edualcd's own
-    /// machine is told.
-    Devices,
     /// What edualcd serves besides the windows on its machine: `Answer::Serving`.
     Serving,
+}
+
+/// What only a window on edualcd's own machine reads.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum LocalRead {
+    /// The folder a typed path names, resolved, with a leading `~` as the home folder:
+    /// `Answer::Folder`.
+    TypedFolder(String),
+    /// The devices that joined edualcd: `Answer::Devices`.
+    Devices,
 }
 
 /// What edualcd finds on its machine: itself, the programs, and where the settings are kept.
@@ -693,8 +714,8 @@ pub enum FromDaemon {
     Hosted(Vec<Hosted>),
     /// A window asked the daemon to shut down; its sessions end, and then the daemon.
     ShuttingDown,
-    /// Refused `ShutDown`: only a window on the daemon's own machine may shut it down.
-    ShutDownRefused,
+    /// Refused what a device asked, and why; a session's start is refused as `Failed`.
+    Refused { asked: Asked, why: Refused },
     /// What was read; answers `Read`.
     Answer { request: ActId, answer: Answer },
     /// Part of a large `Overview` answer, sent before `Answer::Overview`.
@@ -750,7 +771,7 @@ pub enum FromDaemon {
         why: WakeReason,
         prompt: crate::ids::PromptId,
     },
-    /// A new join code, or why there is none; answers [`Act::Invite`].
+    /// A new join code, or why there is none; answers [`LocalAct::Invite`].
     Invited {
         request: ActId,
         result: Result<Invited, DevicesRefused>,
@@ -1302,6 +1323,35 @@ pub enum StartFailure {
     Acp(String),
     #[error("{0}")]
     ApiKey(String),
+    #[error(transparent)]
+    Refused(#[from] Refused),
+}
+
+/// What a refusal answers.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Asked {
+    ShutDown,
+    Settings,
+    /// A read or an act, by its `request`.
+    Request(ActId),
+    Watch(Watched),
+}
+
+/// Why edualcd refused a device.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(deny_unknown_fields)]
+pub enum Refused {
+    #[error("only a window on edualcd's own machine can do that")]
+    NotThisMachine,
+    #[error("edualcd offers a device only the projects its machine has worked in")]
+    FolderNotOffered,
+    #[error("edualcd couldn't list the projects its machine has worked in")]
+    ProjectsUnlisted,
+    #[error("a device names a transcript by its session, not by its path")]
+    TranscriptByPath,
 }
 
 /// Why the daemon didn't do what it was asked.
@@ -1326,6 +1376,8 @@ pub enum ActFailure {
     DeleteSession(String),
     #[error(transparent)]
     Devices(#[from] DevicesRefused),
+    #[error(transparent)]
+    Refused(#[from] Refused),
 }
 
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
@@ -1384,33 +1436,11 @@ pub enum Act {
         #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         folder: PathBuf,
     },
-    /// Records the folder as trusted for Claude Code too, in `~/.claude.json`, as its trust
-    /// dialog would; answered by `Done`.
-    TrustForClaudeCode {
-        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
-        folder: PathBuf,
-    },
-    /// Keeps the key in the desktop's keyring, in place of one kept before.
-    StoreApiKey(ApiKey),
-    RemoveApiKey,
     /// Asks whether the keyring holds a key; answered by `ApiKeyStored`.
     CheckApiKey,
-    /// Creates a new project folder inside `parent`; answered by `FromDaemon::Created`.
-    CreateProject {
-        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
-        parent: PathBuf,
-        name: ProjectName,
-    },
-    /// Updates a program's own default model or mode in its settings file; answered by `Done`.
-    SetProgramDefault {
-        backend: crate::provider::Backend,
-        change: ProgramDefaultChange,
-    },
     /// Records that you looked at a session's changes, so "since you last looked" starts now.
     /// Not answered.
-    ChangesLooked {
-        session: SessionId,
-    },
+    ChangesLooked { session: SessionId },
     /// Marks a file a session changed as reviewed with what it holds `now`, `None` if it was
     /// deleted. Not answered.
     MarkReviewed {
@@ -1425,6 +1455,33 @@ pub enum Act {
         #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         path: PathBuf,
     },
+}
+
+/// What only a window on edualcd's own machine asks it to do there.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum LocalAct {
+    /// Records the folder as trusted for Claude Code too, in `~/.claude.json`, as its trust
+    /// dialog would; answered by `Done`.
+    TrustForClaudeCode {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+        folder: PathBuf,
+    },
+    /// Keeps the key in the desktop's keyring, in place of one kept before.
+    StoreApiKey(ApiKey),
+    RemoveApiKey,
+    /// Creates a new project folder inside `parent`; answered by `FromDaemon::Created`.
+    CreateProject {
+        #[cfg_attr(test, generator(crate::ipc::generate::path()))]
+        parent: PathBuf,
+        name: ProjectName,
+    },
+    /// Updates a program's own default model or mode in its settings file; answered by `Done`.
+    SetProgramDefault {
+        backend: crate::provider::Backend,
+        change: ProgramDefaultChange,
+    },
     /// Deletes a saved session through its program's own clean deletion path (agy CLI or
     /// opencode ACP `session/delete`) and removes edualc's change snapshots for it; answered by
     /// `Done`.
@@ -1432,11 +1489,10 @@ pub enum Act {
         backend: crate::provider::Backend,
         session: SessionId,
     },
-    /// Makes a join code for a new device; answered by [`FromDaemon::Invited`]. Only a window
-    /// on edualcd's own machine is given one.
+    /// Makes a join code for a new device; answered by [`FromDaemon::Invited`].
     Invite,
     /// Forgets a device that joined: its token lets it in no more, and its lines are cut;
-    /// answered by `Done`. Only a window on edualcd's own machine may.
+    /// answered by `Done`.
     ForgetDevice(DeviceId),
 }
 
@@ -1466,7 +1522,7 @@ mod tests {
         let key = ApiKey::parse("  sk-ant-api03-abc_DEF-123\n").expect("a key");
         assert_eq!(key.as_str(), "sk-ant-api03-abc_DEF-123");
         assert!(!format!("{key:?}").contains("abc_DEF"));
-        assert!(!format!("{:?}", Act::StoreApiKey(key)).contains("abc_DEF"));
+        assert!(!format!("{:?}", LocalAct::StoreApiKey(key)).contains("abc_DEF"));
         assert!(ApiKey::parse("sk-ant api03").is_none());
         assert!(ApiKey::parse(" \n").is_none());
     }
