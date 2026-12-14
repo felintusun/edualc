@@ -445,20 +445,43 @@ fn read_for(
             }
             Answer::Saved(saved)
         }
-        Read::Doctor => Answer::Doctor(ipc::Doctor {
-            daemon: std::env::current_exe().map_err(|error| error.to_string()),
-            programs: Backend::ALL
-                .into_iter()
-                .map(|backend| ipc::FoundProgram {
-                    backend,
-                    found: crate::usage::found(backend),
-                })
-                .collect(),
-            config: crate::settings::config_file().map_err(|error| error.to_string()),
-            state: crate::settings::state_file().map_err(|error| error.to_string()),
-        }),
+        Read::Doctor => Answer::Doctor(doctor(reach)),
         Read::MarkdownFile { root, path } => Answer::MarkdownFile(read_markdown_file(&root, &path)),
     })
+}
+
+/// Returns what edualcd finds: for a device, only which programs are installed.
+fn doctor(reach: &Reach) -> ipc::Doctor {
+    let programs = Backend::ALL
+        .into_iter()
+        .map(|backend| (backend, crate::usage::program_path(backend)));
+    let found = |found: Option<PathBuf>, told: fn(PathBuf) -> ipc::ProgramFound| {
+        found.map_or(ipc::ProgramFound::NotOnPath, told)
+    };
+    match reach {
+        Reach::Everything => ipc::Doctor {
+            programs: programs
+                .map(|(backend, path)| ipc::FoundProgram {
+                    backend,
+                    found: found(path, ipc::ProgramFound::At),
+                })
+                .collect(),
+            files: Some(ipc::DaemonFiles {
+                daemon: std::env::current_exe().map_err(|error| error.to_string()),
+                config: crate::settings::config_file().map_err(|error| error.to_string()),
+                state: crate::settings::state_file().map_err(|error| error.to_string()),
+            }),
+        },
+        Reach::Projects(_) => ipc::Doctor {
+            programs: programs
+                .map(|(backend, path)| ipc::FoundProgram {
+                    backend,
+                    found: found(path, |_| ipc::ProgramFound::Installed),
+                })
+                .collect(),
+            files: None,
+        },
+    }
 }
 
 const MAX_MARKDOWN_BYTES: u64 = 512 * 1024;
@@ -1047,6 +1070,32 @@ mod tests {
         assert!(reached(&dir.join("work")), "kept inside a project reached");
         assert!(!reached(&dir.join("work/other")));
         std::fs::remove_dir_all(&dir).expect("cleaned up");
+    }
+
+    #[test]
+    fn a_device_is_told_which_programs_are_installed_and_nothing_of_where() {
+        let device = doctor(&Reach::Projects(BTreeSet::new()));
+        assert_eq!(device.files, None);
+        assert!(
+            device
+                .programs
+                .iter()
+                .all(|program| !matches!(program.found, ipc::ProgramFound::At(_)))
+        );
+        let here = doctor(&Reach::Everything);
+        assert!(here.files.is_some());
+        assert_eq!(
+            here.programs
+                .iter()
+                .map(|program| program.found != ipc::ProgramFound::NotOnPath)
+                .collect::<Vec<_>>(),
+            device
+                .programs
+                .iter()
+                .map(|program| program.found == ipc::ProgramFound::Installed)
+                .collect::<Vec<_>>(),
+            "the same programs found"
+        );
     }
 
     #[test]

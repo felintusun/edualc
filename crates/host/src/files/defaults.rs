@@ -708,14 +708,11 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, ProbeError> {
 
 /// Runs `backend`'s program, as edualcd found it, with `args`, and returns what it printed.
 async fn run_cli(backend: Backend, args: &[&str]) -> Result<String, ProbeError> {
-    let program = match crate::usage::found(backend) {
-        crate::ipc::ProgramFound::At(path) => path,
-        crate::ipc::ProgramFound::NotOnPath => {
-            return Err(ProbeError::Start {
-                backend,
-                source: std::io::ErrorKind::NotFound.into(),
-            });
-        }
+    let Some(program) = crate::usage::program_path(backend) else {
+        return Err(ProbeError::Start {
+            backend,
+            source: std::io::ErrorKind::NotFound.into(),
+        });
     };
     let mut command = crate::spawn::command(program);
     // Only your own configuration answers, not a project's that the folder may hold.

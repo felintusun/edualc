@@ -184,7 +184,6 @@ fn read_here(outbox: &Sender<FromDaemon>, request: ActId, read: LocalRead) {
 pub(crate) fn demo_doctor() -> crate::ipc::Doctor {
     let none = || Err("The demo keeps nothing.".to_owned());
     crate::ipc::Doctor {
-        daemon: none(),
         programs: crate::provider::Backend::ALL
             .into_iter()
             .map(|backend| crate::ipc::FoundProgram {
@@ -192,8 +191,11 @@ pub(crate) fn demo_doctor() -> crate::ipc::Doctor {
                 found: crate::ipc::ProgramFound::NotOnPath,
             })
             .collect(),
-        config: none(),
-        state: none(),
+        files: Some(crate::ipc::DaemonFiles {
+            daemon: none(),
+            config: none(),
+            state: none(),
+        }),
     }
 }
 

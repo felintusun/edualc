@@ -12,7 +12,7 @@ use crate::external::wire::{
     AssistantError, ControlRequest, ControlResponse, Input, Message, RateLimitReport, UsageReport,
 };
 use crate::ids::RequestId;
-use crate::ipc::{ProgramFound, ProviderUsage};
+use crate::ipc::ProviderUsage;
 use crate::provider::Backend;
 
 /// How long a standalone `claude` usage probe gets to answer.
@@ -27,16 +27,11 @@ pub(crate) fn available_backends() -> Vec<Backend> {
 }
 
 pub(crate) fn is_available(backend: Backend) -> bool {
-    matches!(found(backend), ProgramFound::At(_))
-}
-
-/// Returns what edualcd finds of `backend`'s program.
-pub(crate) fn found(backend: Backend) -> ProgramFound {
-    program_path(backend).map_or(ProgramFound::NotOnPath, ProgramFound::At)
+    program_path(backend).is_some()
 }
 
 /// Returns where `backend`'s program is: on PATH, or named by `CLAUDE_BIN`.
-fn program_path(backend: Backend) -> Option<PathBuf> {
+pub(crate) fn program_path(backend: Backend) -> Option<PathBuf> {
     match backend {
         Backend::Claude => find_executable(&claude::program()),
         Backend::Agy => find_executable(OsStr::new("agy")),

@@ -94,7 +94,8 @@ a project this machine has worked in: starting and resuming sessions there, read
 transcripts by session, their changes and their Markdown files. It refuses a device a
 transcript named by its path, a file outside its project, and any other folder. A device sees
 the running sessions of those projects only, and reads, answers or ends a session by its id
-only if the session is in one of them. Only a window on
+only if the session is in one of them. Its Doctor page lists which programs this machine has,
+not where they or edualcd's files are. Only a window on
 this machine changes edualc's settings, trusts a folder, stores the API key, makes a project,
 deletes a session, changes a program's defaults, manages the devices or stops edualcd. A
 session a device starts is your own, never one another session started, and in a folder this

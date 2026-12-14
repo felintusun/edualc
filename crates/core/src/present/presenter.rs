@@ -767,7 +767,10 @@ impl<F: Frontend> Presenter<F> {
             found: path.is_some(),
         };
         self.preferences.doctor_loading = false;
-        self.preferences.doctor_daemon = shown(&doctor.daemon).value;
+        self.preferences.doctor_daemon = doctor
+            .files
+            .as_ref()
+            .map_or_else(String::new, |files| shown(&files.daemon).value);
         self.preferences.doctor_programs = doctor
             .programs
             .iter()
@@ -775,6 +778,11 @@ impl<F: Frontend> Presenter<F> {
                 let label = program.backend.program().to_owned();
                 match &program.found {
                     crate::ipc::ProgramFound::At(path) => on_path(label, Some(path)),
+                    crate::ipc::ProgramFound::Installed => model::DoctorRow {
+                        label,
+                        value: "Found".to_owned(),
+                        found: true,
+                    },
                     crate::ipc::ProgramFound::NotOnPath => on_path(label, None),
                 }
             })
@@ -848,16 +856,15 @@ impl<F: Frontend> Presenter<F> {
             },
         });
         self.preferences.doctor_stt = doctor_stt;
-        self.preferences.doctor_files = [
-            ("config.toml", &doctor.config),
-            ("state.json", &doctor.state),
-        ]
-        .into_iter()
-        .map(|(label, path)| model::DoctorRow {
-            label: label.to_owned(),
-            ..shown(path)
-        })
-        .collect();
+        self.preferences.doctor_files = doctor.files.as_ref().map_or_else(Vec::new, |files| {
+            [("config.toml", &files.config), ("state.json", &files.state)]
+                .into_iter()
+                .map(|(label, path)| model::DoctorRow {
+                    label: label.to_owned(),
+                    ..shown(path)
+                })
+                .collect()
+        });
         self.preferences.can_open_config = can_open_config;
     }
 

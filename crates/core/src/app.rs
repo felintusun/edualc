@@ -6322,7 +6322,6 @@ mod tests {
 
         let config = PathBuf::from("/home/me/.config/edualc/config.toml");
         let doctor = ipc::Doctor {
-            daemon: Ok(PathBuf::from("/usr/bin/edualcd")),
             programs: vec![
                 ipc::FoundProgram {
                     backend: provider::Backend::Claude,
@@ -6337,8 +6336,11 @@ mod tests {
                     found: ipc::ProgramFound::At(PathBuf::from("/usr/bin/opencode")),
                 },
             ],
-            config: Ok(config.clone()),
-            state: Err("no state folder to keep edualc's state in".to_owned()),
+            files: Some(ipc::DaemonFiles {
+                daemon: Ok(PathBuf::from("/usr/bin/edualcd")),
+                config: Ok(config.clone()),
+                state: Err("no state folder to keep edualc's state in".to_owned()),
+            }),
         };
         let row = |row: &present::model::DoctorRow| (row.label.clone(), row.found);
         test.send(Event::DoctorRead(doctor.clone()));
@@ -6405,6 +6407,27 @@ mod tests {
                 path: config,
             }]
         );
+
+        // As a device is told: which programs are installed, and nothing of where.
+        test.send(Event::DoctorRead(ipc::Doctor {
+            programs: vec![ipc::FoundProgram {
+                backend: provider::Backend::Claude,
+                found: ipc::ProgramFound::Installed,
+            }],
+            files: None,
+        }));
+        let preferences = test.latest_preferences().clone();
+        assert_eq!(preferences.doctor_daemon, "");
+        assert_eq!(
+            preferences
+                .doctor_programs
+                .iter()
+                .map(|row| (row.found, row.value.as_str()))
+                .collect::<Vec<_>>(),
+            [(true, "Found")]
+        );
+        assert!(preferences.doctor_files.is_empty());
+        assert!(!preferences.can_open_config);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

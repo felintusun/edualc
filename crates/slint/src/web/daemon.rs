@@ -206,7 +206,6 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
         // The demo keeps nothing between its runs: a session shown before isn't there.
         Read::Saved(_) => Answer::Saved(crate::sessions::Saved::Nowhere),
         Read::Doctor => Answer::Doctor(crate::ipc::Doctor {
-            daemon: Err("The browser demo runs no edualcd.".to_owned()),
             programs: crate::provider::Backend::ALL
                 .into_iter()
                 .map(|backend| crate::ipc::FoundProgram {
@@ -214,8 +213,11 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
                     found: crate::ipc::ProgramFound::NotOnPath,
                 })
                 .collect(),
-            config: Err("The browser demo keeps nothing.".to_owned()),
-            state: Err("The browser demo keeps nothing.".to_owned()),
+            files: Some(crate::ipc::DaemonFiles {
+                daemon: Err("The browser demo runs no edualcd.".to_owned()),
+                config: Err("The browser demo keeps nothing.".to_owned()),
+                state: Err("The browser demo keeps nothing.".to_owned()),
+            }),
         }),
         Read::MarkdownFile { path, .. } => Answer::MarkdownFile(demo::markdown_file(&path)),
         Read::Serving => Answer::Serving(crate::ipc::Serving::default()),

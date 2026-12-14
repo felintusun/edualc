@@ -1218,7 +1218,7 @@ export component SettingsPanel inherits Rectangle {
                         HorizontalLayout {
                             spacing: Theme.space-s;
                             Small {
-                                text: Preferences.doctor-loading ? "Looking…" : "Daemon: " + Preferences.doctor-daemon;
+                                text: Preferences.doctor-loading ? "Looking…" : Preferences.doctor-daemon == "" ? "edualcd on " + Nav.machine : "Daemon: " + Preferences.doctor-daemon;
                                 horizontal-stretch: 1;
                                 vertical-alignment: center;
                                 wrap: word-wrap;
@@ -1253,7 +1253,7 @@ export component SettingsPanel inherits Rectangle {
                                 entry: row;
                             }
                         }
-                        SettingsGroup {
+                        if Preferences.doctor-files.length > 0: SettingsGroup {
                             heading: "Files";
                             for row in Preferences.doctor-files: DoctorLine {
                                 entry: row;

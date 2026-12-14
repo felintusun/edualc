@@ -166,7 +166,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 79;
+pub const PROTOCOL: u32 = 80;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -499,11 +499,20 @@ pub enum LocalRead {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Doctor {
+    /// Each program, and whether edualcd finds it.
+    pub programs: Vec<FoundProgram>,
+    /// Where edualcd and its files are: told only to a window on edualcd's machine.
+    pub files: Option<DaemonFiles>,
+}
+
+/// Where edualcd and its files are on its machine.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DaemonFiles {
     /// The edualcd that runs, or why it can't tell.
     #[cfg_attr(test, generator(crate::ipc::generate::path_result()))]
     pub daemon: Result<PathBuf, String>,
-    /// Each program, with where edualcd finds it.
-    pub programs: Vec<FoundProgram>,
     /// `config.toml`, or why there is no folder for it.
     #[cfg_attr(test, generator(crate::ipc::generate::path_result()))]
     pub config: Result<PathBuf, String>,
@@ -527,6 +536,8 @@ pub struct FoundProgram {
 #[serde(deny_unknown_fields)]
 pub enum ProgramFound {
     At(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
+    /// Found, as a device is told: without where.
+    Installed,
     NotOnPath,
 }
 
