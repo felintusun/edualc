@@ -1,0 +1,13 @@
+id: no-raw-fs-in-remote-read
+valid:
+  - |
+    let text = super::confined::ConfinedFile::open_markdown(root, path)?.read_utf8(512)?;
+  - |
+    mod tests { fn check(path: &Path) { let _ = std::fs::read_to_string(path); } }
+invalid:
+  - |
+    let text = std::fs::read_to_string(&full);
+  - |
+    let meta = std::fs::metadata(&full);
+  - |
+    let file = std::fs::File::open(&full);

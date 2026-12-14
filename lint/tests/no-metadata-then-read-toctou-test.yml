@@ -1,0 +1,29 @@
+id: no-metadata-then-read-toctou
+valid:
+  - |
+    fn read_once(path: &Path) -> std::io::Result<String> {
+        let mut file = std::fs::File::open(path)?;
+        if !file.metadata()?.is_file() { return Err(std::io::Error::other("not a file")); }
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut file, &mut text)?;
+        Ok(text)
+    }
+  - |
+    mod tests {
+        fn check(path: &Path) {
+            let _ = std::fs::metadata(path);
+            let _ = std::fs::read_to_string(path);
+        }
+    }
+invalid:
+  - |
+    fn racy_read(path: &Path) -> std::io::Result<String> {
+        let meta = std::fs::metadata(path)?;
+        if meta.len() > 1024 { return Err(std::io::Error::other("big")); }
+        std::fs::read_to_string(path)
+    }
+  - |
+    fn racy_open(path: &Path) -> std::io::Result<File> {
+        if !std::fs::metadata(path)?.is_file() { return Err(std::io::Error::other("no")); }
+        File::open(path)
+    }

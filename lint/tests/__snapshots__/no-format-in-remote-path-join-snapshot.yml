@@ -1,0 +1,8 @@
+id: no-format-in-remote-path-join
+snapshots:
+  "let path = dir.join(format!(\"agent-{task}.jsonl\"));\n":
+    labels:
+    - source: dir.join(format!("agent-{task}.jsonl"))
+      style: primary
+      start: 11
+      end: 50

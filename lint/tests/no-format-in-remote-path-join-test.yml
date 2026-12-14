@@ -1,0 +1,9 @@
+id: no-format-in-remote-path-join
+valid:
+  - |
+    let path = root.join(name);
+  - |
+    mod tests { fn scratch(dir: &Path) { let _ = dir.join(format!("test-{}", 1)); } }
+invalid:
+  - |
+    let path = dir.join(format!("agent-{task}.jsonl"));
