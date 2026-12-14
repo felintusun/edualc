@@ -200,8 +200,9 @@ fn check_window(fd: impl AsFd) -> Result<(), Error> {
     }
 }
 
-/// The programs that are windows, by their names, beside the daemon they talk to.
-const WINDOWS: &[&str] = &["edualc"];
+/// edualc's programs, by their names, installed side by side. Each is a window to a daemon that
+/// is the other: `edualcd --pair` asks `edualc --daemon` as `edualc` asks `edualcd`.
+const PROGRAMS: &[&str] = &["edualc", "edualcd"];
 
 /// Returns whether `theirs` is a window of the daemon that is `ours`: one of the programs
 /// installed beside it, in a package or a build's `target/`, or the daemon's own. The kernel's
@@ -219,7 +220,7 @@ fn is_window_of(theirs: &Path, ours: &Path) -> bool {
     let theirs = path(theirs);
     // The daemon's own program is as much ours as the windows' (they were one program once).
     theirs == ours
-        || WINDOWS
+        || PROGRAMS
             .iter()
             .any(|name| theirs == beside.join(name).as_os_str().as_bytes())
 }
@@ -364,6 +365,10 @@ mod tests {
         assert!(
             is_window_of(daemon, daemon),
             "the daemon's own program is ours too"
+        );
+        assert!(
+            is_window_of(daemon, window),
+            "edualcd asks a daemon that runs as `edualc --daemon`"
         );
         assert!(!is_window_of(Path::new("/usr/bin/python3"), daemon));
         assert!(!is_window_of(

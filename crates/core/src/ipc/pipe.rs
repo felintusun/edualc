@@ -42,10 +42,9 @@ const BUSY: Duration = Duration::from_secs(2);
 const BUSY_POLL: Duration = Duration::from_millis(5);
 /// How long the daemon waits before it tries again to make an instance of its pipe.
 const AGAIN: Duration = Duration::from_secs(1);
-/// The programs that are windows, by their names, beside the daemon they talk to.
-const WINDOWS: &[&str] = &["edualc"];
-/// The daemon program, by its name, beside a window that talks to it.
-const DAEMONS: &[&str] = &["edualcd"];
+/// edualc's programs, by their names, installed side by side. Each is a window to a daemon that
+/// is the other: `edualcd --pair` asks `edualc --daemon` as `edualc` asks `edualcd`.
+const PROGRAMS: &[&str] = &["edualc", "edualcd"];
 
 /// The private folder, `%LOCALAPPDATA%\edualc\protocol-<PROTOCOL>`, which Windows closes to
 /// other users as it does all of `%LOCALAPPDATA%`, and the pipe's name.
@@ -280,7 +279,7 @@ fn check_window_pid(pid: u32, user: &Uid) -> Result<(), Error> {
         theirs.user == *user
             && theirs
                 .program
-                .is_some_and(|program| is_peer_of(&program, &ours, WINDOWS))
+                .is_some_and(|program| is_peer_of(&program, &ours))
     });
     if admitted {
         Ok(())
@@ -289,8 +288,8 @@ fn check_window_pid(pid: u32, user: &Uid) -> Result<(), Error> {
     }
 }
 
-/// Checks that the daemon a window reached runs as this user and is `edualcd` beside it (or the
-/// process itself, in tests).
+/// Checks that the daemon a window reached runs as this user and is one of edualc's programs
+/// beside it (or the process itself, in tests).
 fn check_daemon(daemon: &NamedPipeClient, user: &Uid) -> Result<(), Error> {
     let pid = peer(daemon.as_raw_handle(), GetNamedPipeServerProcessId)?;
     let ours = std::env::current_exe().map_err(Error::Io)?;
@@ -298,7 +297,7 @@ fn check_daemon(daemon: &NamedPipeClient, user: &Uid) -> Result<(), Error> {
         theirs.user == *user
             && theirs
                 .program
-                .is_some_and(|program| is_peer_of(&program, &ours, DAEMONS))
+                .is_some_and(|program| is_peer_of(&program, &ours))
     });
     if admitted {
         Ok(())
@@ -307,17 +306,17 @@ fn check_daemon(daemon: &NamedPipeClient, user: &Uid) -> Result<(), Error> {
     }
 }
 
-/// Returns whether `theirs` is one of `siblings` installed beside `ours`, or `ours` itself.
-/// Windows names one file by paths that differ in case or use short names (`C:\workspace`,
-/// `FSEETH~1`), as a program was started by: they are compared as the file system resolves them,
-/// and a program not there any more is none.
-fn is_peer_of(theirs: &Path, ours: &Path, siblings: &[&str]) -> bool {
+/// Returns whether `theirs` is one of edualc's programs installed beside `ours`, or `ours`
+/// itself. Windows names one file by paths that differ in case or use short names
+/// (`C:\workspace`, `FSEETH~1`), as a program was started by: they are compared as the file
+/// system resolves them, and a program not there any more is none.
+fn is_peer_of(theirs: &Path, ours: &Path) -> bool {
     let Ok(theirs) = std::fs::canonicalize(theirs) else {
         return false;
     };
     std::iter::once(ours.to_path_buf())
         .chain(
-            siblings
+            PROGRAMS
                 .iter()
                 .map(|name| ours.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX))),
         )
@@ -732,29 +731,20 @@ $null = $pipe.ReadByte()
         let window = folder.join("edualc.exe");
         let daemon = folder.join("edualcd.exe");
 
-        assert!(is_peer_of(&window, &daemon, WINDOWS));
-        assert!(is_peer_of(&daemon, &daemon, WINDOWS));
+        assert!(is_peer_of(&window, &daemon));
+        assert!(is_peer_of(&daemon, &daemon));
         // Another spelling of the same file, as a PATH may give it; the temporary folder holds
         // a short name where the user's is long.
         let shouted = PathBuf::from(folder.to_string_lossy().to_uppercase()).join("EDUALC.EXE");
+        assert!(is_peer_of(&shouted, &daemon), "{}", shouted.display());
+        assert!(!is_peer_of(&other.join("edualc.exe"), &daemon));
+        assert!(!is_peer_of(&folder.join("powershell.exe"), &daemon));
+        assert!(!is_peer_of(&folder.join("gone.exe"), &daemon));
         assert!(
-            is_peer_of(&shouted, &daemon, WINDOWS),
-            "{}",
-            shouted.display()
+            is_peer_of(&daemon, &window),
+            "edualcd asks a daemon that runs as `edualc --daemon`"
         );
-        assert!(!is_peer_of(&other.join("edualc.exe"), &daemon, WINDOWS));
-        assert!(!is_peer_of(
-            &folder.join("powershell.exe"),
-            &daemon,
-            WINDOWS
-        ));
-        assert!(!is_peer_of(&folder.join("gone.exe"), &daemon, WINDOWS));
-        assert!(is_peer_of(&daemon, &window, DAEMONS));
-        assert!(!is_peer_of(
-            &folder.join("powershell.exe"),
-            &window,
-            DAEMONS
-        ));
+        assert!(!is_peer_of(&folder.join("powershell.exe"), &window));
         std::fs::remove_dir_all(&folder).expect("scratch cleaned");
     }
 }
