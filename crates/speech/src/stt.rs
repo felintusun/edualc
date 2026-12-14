@@ -67,8 +67,8 @@ pub(crate) enum Error {
     Stream(#[source] std::io::Error),
 }
 
-/// Reads 16 kHz mono WAV at `audio_path`, confines to `model_dir`, transcribes with Candle
-/// Whisper, and prints the transcript to stdout.
+/// Transcribes the WAV at `audio_path` with the Whisper weights in `model_dir` and prints the
+/// transcript to stdout.
 pub(crate) fn run(
     model_dir: &Path,
     audio_path: &Path,
@@ -83,12 +83,12 @@ pub(crate) fn run(
         path: audio_path.to_path_buf(),
         source,
     })?;
+    // We parse the recording only once confined, as the warm worker does.
+    confine::confine_to_model_dir(model_dir)?;
     let pcm = decode_wav_f32(&wav_bytes)?;
     if pcm.is_empty() {
         return Ok(());
     }
-
-    confine::confine_to_model_dir(model_dir)?;
 
     let config_path = model_dir.join("config.json");
     let config_bytes = std::fs::read(&config_path).map_err(|source| Error::ReadModel {
