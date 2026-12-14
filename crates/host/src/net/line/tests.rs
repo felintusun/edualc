@@ -342,3 +342,98 @@ fn a_line_is_silent_from_whatever_it_last_said() {
     read.send_replace(message + PING);
     assert_eq!(heard.ends_at(), message + PING + SILENT);
 }
+
+#[test]
+fn origin_header_must_match_host_and_port() {
+    assert!(origin_matches_host(
+        "https://localhost:7878",
+        "localhost:7878"
+    ));
+    assert!(origin_matches_host(
+        "https://Desktop.Local:7878",
+        "desktop.local:7878"
+    ));
+    assert!(origin_matches_host("https://example.com", "example.com"));
+    assert!(origin_matches_host(
+        "https://example.com",
+        "example.com:443"
+    ));
+    assert!(origin_matches_host("https://[::1]:7878", "[::1]:7878"));
+
+    assert!(!origin_matches_host("null", "localhost:7878"));
+    assert!(!origin_matches_host(
+        "https://evil.example",
+        "localhost:7878"
+    ));
+    assert!(!origin_matches_host(
+        "https://localhost:9999",
+        "localhost:7878"
+    ));
+    assert!(!origin_matches_host(
+        "https://localhost:7878/path",
+        "localhost:7878"
+    ));
+    assert!(!origin_matches_host(
+        "javascript://localhost:7878",
+        "localhost:7878"
+    ));
+}
+
+#[tokio::test]
+async fn cross_origin_websocket_is_forbidden_and_responses_carry_csp() {
+    let served = served("origin").await;
+    let url = format!(
+        "wss://localhost:{}/api/line?protocol={PROTOCOL}",
+        served.port
+    );
+    let request_with = |origin: &str| {
+        let mut request = tungstenite::client::IntoClientRequest::into_client_request(url.clone())
+            .expect("request");
+        request.headers_mut().insert(
+            axum::http::header::ORIGIN,
+            axum::http::HeaderValue::from_str(origin).expect("header"),
+        );
+        request
+    };
+    let dial = |origin: &str| {
+        let request = request_with(origin);
+        async move {
+            let tcp = TcpStream::connect(("127.0.0.1", served.port))
+                .await
+                .expect("connects");
+            let tls = ipc::tls::client(served.fingerprint);
+            tokio_tungstenite::client_async_tls_with_config(
+                request,
+                tcp,
+                None,
+                Some(tokio_tungstenite::Connector::Rustls(tls.into())),
+            )
+            .await
+        }
+    };
+
+    let refused = dial("https://evil.example").await;
+    match refused {
+        Err(tungstenite::Error::Http(response)) => {
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            assert!(
+                response
+                    .headers()
+                    .get(axum::http::header::CONTENT_SECURITY_POLICY)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|csp| csp.contains("frame-ancestors 'none'"))
+            );
+            assert_eq!(
+                response
+                    .headers()
+                    .get(axum::http::header::X_CONTENT_TYPE_OPTIONS)
+                    .and_then(|value| value.to_str().ok()),
+                Some("nosniff")
+            );
+        }
+        other => panic!("expected 403 HTTP response, got {other:?}"),
+    }
+
+    let same_origin = dial(&format!("https://localhost:{}", served.port)).await;
+    assert!(same_origin.is_ok(), "same-origin WebSocket upgrades");
+}

@@ -234,9 +234,24 @@ struct Asked {
 async fn line(
     axum::Extension(access): axum::Extension<Access>,
     Query(Asked { protocol }): Query<Asked>,
+    headers: axum::http::HeaderMap,
     heard: Option<axum::Extension<axum::extract::ConnectInfo<Hearing>>>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
+    if let Some(origin) = headers.get(axum::http::header::ORIGIN) {
+        let allowed = origin
+            .to_str()
+            .ok()
+            .zip(
+                headers
+                    .get(axum::http::header::HOST)
+                    .and_then(|host| host.to_str().ok()),
+            )
+            .is_some_and(|(origin, host)| origin_matches_host(origin, host));
+        if !allowed {
+            return (StatusCode::FORBIDDEN, "cross-origin WebSocket refused").into_response();
+        }
+    }
     let Some(protocol) = protocol.filter(|&p| p == PROTOCOL) else {
         return (
             StatusCode::CONFLICT,
@@ -252,6 +267,34 @@ async fn line(
             let heard = heard.map(|axum::Extension(axum::extract::ConnectInfo(heard))| heard);
             carry(socket, heard, protocol, access)
         })
+}
+
+/// Returns whether a browser `Origin` header names the same host and port as the request's
+/// `Host` header. Native clients send no `Origin` and don't reach this check.
+fn origin_matches_host(origin: &str, host: &str) -> bool {
+    let Ok(uri) = origin.parse::<axum::http::Uri>() else {
+        return false;
+    };
+    let Some(scheme) = uri.scheme_str() else {
+        return false;
+    };
+    let default_port = match scheme {
+        "https" => 443,
+        "http" => 80,
+        _ => return false,
+    };
+    if uri.path_and_query().is_some_and(|pq| pq.as_str() != "/") {
+        return false;
+    }
+    let Some(origin_auth) = uri.authority() else {
+        return false;
+    };
+    let Ok(host_auth) = host.parse::<axum::http::uri::Authority>() else {
+        return false;
+    };
+    origin_auth.host().eq_ignore_ascii_case(host_auth.host())
+        && origin_auth.port_u16().unwrap_or(default_port)
+            == host_auth.port_u16().unwrap_or(default_port)
 }
 
 /// Lets a line in, tells a device that joined, or closes it; then carries a line let in.

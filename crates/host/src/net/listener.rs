@@ -23,6 +23,34 @@ const WAITING: usize = 64;
 /// A connection whose TLS handshake is done.
 type Secured = tokio_rustls::server::TlsStream<TcpStream>;
 
+/// Content-Security-Policy for the Dioxus page served by `edualcd --listen`, whose pairing
+/// token lives in `localStorage`.
+const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; \
+    style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; \
+    connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+/// Adds security headers to every HTTP response served over TLS or plain HTTP.
+async fn security_headers(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(CSP),
+    );
+    headers.insert(
+        axum::http::header::X_CONTENT_TYPE_OPTIONS,
+        axum::http::HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        axum::http::header::REFERRER_POLICY,
+        axum::http::HeaderValue::from_static("no-referrer"),
+    );
+    response
+}
+
 /// Serves `app` over TLS at `listen`, until it ends.
 ///
 /// # Errors
@@ -36,7 +64,9 @@ pub async fn serve(
     let local = tcp.local_addr()?;
     let (accepted, taken) = mpsc::channel(WAITING);
     tokio::spawn(handshakes(tcp, tls, accepted));
-    let app = app.into_make_service_with_connect_info::<Hearing>();
+    let app = app
+        .layer(axum::middleware::from_fn(security_headers))
+        .into_make_service_with_connect_info::<Hearing>();
     axum::serve(TlsListener { taken, local }, app).await
 }
 
@@ -45,6 +75,7 @@ pub async fn serve(
 /// # Errors
 /// If `listen` can't be bound, or serving ends in error.
 pub async fn serve_plain(listen: SocketAddr, app: axum::Router) -> std::io::Result<()> {
+    let app = app.layer(axum::middleware::from_fn(security_headers));
     axum::serve(TcpListener::bind(listen).await?, app).await
 }
 
