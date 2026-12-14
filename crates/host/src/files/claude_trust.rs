@@ -95,28 +95,38 @@ pub(crate) fn trust_for_claude_code(
 
 /// Reads `~/.claude.json` at `path`, following a link; an empty one where there is none.
 fn read_claude_json(path: &Path) -> Result<ClaudeJsonWhole, ClaudeTrustError> {
-    match std::fs::metadata(path) {
-        Ok(metadata) if metadata.len() > sessions::GLOBAL_CONFIG_BYTES => {
-            Err(ClaudeTrustError::TooLarge(path.to_owned()))
-        }
-        Ok(_) => {
-            let text = std::fs::read_to_string(path).map_err(|source| ClaudeTrustError::Read {
-                path: path.to_owned(),
-                source,
-            })?;
-            serde_json::from_str(&text).map_err(|source| ClaudeTrustError::Parse {
-                path: path.to_owned(),
-                source,
-            })
-        }
+    use std::io::Read as _;
+
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Ok(ClaudeJsonWhole::default())
+            return Ok(ClaudeJsonWhole::default());
         }
-        Err(source) => Err(ClaudeTrustError::Read {
+        Err(source) => {
+            return Err(ClaudeTrustError::Read {
+                path: path.to_owned(),
+                source,
+            });
+        }
+    };
+    let mut bytes = Vec::new();
+    file.take(sessions::GLOBAL_CONFIG_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|source| ClaudeTrustError::Read {
             path: path.to_owned(),
             source,
-        }),
+        })?;
+    if bytes.len() as u64 > sessions::GLOBAL_CONFIG_BYTES {
+        return Err(ClaudeTrustError::TooLarge(path.to_owned()));
     }
+    let text = String::from_utf8(bytes).map_err(|error| ClaudeTrustError::Read {
+        path: path.to_owned(),
+        source: std::io::Error::new(std::io::ErrorKind::InvalidData, error),
+    })?;
+    serde_json::from_str(&text).map_err(|source| ClaudeTrustError::Parse {
+        path: path.to_owned(),
+        source,
+    })
 }
 
 /// Returns the key Claude Code 2.1.323 keeps a folder's record under: the real path of the

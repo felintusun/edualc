@@ -1,0 +1,18 @@
+id: no-format-in-remote-path-join
+language: Rust
+severity: error
+message: "Don't interpolate strings into `.join(format!(...))` in daemon or remote-read handlers"
+note: "Building a filename from an interpolated string risks path traversal if any argument isn't validated at its type boundary. Resolve paths through validated newtypes (`SessionId`, `TaskId`) and `files::confined`."
+files:
+  - "**/host/src/files/read.rs"
+  - "**/host/src/daemon/**"
+rule:
+  all:
+    - pattern: $BASE.join(format!($$$))
+    - not:
+        inside:
+          stopBy: end
+          kind: mod_item
+          has:
+            field: name
+            regex: '^tests$'

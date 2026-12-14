@@ -1,0 +1,27 @@
+id: no-metadata-then-read-toctou
+language: Rust
+severity: error
+message: "Open the file once and check file.metadata() + Read::take() instead of calling metadata(path) followed by reading path"
+note: "Checking metadata(path) and then opening or reading path by name creates a TOCTOU window where the target can be swapped for a symlink or grow past size limits. Open once (with O_NOFOLLOW or files::confined::ConfinedFile) and inspect the opened handle."
+files:
+  - "**/crates/*/src/**"
+rule:
+  kind: function_item
+  all:
+    - has:
+        stopBy: end
+        pattern: std::fs::metadata($P)
+    - has:
+        stopBy: end
+        any:
+          - pattern: std::fs::read_to_string($P)
+          - pattern: std::fs::read($P)
+          - pattern: std::fs::File::open($P)
+          - pattern: File::open($P)
+    - not:
+        inside:
+          stopBy: end
+          kind: mod_item
+          has:
+            field: name
+            regex: '^tests$'

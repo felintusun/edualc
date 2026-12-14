@@ -429,24 +429,34 @@ fn read_saved_at<Program: ProgramSettings>(
 }
 
 fn read_text(path: &Path) -> Result<Option<String>, ProgramDefaultError> {
-    match std::fs::metadata(path) {
-        Ok(metadata) if metadata.len() > SETTINGS_BYTES => {
-            Err(ProgramDefaultError::TooLarge(path.to_path_buf()))
+    use std::io::Read as _;
+
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => {
+            return Err(ProgramDefaultError::Read {
+                path: path.to_path_buf(),
+                source,
+            });
         }
-        Ok(_) => {
-            std::fs::read_to_string(path)
-                .map(Some)
-                .map_err(|source| ProgramDefaultError::Read {
-                    path: path.to_path_buf(),
-                    source,
-                })
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(ProgramDefaultError::Read {
+    };
+    let mut bytes = Vec::new();
+    file.take(SETTINGS_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|source| ProgramDefaultError::Read {
             path: path.to_path_buf(),
             source,
-        }),
+        })?;
+    if bytes.len() as u64 > SETTINGS_BYTES {
+        return Err(ProgramDefaultError::TooLarge(path.to_path_buf()));
     }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|error| ProgramDefaultError::Read {
+            path: path.to_path_buf(),
+            source: std::io::Error::new(std::io::ErrorKind::InvalidData, error),
+        })
 }
 
 /// Reads the settings file at `path`, comments and all; `None` when there is none, or it is

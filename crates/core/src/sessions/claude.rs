@@ -65,19 +65,37 @@ impl ClaudeHome {
     /// Reads `.claude.json`; `None` where it is missing, isn't that file, or doesn't parse,
     /// which is logged.
     pub fn read_global_config(&self) -> Option<crate::external::claude_files::ClaudeJson> {
+        use std::io::Read as _;
+
         let path = &self.global_config;
-        let small = std::fs::metadata(path).is_ok_and(|metadata| {
-            metadata.is_file() && metadata.len() <= super::GLOBAL_CONFIG_BYTES
-        });
-        if !small {
-            return None;
-        }
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
+        let file = match std::fs::File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
             Err(error) => {
                 tracing::warn!(%error, "couldn't read ~/.claude.json");
                 return None;
             }
+        };
+        let is_file = file.metadata().is_ok_and(|metadata| {
+            metadata.is_file() && metadata.len() <= super::GLOBAL_CONFIG_BYTES
+        });
+        if !is_file {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        if let Err(error) = file
+            .take(super::GLOBAL_CONFIG_BYTES + 1)
+            .read_to_end(&mut bytes)
+        {
+            tracing::warn!(%error, "couldn't read ~/.claude.json");
+            return None;
+        }
+        if bytes.len() as u64 > super::GLOBAL_CONFIG_BYTES {
+            return None;
+        }
+        let Ok(text) = String::from_utf8(bytes) else {
+            tracing::warn!("~/.claude.json isn't UTF-8");
+            return None;
         };
         match serde_json::from_str(&text) {
             Ok(claude) => Some(claude),

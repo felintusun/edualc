@@ -1,0 +1,19 @@
+id: no-raw-fs-in-remote-read
+language: Rust
+severity: error
+message: "Remote-facing daemon and read handlers must open files through `files::confined::ConfinedFile` or `sessions::read_lines_from`, not raw `std::fs` calls"
+note: "Raw std::fs calls follow symlinks and skip project confinement and bounded reads. Confine the path in files::confined or sessions instead. Tests are excluded."
+files:
+  - "**/host/src/files/read.rs"
+  - "**/host/src/daemon/**"
+rule:
+  all:
+    - kind: scoped_identifier
+      regex: '^(std::)?fs::(read_to_string|read|metadata|File::open)$'
+    - not:
+        inside:
+          stopBy: end
+          kind: mod_item
+          has:
+            field: name
+            regex: '^tests$'
