@@ -1069,8 +1069,8 @@ pub fn load() -> Result<Settings, Error> {
     Ok(load_at(&Paths::of_user()?)?.into_settings())
 }
 
-/// Makes `change` to the kept settings and writes back the file it is in. Only edualcd calls
-/// this, one change at a time.
+/// Makes `change` to the kept settings and writes back the file it is in. edualcd calls this
+/// for its keys and a window for its own, each under a lock beside `config.toml`.
 ///
 /// # Errors
 ///

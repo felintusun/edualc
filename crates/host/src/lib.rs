@@ -19,3 +19,5 @@ mod usage;
 // crate's (`edualc_core::decode`).
 pub use acp::{ADAPTER_FLAG, TOOL_FLAG, run_adapter, run_tool};
 pub use daemon::{Line, Options, run, run_within};
+// A window watches its own machine's `config.toml` as edualcd watches its own.
+pub use files::watch_file;

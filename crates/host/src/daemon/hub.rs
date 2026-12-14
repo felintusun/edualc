@@ -117,8 +117,14 @@ impl Hub {
         runtime: tokio::runtime::Handle,
         keeper: mpsc::Sender<snapshots::Job>,
         catalog: crate::files::Catalog,
+        config: Option<PathBuf>,
     ) -> Self {
         let mut windows: BTreeMap<WindowId, mpsc::Sender<FromDaemon>> = BTreeMap::new();
+        // The watch ends as this loop does, its channel closing.
+        let (settings_reader, mut settings_read) = mpsc::channel(1);
+        if let Some(file) = config {
+            tokio::spawn(crate::files::reread_settings(file, settings_reader));
+        }
         let mut orders: BTreeMap<HostedId, mpsc::Sender<Command>> = BTreeMap::new();
         let (activity_tx, mut activity_updates) =
             mpsc::unbounded_channel::<(HostedId, SessionActivity)>();
@@ -225,6 +231,12 @@ impl Hub {
                     }
                     // The daemon ends: the sessions' orders close, and each ends.
                     None => break,
+                },
+                Some(read) = settings_read.recv() => {
+                    for outbox in windows.values() {
+                        tell(outbox, FromDaemon::SettingsRead(read.clone())).await;
+                    }
+                    Vec::new()
                 },
                 Some((id, activity)) = activity_updates.recv() => self.set_activity(id, activity),
                 Some((id, session)) = identified_updates.recv() => self.identify(id, session),

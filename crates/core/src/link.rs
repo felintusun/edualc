@@ -215,6 +215,7 @@ impl Inbox {
             }
             FromDaemon::Changed(watched) => Some(Event::Changed(watched)),
             FromDaemon::SettingsNotKept(why) => Some(Event::SettingsNotKept(why)),
+            FromDaemon::SettingsRead(read) => Some(Event::DaemonSettingsRead(read)),
             // A window asks for no join code: `edualcd --pair` and its admin view do.
             FromDaemon::Hello { .. } | FromDaemon::Spawned { .. } | FromDaemon::Invited { .. } => {
                 None

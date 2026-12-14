@@ -17,7 +17,7 @@ use tokio::time::Instant;
 
 use crate::ipc::{self, FromDaemon, ToDaemon};
 use crate::sessions::ClaudeHome;
-use crate::{files, snapshots};
+use crate::{files, settings, snapshots};
 
 use connection::{Shared, WindowId, window, window_over};
 use hub::Hub;
@@ -225,12 +225,20 @@ impl Actors {
             snapshots::home().map(|home| tokio::spawn(snapshots::keep(home, claude.clone(), jobs)));
         let (catalog, catalog_queries) = mpsc::channel(QUEUE);
         tokio::spawn(files::keep_catalog(catalog_queries));
+        let config = match settings::config_file() {
+            Ok(file) => Some(file),
+            Err(error) => {
+                tracing::warn!(%error, "changes to config.toml go unnoticed");
+                None
+            }
+        };
         let hub_task = tokio::spawn(Hub::default().event_loop(
             requests,
             running,
             tokio::runtime::Handle::current(),
             keeper.clone(),
             catalog.clone(),
+            config,
         ));
         let (settings_keeper, settings_changes) = mpsc::channel(QUEUE);
         tokio::spawn(files::keep_settings(settings_changes));
@@ -1193,6 +1201,7 @@ mod tests {
             tokio::runtime::Handle::current(),
             no_keeper(),
             mpsc::channel(8).0,
+            None,
         ));
         let (outbox, mut told) = mpsc::channel(8);
         hub.send(ToHub::Joined {
@@ -1216,6 +1225,7 @@ mod tests {
             tokio::runtime::Handle::current(),
             no_keeper(),
             mpsc::channel(8).0,
+            None,
         ));
         let mut heard = Vec::new();
         for window in [WindowId(1), WindowId(2)] {

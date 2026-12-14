@@ -79,6 +79,42 @@ pub async fn watch(home: ClaudeHome, mut orders: mpsc::Receiver<Order>, outbox: 
     }
 }
 
+/// Tells `changed` each time `file` is made, written, replaced or removed, until `changed`
+/// closes. We watch its folder, so a file replaced by a rename over it is seen too.
+pub async fn watch_file(file: PathBuf, changed: mpsc::Sender<()>) {
+    let (noticing, mut noticed) = mpsc::channel(QUEUE);
+    // `_ending` is held until this returns, which ends the thread that reads what is noticed.
+    let (kernel, _ending) = match Kernel::start(noticing) {
+        Ok(started) => started,
+        Err(error) => {
+            tracing::warn!(%error, file = %file.display(), "changes to the file go unnoticed");
+            return;
+        }
+    };
+    let mut watches = Watches::new(kernel);
+    let goal = file.parent().map_or_default(Path::to_path_buf);
+    watches.watch(Watched::new(), Watch::new(goal, Some(file)));
+    let mut retrying = tokio::time::interval(RETRY);
+    retrying.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        let misplaced = watches.misplaced();
+        let told = tokio::select! {
+            () = changed.closed() => return,
+            batch = noticed.recv() => {
+                let Some(batch) = batch else {
+                    tracing::warn!("stopped noticing changes to a file");
+                    return;
+                };
+                watches.noticed(&batch)
+            },
+            _ = retrying.tick(), if misplaced => watches.retried(),
+        };
+        if !told.is_empty() && changed.send(()).await.is_err() {
+            return;
+        }
+    }
+}
+
 /// Batches of watches noticed and waiting for the actor.
 const QUEUE: usize = 64;
 /// The watch descriptor inotify tells its queue's overflow on (`IN_Q_OVERFLOW`).
@@ -921,6 +957,36 @@ mod tests {
         assert!(matches!(first, Some(FromDaemon::Changed(it)) if it == watched));
         drop((orders, told));
         actor.await.expect("the actor ended");
+        std::fs::remove_dir_all(&dir).expect("the scratch folder goes");
+    }
+
+    #[tokio::test]
+    async fn a_file_replaced_in_a_folder_made_later_is_told() {
+        let dir = std::env::temp_dir().join(format!("edualc-file-told-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        let folder = dir.join("edualc");
+        let file = folder.join("config.toml");
+        let (changed, mut told) = mpsc::channel(8);
+        let actor = tokio::spawn(watch_file(file.clone(), changed));
+        // On the test's one thread, the actor runs here until it waits, its watch placed.
+        tokio::task::yield_now().await;
+        // The timeout only fails a run that would hang; the test waits on nothing else.
+        let next = async |told: &mut mpsc::Receiver<()>| {
+            tokio::time::timeout(Duration::from_secs(10), told.recv())
+                .await
+                .expect("told within 10 s")
+        };
+
+        // Told as the folder comes, then of the file as an editor writes it: beside it, and
+        // renamed over it.
+        std::fs::create_dir(&folder).expect("the folder made");
+        assert_eq!(next(&mut told).await, Some(()));
+        let staged = folder.join("config.toml.new");
+        std::fs::write(&staged, "look = \"nord\"\n").expect("staged");
+        std::fs::rename(&staged, &file).expect("renamed over it");
+        assert_eq!(next(&mut told).await, Some(()));
+        drop(told);
+        actor.await.expect("the watch ended");
         std::fs::remove_dir_all(&dir).expect("the scratch folder goes");
     }
 

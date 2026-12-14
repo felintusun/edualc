@@ -129,6 +129,8 @@ struct Open {
     /// Held until it closes.
     _window: generated::AppWindow,
     link: Link,
+    /// Ends the watch on this machine's `config.toml` as it is dropped.
+    _watching: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 /// Opens the first window, on `connected`, and keeps the windows from then on: it opens those
@@ -242,11 +244,13 @@ fn open(
     windows: Windows,
 ) -> Result<Open, Error> {
     let connect::Connected { line, greeting } = connected;
+    let reached = opener.lines.reached(opener.claude.as_ref());
+    let paired = matches!(reached, app::Reached::Paired(_));
     let desktop = app::Desktop::of(
         &greeting,
         opener.text_size,
         crate::seat::finds_windows(),
-        opener.lines.reached(opener.claude.as_ref()),
+        reached,
         std::env::var_os("PATH")
             .map_or_else(Vec::new, |path| crate::editor::Editor::found_on(&path)),
         app::SpeechTools {
@@ -262,6 +266,27 @@ fn open(
     } = connect::run(line)?;
     let window = generated::AppWindow::new()?;
     ui::wire(&window, &events);
+    // A window on another machine takes its own keys from this machine's `config.toml`, and
+    // watches it. One on edualcd's machine has them from edualcd, which watches the same file.
+    let watching = paired.then(|| watch_config(events.clone())).flatten();
+    let here = paired.then(|| crate::settings::load().map_err(|error| error.to_string()));
+    let settings = match (greeting.settings, here) {
+        (Ok(mut settings), Some(Ok(here))) => {
+            settings.take_window_keys(&here);
+            Ok(settings)
+        }
+        // What one side couldn't read leaves the other as read, and is told once the app runs.
+        (settings, Some(here)) => {
+            if events
+                .send_blocking(app::Event::WindowSettingsRead(here))
+                .is_err()
+            {
+                tracing::debug!("the window's events ended before it opened");
+            }
+            settings
+        }
+        (settings, None) => settings,
+    };
     let key = windows.key;
     let frontend = ui::SlintFrontend::new(
         window.clone_strong(),
@@ -269,11 +294,6 @@ fn open(
         events.clone(),
         windows,
     );
-    let settings = greeting.settings.and_then(|mut settings| {
-        let here = crate::settings::load().map_err(|error| error.to_string())?;
-        settings.take_window_keys(&here);
-        Ok(settings)
-    });
     let mut app = app::App::new(
         frontend,
         events,
@@ -304,5 +324,52 @@ fn open(
         key,
         _window: window,
         link,
+        _watching: watching,
     })
+}
+
+/// Reads this machine's settings anew for the window each time its `config.toml` changes, on a
+/// thread of its own, until the sender returned is dropped.
+fn watch_config(
+    events: async_channel::Sender<app::Event>,
+) -> Option<tokio::sync::oneshot::Sender<()>> {
+    let file = match crate::settings::config_file() {
+        Ok(file) => file,
+        Err(error) => {
+            tracing::warn!(%error, "changes to config.toml go unnoticed");
+            return None;
+        }
+    };
+    let (watching, ended) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        match tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(runtime) => runtime.block_on(follow_config(file, &events, ended)),
+            Err(error) => tracing::warn!(%error, "changes to config.toml go unnoticed"),
+        }
+    });
+    Some(watching)
+}
+
+async fn follow_config(
+    file: std::path::PathBuf,
+    events: &async_channel::Sender<app::Event>,
+    mut ended: tokio::sync::oneshot::Receiver<()>,
+) {
+    let (changed, mut told) = tokio::sync::mpsc::channel(1);
+    let mut watch = std::pin::pin!(edualc_host::watch_file(file, changed));
+    loop {
+        tokio::select! {
+            () = &mut watch => return,
+            _ = &mut ended => return,
+            Some(()) = told.recv() => {
+                let read = crate::settings::load().map_err(|error| error.to_string());
+                if events.send(app::Event::WindowSettingsRead(read)).await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
 }

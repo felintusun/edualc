@@ -18,7 +18,7 @@ pub(crate) use claude_trust::{ClaudeTrustError, trust_for_claude_code, trusted_f
 pub(crate) use defaults::{DefaultChange, keep_program_defaults, read_program_defaults};
 pub use read::answer;
 pub(crate) use read::{typed_folder, worked_in};
-pub use watch::{Order, watch};
+pub use watch::{Order, watch, watch_file};
 
 use crate::ipc::FromDaemon;
 use crate::settings;
@@ -58,6 +58,31 @@ pub(crate) fn remove(path: &Path) {
         && error.kind() != std::io::ErrorKind::NotFound
     {
         tracing::debug!(%error, path = %path.display(), "a file of edualc's stays");
+    }
+}
+
+/// Reads the settings anew each time `config` changes, and sends what was read to `read` until
+/// it closes.
+pub(crate) async fn reread_settings(
+    config: std::path::PathBuf,
+    read: mpsc::Sender<Result<settings::Settings, String>>,
+) {
+    let (changed, mut told) = mpsc::channel(1);
+    let mut watching = std::pin::pin!(watch_file(config, changed));
+    loop {
+        tokio::select! {
+            () = read.closed() => return,
+            () = &mut watching => return,
+            Some(()) = told.recv() => {
+                let settings = match tokio::task::spawn_blocking(settings::load).await {
+                    Ok(loaded) => loaded.map_err(|error| error.to_string()),
+                    Err(error) => Err(error.to_string()),
+                };
+                if read.send(settings).await.is_err() {
+                    return;
+                }
+            }
+        }
     }
 }
 

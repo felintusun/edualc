@@ -213,6 +213,7 @@ impl Connected {
                     | FromDaemon::ClaudeTrust { .. }
                     | FromDaemon::OverviewChunk { .. }
                     | FromDaemon::SettingsNotKept(_)
+                    | FromDaemon::SettingsRead(_)
                     | FromDaemon::Created { .. }
                     | FromDaemon::TurnChanged { .. }
                     | FromDaemon::Spawned { .. }

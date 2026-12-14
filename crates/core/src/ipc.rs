@@ -730,6 +730,8 @@ pub enum FromDaemon {
     Changed(Watched),
     /// Why a `ChangeSettings` couldn't be kept, for you to put right.
     SettingsNotKept(String),
+    /// The settings read anew after their files changed, or why they can't be read now.
+    SettingsRead(Result<Settings, String>),
     /// Whether the keyring holds an Anthropic API key, or why that couldn't be told.
     ApiKeyStored {
         request: ActId,

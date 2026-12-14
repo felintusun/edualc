@@ -833,6 +833,7 @@ fn spawn_in_daemon(
             | FromDaemon::Lines { .. }
             | FromDaemon::Changed(_)
             | FromDaemon::SettingsNotKept(_)
+            | FromDaemon::SettingsRead(_)
             | FromDaemon::ApiKeyStored { .. }
             | FromDaemon::Created { .. }
             | FromDaemon::TurnChanged { .. }

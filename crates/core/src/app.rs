@@ -231,6 +231,11 @@ pub enum Event {
     },
     /// A change to the settings wasn't kept, and why.
     SettingsNotKept(String),
+    /// edualcd read its settings anew, or couldn't.
+    DaemonSettingsRead(Result<Settings, String>),
+    /// The window's machine's settings were read anew after `config.toml` changed, or couldn't
+    /// be.
+    WindowSettingsRead(Result<Settings, String>),
     /// A program's usage, as the usage panel asked for it.
     ProviderUsageRead {
         backend: provider::Backend,
@@ -1530,62 +1535,10 @@ impl<F: Frontend> App<F> {
                 (Settings::default(), Some(problem))
             }
         };
-        let projects_dir = settings
-            .effective_projects_dir()
-            .map_or_default(|dir| dir.to_string_lossy().into_owned());
-        view.set_text_size(desktop_text_size * settings.scale());
-        view.set_zoom_percent(settings.zoom_percent);
-        view.set_composer_height(settings.composer_height_px);
-        view.set_new_projects_in(&projects_dir);
-        view.set_new_project_parent(&projects_dir);
-        view.set_look(settings.look);
-        view.set_appearance(settings.appearance);
-        view.set_send_key(settings.send_with);
-        view.set_peer_messages(settings.peer_messages);
-        view.set_notifications(settings.notifications);
-        view.set_han_language(settings.han_language());
-        let editor_choices =
-            open_in::Choices::reached(&found_editors, settings.editor.as_ref(), &reached);
-        view.set_editors(&editor_choices.offered, editor_choices.chosen);
         match &reached {
             Reached::ThisMachine(_) => {}
             Reached::Paired(name) => view.set_machine(&name.to_string()),
         }
-        view.set_tts_enabled(settings.tts_enabled);
-        view.set_tts_auto_read(settings.tts_auto_read);
-        view.set_tts_reply_in_language(settings.tts_reply_in_language);
-        view.set_tts_voice(settings.tts_voice().unwrap_or(""));
-        view.set_tts_command(settings.tts_command().unwrap_or(""));
-        let tts_choices =
-            speech::Choices::of(&found_tts, settings.tts_engine, settings.tts_command());
-        let tts_engine = tts_choices
-            .chosen
-            .and_then(|index| tts_choices.offered.get(index).copied());
-        let tts_languages = crate::tts::SpeechLanguage::for_tts_engine(tts_engine);
-        let tts_language = if tts_languages.contains(&settings.tts_language) {
-            settings.tts_language
-        } else {
-            crate::tts::SpeechLanguage::Auto
-        };
-        view.set_tts_language(tts_languages, tts_language);
-        view.set_tts_engines(&tts_choices.offered, tts_choices.chosen);
-        view.set_stt_enabled(settings.stt_enabled);
-        view.set_stt_language(settings.stt_language);
-        view.set_stt_domain(settings.stt_domain);
-        if let Some(folder) = cwd.as_deref() {
-            let name = folder.file_name().map_or_else(
-                || folder.display().to_string(),
-                |n| n.to_string_lossy().into_owned(),
-            );
-            let topic = settings.stt_project_topic(folder).unwrap_or("");
-            view.set_stt_project_topic(&name, topic);
-        }
-        view.set_stt_command(settings.stt_command().unwrap_or(""));
-        let stt_choices =
-            speech::SttChoices::of(&found_stt, settings.stt_engine, settings.stt_command());
-        view.set_stt_engines(&stt_choices.offered, stt_choices.chosen);
-        view.set_allow_model_downloads(settings.allow_model_downloads);
-        view.refresh_speech_models();
         let location = match cwd {
             Some(cwd) => Location::Session(cwd),
             None => Location::Start,
@@ -1600,7 +1553,7 @@ impl<F: Frontend> App<F> {
         let program_defaults = ProgramDefaultsPanel::new(&available_backends);
         view.set_program_defaults(&program_defaults.entries);
         view.set_installed(&available_backends);
-        Self {
+        let mut app = Self {
             view,
             images: images::Images::start(events.clone()),
             events,
@@ -1690,7 +1643,106 @@ impl<F: Frontend> App<F> {
             limit_reset: Repeat::default(),
             heard: web_time::Instant::now(),
             redraw: Redraw::default(),
+        };
+        app.show_settings();
+        app
+    }
+
+    /// Shows the settings as they are now, everywhere they are shown.
+    fn show_settings(&mut self) {
+        let settings = &self.settings;
+        let view = &mut self.view;
+        let projects_dir = settings
+            .effective_projects_dir()
+            .map_or_default(|dir| dir.to_string_lossy().into_owned());
+        view.set_text_size(self.desktop_text_size * settings.scale());
+        view.set_zoom_percent(settings.zoom_percent);
+        view.set_composer_height(settings.composer_height_px);
+        view.set_new_projects_in(&projects_dir);
+        view.set_new_project_parent(&projects_dir);
+        view.set_look(settings.look);
+        view.set_appearance(settings.appearance);
+        view.set_send_key(settings.send_with);
+        view.set_peer_messages(settings.peer_messages);
+        view.set_notifications(settings.notifications);
+        view.set_han_language(settings.han_language());
+        let editor_choices =
+            open_in::Choices::reached(&self.found_editors, settings.editor.as_ref(), &self.reached);
+        view.set_editors(&editor_choices.offered, editor_choices.chosen);
+        view.set_tts_enabled(settings.tts_enabled);
+        view.set_tts_auto_read(settings.tts_auto_read);
+        view.set_tts_reply_in_language(settings.tts_reply_in_language);
+        view.set_tts_voice(settings.tts_voice().unwrap_or(""));
+        view.set_tts_command(settings.tts_command().unwrap_or(""));
+        let tts_choices =
+            speech::Choices::of(&self.found_tts, settings.tts_engine, settings.tts_command());
+        let tts_engine = tts_choices
+            .chosen
+            .and_then(|index| tts_choices.offered.get(index).copied());
+        let tts_languages = crate::tts::SpeechLanguage::for_tts_engine(tts_engine);
+        let tts_language = if tts_languages.contains(&settings.tts_language) {
+            settings.tts_language
+        } else {
+            crate::tts::SpeechLanguage::Auto
+        };
+        view.set_tts_language(tts_languages, tts_language);
+        view.set_tts_engines(&tts_choices.offered, tts_choices.chosen);
+        view.set_stt_enabled(settings.stt_enabled);
+        view.set_stt_language(settings.stt_language);
+        view.set_stt_domain(settings.stt_domain);
+        view.set_stt_command(settings.stt_command().unwrap_or(""));
+        let stt_choices =
+            speech::SttChoices::of(&self.found_stt, settings.stt_engine, settings.stt_command());
+        view.set_stt_engines(&stt_choices.offered, stt_choices.chosen);
+        view.set_allow_model_downloads(settings.allow_model_downloads);
+        view.refresh_speech_models();
+        self.sync_stt_project_topic();
+    }
+
+    /// Takes the settings edualcd read anew. A window on another machine keeps its own keys as
+    /// it has them.
+    fn daemon_settings_read(&mut self, read: Result<Settings, String>) {
+        match read {
+            Ok(mut settings) => {
+                match self.reached {
+                    Reached::ThisMachine(_) => {}
+                    Reached::Paired(_) => settings.take_window_keys(&self.settings),
+                }
+                self.settings_now(settings);
+            }
+            Err(problem) => self.settings_unreadable(&problem),
         }
+    }
+
+    /// Takes the window's keys from its machine's settings read anew.
+    fn window_settings_read(&mut self, read: Result<Settings, String>) {
+        match read {
+            Ok(here) => {
+                let mut settings = self.settings.clone();
+                settings.take_window_keys(&here);
+                self.settings_now(settings);
+            }
+            Err(problem) => self.settings_unreadable(&problem),
+        }
+    }
+
+    /// Shows `settings` if they differ from those shown: a window hears back each change it
+    /// keeps.
+    fn settings_now(&mut self, settings: Settings) {
+        if settings == self.settings {
+            return;
+        }
+        self.settings = settings;
+        self.show_settings();
+        self.refresh_overview();
+        self.redraw = Redraw::everything();
+    }
+
+    /// Keeps the last settings that could be read, until the file is put right.
+    fn settings_unreadable(&mut self, problem: &str) {
+        self.chat.error(format!(
+            "{problem}\nThe window keeps the settings it read last until the file is put right."
+        ));
     }
 
     /// Opens the first session when given a folder or `--resume`, or starts on the start page.
@@ -1951,6 +2003,8 @@ impl<F: Frontend> App<F> {
                 self.chat
                     .error(format!("A change to your settings wasn't kept: {why}"));
             }
+            Event::DaemonSettingsRead(read) => self.daemon_settings_read(read),
+            Event::WindowSettingsRead(read) => self.window_settings_read(read),
             Event::ProviderUsageRead { backend, usage } => {
                 self.provider_usage_read(backend, usage);
             }
@@ -6078,6 +6132,54 @@ mod tests {
         test.drain_seats();
         test.send(Event::Action(Action::OpenInEditor));
         assert_eq!(test.drain_seats(), []);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_window_on_a_paired_machine_keeps_its_own_keys_as_edualcds_settings_change() {
+        let mut test = TestApp::start_on(
+            None,
+            Settings::default(),
+            Vec::new(),
+            Reached::Paired(MachineName::from("desktop".to_owned())),
+        );
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        let mut here = Settings::default();
+        here.apply(settings::Change::Look(settings::Look::Nord));
+        test.send(Event::WindowSettingsRead(Ok(here)));
+        assert_eq!(test.app.settings.look, settings::Look::Nord);
+
+        let mut theirs = Settings::default();
+        theirs.apply(settings::Change::Look(settings::Look::Plain));
+        theirs.apply(settings::Change::Trust(PathBuf::from("/work/app")));
+        test.send(Event::DaemonSettingsRead(Ok(theirs)));
+        assert_eq!(test.app.settings.look, settings::Look::Nord);
+        assert_eq!(
+            test.app.settings.trusted_folders,
+            [PathBuf::from("/work/app")]
+        );
+
+        test.send(Event::WindowSettingsRead(Err(
+            "config.toml isn't TOML".to_owned()
+        )));
+        test.send(Event::DaemonSettingsRead(Err("nor theirs".to_owned())));
+        assert_eq!(test.app.settings.look, settings::Look::Nord);
+        assert_eq!(
+            test.app.settings.trusted_folders,
+            [PathBuf::from("/work/app")]
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_window_on_edualcds_machine_takes_all_that_edualcd_read() {
+        let mut test = TestApp::start(None, Settings::default());
+        test.app.begin(Vec::new(), Vec::new(), None, None, None);
+        let mut read = Settings::default();
+        read.apply(settings::Change::Look(settings::Look::Plain));
+        read.apply(settings::Change::ZoomPercent(130));
+        test.send(Event::DaemonSettingsRead(Ok(read.clone())));
+        assert_eq!(test.app.settings, read);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
