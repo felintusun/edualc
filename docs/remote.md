@@ -73,8 +73,10 @@ device of its own, with a token of its own:
   window to pair with where typing the address is too much. The window and edualcd check it with
   SPAKE2, which shows neither side the code: each then proves the key it gave over the
   certificate the window saw, so no one between them can pass the exchange along, and the
-  window pins that certificate. A wrong code is spent; after 3 wrong ones in a row, edualcd
-  voids every code and makes none for 15 minutes. Either code of one `--pair` is taken once.
+  window pins that certificate. One device at a time pairs with a code. A wrong code is spent,
+  and so is a code whose device goes away before its proof; after 3 of these in a row, edualcd
+  voids every code, makes none for 15 minutes, and checks no proof meanwhile. Either code of one
+  `--pair` is taken once.
 - A device joins by showing the code, with a name: its host's for a window, "Android" for the
   app, the browser's platform for the page. edualcd answers with the device's id and a new token,
   and keeps them in `devices.json` in its folder. The window keeps them with the edualcds it

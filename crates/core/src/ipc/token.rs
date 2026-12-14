@@ -220,7 +220,8 @@ pub enum PairOutcome {
     Joined { proof: PairProof, joined: Joined },
     /// The window's proof didn't hold: the code was wrong, and is spent.
     WrongCode,
-    /// The window's proof held, but the code ran out meanwhile, or the device wasn't kept.
+    /// The proof wasn't checked, as the code ran out or pairing was blocked meanwhile; or it
+    /// held, but the device wasn't kept.
     Refused(PairRefused),
 }
 

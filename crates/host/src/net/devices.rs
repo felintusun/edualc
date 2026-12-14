@@ -9,17 +9,18 @@ use tokio::time::Instant;
 use zeroize::Zeroizing;
 
 use crate::ipc::pairing::Fingerprint;
+use crate::ipc::pake::Answering;
 use crate::ipc::{
     Auth, Device, DeviceId, DeviceName, DevicesRefused, Invited, Join, JoinCode, Joined, PROTOCOL,
-    PairRefused, ShortCode, Slot, Token, Unkept,
+    PairOutcome, PairProof, PairRefused, ShortCode, Slot, Token, Unkept,
 };
 
 /// How long a join code is taken after it is made.
 const CODE_LASTS: Duration = Duration::from_secs(5 * 60);
 /// The most join codes waiting at once: the oldest makes room for a new one.
 const MOST_CODES: usize = 8;
-/// Wrong short codes in a row after which none is taken or made for [`BLOCKED_FOR`]: each is a
-/// guess at one code's words, one in 60 million.
+/// Wrong short codes in a row, a pairing left before its proof counted as one, after which none
+/// is taken or made for [`BLOCKED_FOR`]: each is a guess at one code's words, one in 60 million.
 const MOST_WRONG: u8 = 3;
 const BLOCKED_FOR: Duration = Duration::from_secs(15 * 60);
 /// Random bytes in a join code, and in a device's token.
@@ -44,6 +45,69 @@ impl Kept {
     }
 }
 
+/// A short code claimed by one device that pairs with it; no other device pairs with it
+/// meanwhile. Dropped before the keeper checked the device's proof, the code is spent and
+/// counted as a wrong one.
+#[derive(Debug)]
+pub(crate) struct Claim {
+    pairing: PairingId,
+    code: ShortCode,
+    keeper: mpsc::Sender<Ask>,
+}
+
+impl Claim {
+    /// Returns the code claimed, which the device's proof must be made with.
+    pub(crate) const fn code(&self) -> &ShortCode {
+        &self.code
+    }
+
+    /// Has the keeper check the device's `proof`, unless pairing is blocked or the code has
+    /// run out meanwhile, and returns edualcd's last word to the device: the device `name` is
+    /// now, if its proof holds; if not, the code is spent and counted as wrong.
+    pub(crate) async fn prove(
+        self,
+        answering: Answering,
+        proof: PairProof,
+        name: DeviceName,
+    ) -> PairOutcome {
+        let (reply, answer) = oneshot::channel();
+        let ask = Ask::Prove {
+            pairing: self.pairing,
+            answering,
+            proof,
+            name,
+            reply,
+        };
+        if self.keeper.send(ask).await.is_err() {
+            return PairOutcome::Refused(PairRefused::NotKept);
+        }
+        answer
+            .await
+            .unwrap_or(PairOutcome::Refused(PairRefused::NotKept))
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // The keeper takes this only for a pairing not proved yet: one that was is no longer
+        // claimed by then, as the keeper reads its asks in turn.
+        let pairing = self.pairing;
+        if self.keeper.try_send(Ask::Abandoned { pairing }).is_err() {
+            tracing::warn!("a pairing left, untold: its code stays claimed until it runs out");
+        }
+    }
+}
+
+/// The keeper's id for one device's claim on a short code.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct PairingId(u64);
+
+impl PairingId {
+    const fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+}
+
 #[derive(Debug)]
 enum Ask {
     Admit {
@@ -56,17 +120,19 @@ enum Ask {
         join: Join,
         reply: oneshot::Sender<Option<Joined>>,
     },
-    Code {
+    Claim {
         slot: Slot,
-        reply: oneshot::Sender<Result<ShortCode, PairRefused>>,
+        reply: oneshot::Sender<Result<(PairingId, ShortCode), PairRefused>>,
     },
-    Wrong {
-        code: ShortCode,
-    },
-    Paired {
-        code: ShortCode,
+    Prove {
+        pairing: PairingId,
+        answering: Answering,
+        proof: PairProof,
         name: DeviceName,
-        reply: oneshot::Sender<Result<Joined, PairRefused>>,
+        reply: oneshot::Sender<PairOutcome>,
+    },
+    Abandoned {
+        pairing: PairingId,
     },
     Invite {
         reply: oneshot::Sender<Result<Invited, DevicesRefused>>,
@@ -117,36 +183,24 @@ impl Devices {
         answer.await.ok().flatten()
     }
 
-    /// Returns the short code waiting in `slot`, for a device that pairs with it.
-    pub(crate) async fn code(&self, slot: Slot) -> Result<ShortCode, PairRefused> {
+    /// Claims the short code waiting in `slot` for one device that pairs with it.
+    ///
+    /// # Errors
+    ///
+    /// Refuses it while pairing is blocked, and if no code waits in `slot` or another device
+    /// is pairing with it.
+    pub(crate) async fn claim(&self, slot: Slot) -> Result<Claim, PairRefused> {
         let (reply, answer) = oneshot::channel();
         self.0
-            .send(Ask::Code { slot, reply })
+            .send(Ask::Claim { slot, reply })
             .await
             .map_err(|_stopped| PairRefused::NotKept)?;
-        answer.await.map_err(|_stopped| PairRefused::NotKept)?
-    }
-
-    /// Spends `code`, which a device got wrong, and counts it against the codes to come.
-    pub(crate) async fn wrong(&self, code: ShortCode) {
-        if self.0.send(Ask::Wrong { code }).await.is_err() {
-            tracing::debug!("a wrong code told to a keeper of devices that has stopped");
-        }
-    }
-
-    /// Takes `code`, once, for the device `name`, which proved it knows it, and returns the
-    /// device's id and token.
-    pub(crate) async fn paired(
-        &self,
-        code: ShortCode,
-        name: DeviceName,
-    ) -> Result<Joined, PairRefused> {
-        let (reply, answer) = oneshot::channel();
-        self.0
-            .send(Ask::Paired { code, name, reply })
-            .await
-            .map_err(|_stopped| PairRefused::NotKept)?;
-        answer.await.map_err(|_stopped| PairRefused::NotKept)?
+        let (pairing, code) = answer.await.map_err(|_stopped| PairRefused::NotKept)??;
+        Ok(Claim {
+            pairing,
+            code,
+            keeper: self.0.clone(),
+        })
     }
 
     /// Makes a join code.
@@ -234,6 +288,7 @@ struct Keeper {
     /// Oldest first.
     codes: Vec<Waiting>,
     guard: Guard,
+    last_pairing: PairingId,
 }
 
 /// The codes of one invitation, either of which a device joins with once, and until when.
@@ -242,6 +297,8 @@ struct Waiting {
     code: JoinCode,
     short: ShortCode,
     until: Instant,
+    /// The device pairing with the short code now, if one is.
+    pairing: Option<PairingId>,
 }
 
 /// Whether short codes are taken, after how many wrong ones in a row.
@@ -278,6 +335,7 @@ impl Keeper {
             lines: std::collections::BTreeMap::new(),
             codes: Vec::new(),
             guard: Guard::Taking { wrong: 0 },
+            last_pairing: PairingId::default(),
         }
     }
 
@@ -292,9 +350,15 @@ impl Keeper {
                     reply,
                 } => answer(reply, self.admit(&auth, protocol, fingerprint)),
                 Ask::Join { join, reply } => answer(reply, self.join(join, now)),
-                Ask::Code { slot, reply } => answer(reply, self.code(slot, now)),
-                Ask::Wrong { code } => self.wrong(&code, now),
-                Ask::Paired { code, name, reply } => answer(reply, self.paired(&code, &name, now)),
+                Ask::Claim { slot, reply } => answer(reply, self.claim(slot, now)),
+                Ask::Prove {
+                    pairing,
+                    answering,
+                    proof,
+                    name,
+                    reply,
+                } => answer(reply, self.prove(pairing, answering, proof, &name, now)),
+                Ask::Abandoned { pairing } => self.abandoned(pairing, now),
                 Ask::Invite { reply } => answer(reply, self.invite(now)),
                 Ask::List { reply } => answer(reply, self.list()),
                 Ask::Forget { device, reply } => answer(reply, self.forget(device)),
@@ -338,17 +402,76 @@ impl Keeper {
         Some(joined)
     }
 
-    /// Returns the short code waiting in `slot`.
-    fn code(&mut self, slot: Slot, now: Instant) -> Result<ShortCode, PairRefused> {
+    /// Claims the short code waiting in `slot`, which no other device is pairing with, and
+    /// returns it with the claim's id.
+    fn claim(&mut self, slot: Slot, now: Instant) -> Result<(PairingId, ShortCode), PairRefused> {
         if self.guard.blocked(now).is_some() {
             return Err(PairRefused::Blocked);
         }
         self.expire(now);
-        self.codes
+        let waiting = self
+            .codes
+            .iter_mut()
+            .find(|waiting| waiting.short.slot() == slot && waiting.pairing.is_none())
+            .ok_or(PairRefused::NoCode)?;
+        self.last_pairing = self.last_pairing.next();
+        waiting.pairing = Some(self.last_pairing);
+        Ok((self.last_pairing, waiting.short.clone()))
+    }
+
+    /// Checks the proof of the device that claimed a code as `pairing`, unless pairing is
+    /// blocked or the code ran out, and keeps the device `name` if it holds.
+    fn prove(
+        &mut self,
+        pairing: PairingId,
+        answering: Answering,
+        proof: PairProof,
+        name: &DeviceName,
+        now: Instant,
+    ) -> PairOutcome {
+        if self.guard.blocked(now).is_some() {
+            return PairOutcome::Refused(PairRefused::Blocked);
+        }
+        self.expire(now);
+        let Some((claimed, code)) = self
+            .codes
             .iter()
-            .find(|waiting| waiting.short.slot() == slot)
-            .map(|waiting| waiting.short.clone())
-            .ok_or(PairRefused::NoCode)
+            .enumerate()
+            .find(|(_, waiting)| waiting.pairing == Some(pairing))
+            .map(|(claimed, waiting)| (claimed, waiting.short.clone()))
+        else {
+            return PairOutcome::Refused(PairRefused::NoCode);
+        };
+        let Some(proof) = answering.check(proof) else {
+            self.wrong(&code, now);
+            return PairOutcome::WrongCode;
+        };
+        match self.keep(name) {
+            Some(joined) => {
+                self.taken(claimed);
+                PairOutcome::Joined { proof, joined }
+            }
+            None => {
+                // The code stays good: the device may pair again with it.
+                if let Some(waiting) = self.codes.get_mut(claimed) {
+                    waiting.pairing = None;
+                }
+                PairOutcome::Refused(PairRefused::NotKept)
+            }
+        }
+    }
+
+    /// Spends the code claimed as `pairing`, if it still is, as a wrong one: its device went
+    /// away before its proof.
+    fn abandoned(&mut self, pairing: PairingId, now: Instant) {
+        let claimed = self
+            .codes
+            .iter()
+            .find(|waiting| waiting.pairing == Some(pairing))
+            .map(|waiting| waiting.short.clone());
+        if let Some(code) = claimed {
+            self.wrong(&code, now);
+        }
     }
 
     /// Spends `code`, which a device got wrong; after [`MOST_WRONG`] in a row, every code and
@@ -375,27 +498,6 @@ impl Keeper {
             self.guard = Guard::Taking { wrong };
             tracing::info!(wrong, "a device tried a wrong code, which is spent");
         }
-    }
-
-    /// Takes `code`, which a device proved it knows, and keeps the device `name`.
-    fn paired(
-        &mut self,
-        code: &ShortCode,
-        name: &DeviceName,
-        now: Instant,
-    ) -> Result<Joined, PairRefused> {
-        if self.guard.blocked(now).is_some() {
-            return Err(PairRefused::Blocked);
-        }
-        self.expire(now);
-        let taken = self
-            .codes
-            .iter()
-            .position(|waiting| waiting.short == *code)
-            .ok_or(PairRefused::NoCode)?;
-        let joined = self.keep(name).ok_or(PairRefused::NotKept)?;
-        self.taken(taken);
-        Ok(joined)
     }
 
     /// Drops the codes past their time at `now`.
@@ -472,6 +574,7 @@ impl Keeper {
             code: code.clone(),
             short: short.clone(),
             until: now + CODE_LASTS,
+            pairing: None,
         });
         Ok(Invited {
             code,
@@ -586,6 +689,8 @@ impl Drop for Scratch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ipc::PairAnswer;
+    use crate::ipc::pake::Exchange;
 
     fn fingerprint() -> Fingerprint {
         Fingerprint::of(b"edualcd's certificate")
@@ -633,13 +738,42 @@ mod tests {
         DeviceName::parse("laptop").expect("a name")
     }
 
-    /// Pairs the device `laptop` with `code`, as a line does once the device proved it.
-    fn pair_laptop(
-        keeper: &mut Keeper,
-        code: &ShortCode,
-        now: Instant,
-    ) -> Result<Joined, PairRefused> {
-        keeper.paired(code, &laptop(), now)
+    /// Returns edualcd's side of an exchange with the code `claimed`, and the proof of a window
+    /// that tried `tried`.
+    fn proved(claimed: &ShortCode, tried: &ShortCode) -> (Answering, PairProof) {
+        let (window, message) = Exchange::window(tried);
+        let (answering, answer) =
+            Answering::start(claimed, &message, fingerprint()).expect("an answer");
+        let PairAnswer::Go(theirs) = answer else {
+            panic!("refused: {answer:?}");
+        };
+        let key = window.finish(&theirs).expect("a key");
+        (answering, key.window_proof(fingerprint()))
+    }
+
+    /// Pairs the device `laptop` that tried the code `tried`, as a line does: it claims the
+    /// code in `tried`'s slot, and the keeper checks the device's proof.
+    fn pair_laptop(keeper: &mut Keeper, tried: &ShortCode, now: Instant) -> PairOutcome {
+        let (pairing, claimed) = match keeper.claim(tried.slot(), now) {
+            Ok(claim) => claim,
+            Err(refused) => return PairOutcome::Refused(refused),
+        };
+        let (answering, proof) = proved(&claimed, tried);
+        keeper.prove(pairing, answering, proof, &laptop(), now)
+    }
+
+    fn joined(outcome: PairOutcome) -> Joined {
+        match outcome {
+            PairOutcome::Joined { joined, .. } => joined,
+            other @ (PairOutcome::WrongCode | PairOutcome::Refused(_)) => {
+                panic!("not paired: {other:?}")
+            }
+        }
+    }
+
+    /// Returns the code a device that pairs in `slot` claims.
+    fn claimed(keeper: &mut Keeper, slot: Slot, now: Instant) -> Result<ShortCode, PairRefused> {
+        keeper.claim(slot, now).map(|(_, code)| code)
     }
 
     fn short(keeper: &mut Keeper, now: Instant) -> ShortCode {
@@ -652,25 +786,124 @@ mod tests {
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
         let invited = keeper.invite(now).expect("codes");
-        assert_eq!(
-            keeper.code(invited.short.slot(), now),
-            Ok(invited.short.clone())
-        );
-        let joined = pair_laptop(&mut keeper, &invited.short, now).expect("paired");
+        let joined = joined(pair_laptop(&mut keeper, &invited.short, now));
         assert!(
             keeper
                 .admit(&proof(&joined), PROTOCOL, fingerprint())
                 .is_some()
         );
         assert_eq!(
-            keeper.code(invited.short.slot(), now),
-            Err(PairRefused::NoCode)
-        );
-        assert_eq!(
             pair_laptop(&mut keeper, &invited.short, now),
-            Err(PairRefused::NoCode)
+            PairOutcome::Refused(PairRefused::NoCode)
         );
         assert_eq!(keeper.join(joining(invited.code), now), None);
+    }
+
+    #[test]
+    fn one_device_at_a_time_pairs_with_a_code() {
+        let scratch = Scratch::new("one-at-a-time");
+        let mut keeper = Keeper::load(scratch.devices(), true);
+        let now = Instant::now();
+        let right = short(&mut keeper, now);
+        let (first, claimed_first) = keeper.claim(right.slot(), now).expect("claimed");
+        assert_eq!(claimed_first, right);
+        assert_eq!(
+            claimed(&mut keeper, right.slot(), now),
+            Err(PairRefused::NoCode)
+        );
+        let (answering, proof) = proved(&right, &right);
+        assert!(matches!(
+            keeper.prove(first, answering, proof, &laptop(), now),
+            PairOutcome::Joined { .. }
+        ));
+    }
+
+    #[test]
+    fn a_device_that_goes_away_before_its_proof_counts_as_a_wrong_code() {
+        let scratch = Scratch::new("abandoned");
+        let mut keeper = Keeper::load(scratch.devices(), true);
+        let now = Instant::now();
+        let waiting = short(&mut keeper, now);
+        let tried = short(&mut keeper, now);
+        let (pairing, _) = keeper.claim(tried.slot(), now).expect("claimed");
+        keeper.abandoned(pairing, now);
+        assert_eq!(
+            claimed(&mut keeper, tried.slot(), now),
+            Err(PairRefused::NoCode),
+            "spent"
+        );
+        for _ in 1..MOST_WRONG {
+            let tried = short(&mut keeper, now);
+            let (pairing, _) = keeper.claim(tried.slot(), now).expect("claimed");
+            keeper.abandoned(pairing, now);
+        }
+        assert_eq!(
+            claimed(&mut keeper, waiting.slot(), now),
+            Err(PairRefused::Blocked)
+        );
+    }
+
+    #[test]
+    fn a_claim_given_up_after_its_proof_counts_nothing_more() {
+        let scratch = Scratch::new("given-up");
+        let mut keeper = Keeper::load(scratch.devices(), true);
+        let now = Instant::now();
+        for _ in 1..MOST_WRONG {
+            let right = short(&mut keeper, now);
+            let (pairing, _) = keeper.claim(right.slot(), now).expect("claimed");
+            let (answering, proof) = proved(&right, &other_than(&right));
+            assert_eq!(
+                keeper.prove(pairing, answering, proof, &laptop(), now),
+                PairOutcome::WrongCode
+            );
+            keeper.abandoned(pairing, now);
+        }
+        assert!(keeper.invite(now).is_ok(), "one wrong code each");
+    }
+
+    #[test]
+    fn no_proof_is_checked_while_pairing_is_blocked() {
+        let scratch = Scratch::new("blocked-proof");
+        let mut keeper = Keeper::load(scratch.devices(), true);
+        let now = Instant::now();
+        let right = short(&mut keeper, now);
+        let (pairing, _) = keeper.claim(right.slot(), now).expect("claimed");
+        for _ in 0..MOST_WRONG {
+            let tried = short(&mut keeper, now);
+            keeper.wrong(&tried, now);
+        }
+        let (answering, proof) = proved(&right, &right);
+        assert_eq!(
+            keeper.prove(pairing, answering, proof, &laptop(), now),
+            PairOutcome::Refused(PairRefused::Blocked)
+        );
+        assert_eq!(keeper.list(), Ok(Vec::new()), "no device kept");
+    }
+
+    #[tokio::test]
+    async fn a_claim_dropped_before_its_proof_spends_its_code() {
+        let scratch = Scratch::new("claim-dropped");
+        let devices = Devices::start(scratch.devices(), true);
+        let short = devices.invite().await.expect("codes").short;
+        let claim = devices.claim(short.slot()).await.expect("claimed");
+        assert_eq!(claim.code(), &short);
+        drop(claim);
+        assert!(matches!(
+            devices.claim(short.slot()).await,
+            Err(PairRefused::NoCode)
+        ));
+    }
+
+    /// Returns a code in `right`'s slot with other words.
+    fn other_than(right: &ShortCode) -> ShortCode {
+        let words = if right.to_string().ends_with("-zoom-zoom") {
+            "abacus-abacus"
+        } else {
+            "zoom-zoom"
+        };
+        format!("{}-{words}", right.slot())
+            .parse()
+            .expect("a short code")
     }
 
     #[test]
@@ -681,7 +914,7 @@ mod tests {
         let invited = keeper.invite(now).expect("codes");
         keeper.join(joining(invited.code), now).expect("joined");
         assert_eq!(
-            keeper.code(invited.short.slot(), now),
+            claimed(&mut keeper, invited.short.slot(), now),
             Err(PairRefused::NoCode)
         );
     }
@@ -707,8 +940,11 @@ mod tests {
         let right = short(&mut keeper, now);
         let other = short(&mut keeper, now);
         keeper.wrong(&right, now);
-        assert_eq!(keeper.code(right.slot(), now), Err(PairRefused::NoCode));
-        assert_eq!(keeper.code(other.slot(), now), Ok(other));
+        assert_eq!(
+            claimed(&mut keeper, right.slot(), now),
+            Err(PairRefused::NoCode)
+        );
+        assert_eq!(claimed(&mut keeper, other.slot(), now), Ok(other));
     }
 
     #[test]
@@ -722,7 +958,7 @@ mod tests {
             keeper.wrong(&tried, now);
         }
         assert_eq!(
-            keeper.code(waiting.short.slot(), now),
+            claimed(&mut keeper, waiting.short.slot(), now),
             Err(PairRefused::Blocked)
         );
         assert_eq!(keeper.join(joining(waiting.code), now), None);
@@ -733,7 +969,7 @@ mod tests {
         ));
         let after = now + BLOCKED_FOR;
         let invited = keeper.invite(after).expect("codes again");
-        assert!(pair_laptop(&mut keeper, &invited.short, after).is_ok());
+        joined(pair_laptop(&mut keeper, &invited.short, after));
     }
 
     #[test]
@@ -746,7 +982,7 @@ mod tests {
             keeper.wrong(&tried, now);
         }
         let right = short(&mut keeper, now);
-        pair_laptop(&mut keeper, &right, now).expect("paired");
+        joined(pair_laptop(&mut keeper, &right, now));
         for _ in 1..MOST_WRONG {
             let tried = short(&mut keeper, now);
             keeper.wrong(&tried, now);
@@ -755,7 +991,7 @@ mod tests {
     }
 
     #[test]
-    fn a_code_no_longer_waiting_isnt_taken_though_its_slot_is_used_again() {
+    fn a_code_no_longer_waiting_is_wrong_though_its_slot_is_used_again() {
         let scratch = Scratch::new("slot-again");
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
@@ -764,11 +1000,11 @@ mod tests {
         let later = now + CODE_LASTS;
         let next = short(&mut keeper, later);
         assert_eq!(next.slot(), first.slot());
+        assert_ne!(next, first);
         assert_eq!(
             pair_laptop(&mut keeper, &first, later),
-            Err(PairRefused::NoCode)
+            PairOutcome::WrongCode
         );
-        assert_eq!(keeper.code(next.slot(), later), Ok(next));
     }
 
     #[test]
@@ -781,7 +1017,7 @@ mod tests {
         let next = short(&mut keeper, later);
         assert_eq!(next.slot(), tried.slot());
         keeper.wrong(&tried, later);
-        assert_eq!(keeper.code(next.slot(), later), Ok(next));
+        assert_eq!(claimed(&mut keeper, next.slot(), later), Ok(next));
     }
 
     #[test]

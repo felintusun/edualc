@@ -13,14 +13,14 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::Kept;
-use super::devices::Devices;
+use super::devices::{Claim, Devices};
 use super::listener::Hearing;
 use crate::daemon::{Caller, Line};
 use crate::ipc::pairing::Fingerprint;
 use crate::ipc::pake::Answering;
 use crate::ipc::{
     self, Deframer, DeviceId, DeviceName, FromDaemon, Joined, MAX_FRAME, Opening, PROTOCOL, Pair,
-    PairAnswer, PairOutcome, PairProof, PairRefused, ShortCode, ToDaemon,
+    PairAnswer, PairOutcome, PairProof, PairRefused, ToDaemon,
 };
 
 /// How long a line has to say its opening.
@@ -70,13 +70,14 @@ pub(super) enum Entry {
 }
 
 /// A device pairing with a short code: edualcd's answer to send it, and what checks its proof.
+///
+/// Dropped before its proof, as its device goes away, its code is spent as a wrong one.
 #[derive(Debug)]
 pub(super) struct Pairing {
     answering: Answering,
     answer: PairAnswer,
-    code: ShortCode,
+    claim: Claim,
     name: DeviceName,
-    devices: Devices,
 }
 
 impl Pairing {
@@ -90,21 +91,11 @@ impl Pairing {
     pub(super) async fn finish(self, proof: PairProof) -> PairOutcome {
         let Self {
             answering,
-            code,
+            claim,
             name,
-            devices,
             ..
         } = self;
-        match answering.check(proof) {
-            Some(proof) => match devices.paired(code, name).await {
-                Ok(joined) => PairOutcome::Joined { proof, joined },
-                Err(refused) => PairOutcome::Refused(refused),
-            },
-            None => {
-                devices.wrong(code).await;
-                PairOutcome::WrongCode
-            }
-        }
+        claim.prove(answering, proof, name).await
     }
 }
 
@@ -164,22 +155,21 @@ impl Access {
                     ..
                 }),
             ) => {
-                let code = match devices.code(slot).await {
-                    Ok(code) => code,
+                let claim = match devices.claim(slot).await {
+                    Ok(claim) => claim,
                     Err(refused) => return Entry::NotPairing(refused),
                 };
-                match Answering::start(&code, &message, *fingerprint) {
+                match Answering::start(claim.code(), &message, *fingerprint) {
                     Ok((answering, answer)) => Entry::Pairing(Pairing {
                         answering,
                         answer,
-                        code,
+                        claim,
                         name,
-                        devices: devices.clone(),
                     }),
-                    // Not a guess anyone can learn from, but no honest window sends it.
+                    // Not a guess anyone can learn from, but no honest window sends it: the
+                    // claim, dropped, spends the code as a wrong one.
                     Err(error) => {
                         tracing::info!(%error, "a pairing device's message isn't one");
-                        devices.wrong(code).await;
                         Entry::Refused
                     }
                 }
@@ -326,7 +316,7 @@ async fn pair(socket: &mut WebSocket, pairing: Pairing) {
                 tracing::info!(%error, "a pairing device was gone before it was told");
             }
         }
-        // It tried no code: one that goes away isn't counted against the codes to come.
+        // Its claim, dropped, spends the code as a wrong one.
         Err(Unadmitted::Refused | Unadmitted::Silent) => {
             tracing::info!("a pairing device went away before its proof");
         }

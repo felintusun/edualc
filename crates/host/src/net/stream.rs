@@ -142,7 +142,7 @@ where
         return;
     }
     let mut leftover = Vec::new();
-    // It tried no code: one that goes away isn't counted against the codes to come.
+    // Its claim, dropped, spends the code as a wrong one.
     let Some(proof) = before_in::<_, PairProof>(stream, &mut leftover).await else {
         tracing::info!("a pairing device went away before its proof");
         return;
