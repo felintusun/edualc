@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
+use crate::files::Reach;
 use crate::ids::SessionId;
 use crate::ipc::{
     ActFailure, ActId, ApprovalDecision, ApprovalDigest, FromDaemon, Generation, Hosted, HostedId,
@@ -21,11 +22,14 @@ use super::{QUEUE, tell};
 /// What the hub is told.
 #[derive(Debug)]
 pub(super) enum ToHub {
-    /// A window connected: it hears the list of sessions from now on.
+    /// A window connected: it hears the list of the sessions in its reach from now on.
     Joined {
         window: WindowId,
         outbox: mpsc::Sender<FromDaemon>,
+        reach: Reach,
     },
+    /// What a window reaches changed, as the projects this machine worked in did.
+    Reached { window: WindowId, reach: Reach },
     Asked {
         window: WindowId,
         ask: Ask,
@@ -54,11 +58,13 @@ pub(super) struct Kept {
     pub(super) state: HostedState,
 }
 
-/// The sessions the daemon runs, and which window shows each.
+/// The sessions the daemon runs, which window shows each, and what each window reaches.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Hub {
     pub(super) sessions: BTreeMap<HostedId, Kept>,
     pub(super) last: HostedId,
+    /// A window not here reaches no session.
+    pub(super) reaches: BTreeMap<WindowId, Reach>,
 }
 
 /// What the hub's own decisions come to.
@@ -138,10 +144,19 @@ impl Hub {
         loop {
             let steps = tokio::select! {
                 request = requests.recv() => match request {
-                    Some(ToHub::Joined { window, outbox }) => {
-                        let list = FromDaemon::Hosted(self.list());
-                        tell(&outbox, list).await;
+                    Some(ToHub::Joined { window, outbox, reach }) => {
+                        self.reaches.insert(window, reach);
+                        tell(&outbox, FromDaemon::Hosted(self.list_for(window))).await;
                         windows.insert(window, outbox);
+                        Vec::new()
+                    }
+                    Some(ToHub::Reached { window, reach }) => {
+                        if self.reaches.get(&window) != Some(&reach) {
+                            self.reaches.insert(window, reach);
+                            if let Some(outbox) = windows.get(&window) {
+                                tell(outbox, FromDaemon::Hosted(self.list_for(window))).await;
+                            }
+                        }
                         Vec::new()
                     }
                     Some(ToHub::Asked { window, ask, outbox }) => {
@@ -227,6 +242,7 @@ impl Hub {
                     }
                     Some(ToHub::Left { window }) => {
                         windows.remove(&window);
+                        self.reaches.remove(&window);
                         self.left(window)
                     }
                     // The daemon ends: the sessions' orders close, and each ends.
@@ -296,9 +312,8 @@ impl Hub {
                         send(&orders, id, command).await;
                     }
                     Step::Changed => {
-                        let list = self.list();
-                        for outbox in windows.values() {
-                            tell(outbox, FromDaemon::Hosted(list.clone())).await;
+                        for (window, outbox) in &windows {
+                            tell(outbox, FromDaemon::Hosted(self.list_for(*window))).await;
                         }
                     }
                     Step::ShutDown => {
@@ -439,6 +454,12 @@ impl Hub {
                 }
                 None => Vec::new(),
             },
+            Ask::Attach { key, hosted } if !self.reaches(window, hosted) => {
+                vec![Step::Answer(FromDaemon::Failed {
+                    key,
+                    failure: StartFailure::NotHosted,
+                })]
+            }
             Ask::Attach { key, hosted } => match self.sessions.get_mut(&hosted) {
                 Some(kept) if kept.shown.is_none() => {
                     kept.shown = Some((window, key));
@@ -455,7 +476,7 @@ impl Hub {
                     failure: StartFailure::NotHosted,
                 })],
             },
-            Ask::EndHosted { hosted } if self.sessions.contains_key(&hosted) => vec![Step::Tell {
+            Ask::EndHosted { hosted } if self.reaches(window, hosted) => vec![Step::Tell {
                 id: hosted,
                 command: Order::End,
             }],
@@ -464,7 +485,7 @@ impl Hub {
                 request_id,
                 digest,
                 decision,
-            } if self.sessions.contains_key(&hosted) => vec![Step::Tell {
+            } if self.reaches(window, hosted) => vec![Step::Tell {
                 id: hosted,
                 command: Order::Answer {
                     request_id,
@@ -472,7 +493,7 @@ impl Hub {
                     decision,
                 },
             }],
-            Ask::PeekHosted { request, hosted } if self.sessions.contains_key(&hosted) => {
+            Ask::PeekHosted { request, hosted } if self.reaches(window, hosted) => {
                 vec![Step::Tell {
                     id: hosted,
                     command: Order::Peek { request },
@@ -571,9 +592,20 @@ impl Hub {
         vec![Step::Changed]
     }
 
-    pub(super) fn list(&self) -> Vec<Hosted> {
+    /// Returns whether `window` reaches session `hosted`: the hub hosts it, in a project the
+    /// window reaches.
+    fn reaches(&self, window: WindowId, hosted: HostedId) -> bool {
+        match (self.reaches.get(&window), self.sessions.get(&hosted)) {
+            (Some(reach), Some(kept)) => reach.holds(&kept.cwd),
+            (None, _) | (_, None) => false,
+        }
+    }
+
+    /// Returns the sessions `window` reaches, as it is told them.
+    pub(super) fn list_for(&self, window: WindowId) -> Vec<Hosted> {
         self.sessions
             .iter()
+            .filter(|(id, _)| self.reaches(window, **id))
             .map(|(id, kept)| Hosted {
                 id: *id,
                 session: kept.session.clone(),

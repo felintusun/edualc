@@ -37,6 +37,23 @@ pub(super) fn tasks(own: &SessionId) -> Vec<BackgroundTask> {
     background_tasks(own, swarm, subagents)
 }
 
+/// Returns whether conversation `own` started `conversation`, as a member of its swarm or as
+/// another subagent, running or not, by agy's records in `brain`.
+pub(crate) fn started(brain: &Path, own: &SessionId, conversation: &SessionId) -> bool {
+    let generated = agy::generated(brain, own);
+    let swarm: Option<Swarm> = read(&generated.join("swarm/members.json"));
+    swarm.is_some_and(|swarm| {
+        swarm
+            .members
+            .values()
+            .any(|member| member.conversation_id == *conversation)
+    }) || std::fs::read_dir(generated.join("subagents"))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| read::<Subagent>(&entry.ok()?.path()))
+        .any(|subagent| subagent.conversation_id == *conversation)
+}
+
 /// Lists the tasks a session's records tell of: its swarm's board and running workers, then
 /// the subagents outside the swarm that are alive, each by its conversation.
 fn background_tasks(

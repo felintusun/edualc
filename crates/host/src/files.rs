@@ -17,7 +17,7 @@ pub use catalog::{Catalog, keep_catalog};
 pub(crate) use claude_trust::{ClaudeTrustError, trust_for_claude_code, trusted_for_claude_code};
 pub(crate) use defaults::{DefaultChange, keep_program_defaults, read_program_defaults};
 pub use read::answer;
-pub(crate) use read::{typed_folder, worked_in};
+pub(crate) use read::{Reach, reached_changes, reached_place, typed_folder, worked_in};
 pub use watch::{Order, watch, watch_file};
 
 use crate::ipc::FromDaemon;

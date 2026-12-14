@@ -15,8 +15,8 @@ use web_time::SystemTime;
 
 pub use agy::{backend_of, is_agy_brain_session};
 pub use claude::{
-    ClaudeHome, GLOBAL_CONFIG_BYTES, Saved, find_transcript, parse_lines, saved, transcript_of,
-    transcript_path, written_transcript,
+    ClaudeHome, GLOBAL_CONFIG_BYTES, Saved, find_transcript, find_transcript_reached, parse_lines,
+    saved, transcript_of, transcript_path, written_transcript,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use claude::{list, live, one, projects, read_lines_from};

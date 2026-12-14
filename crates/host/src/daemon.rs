@@ -464,6 +464,7 @@ mod tests {
     use crate::agent;
     use crate::driver::{Decoded, Driver};
     use crate::external::wire;
+    use crate::files::Reach;
     use crate::ids::{PromptId, SessionId};
     use crate::ipc::{
         ActFailure, ActId, CreateProjectError, Generation, HostedId, HostedState, Local, LocalAct,
@@ -682,7 +683,7 @@ mod tests {
     fn a_connection_works_out_what_requests_come_to() {
         let key = Generation::default().next();
         let unused_key = key.next();
-        let mut connection = Connection::new(WindowId(1), Caller::ThisMachine);
+        let mut connection = Connection::new(WindowId(1), Reach::Everything);
         let mut handle = |request| Connection::handle(&mut connection, taken_here(request));
         assert_eq!(
             handle(ToDaemon::Start {
@@ -797,6 +798,9 @@ mod tests {
         let first_key = Generation::default().next();
         let second_key = first_key.next();
         let mut hub = Hub::default();
+        for window in [first_window, second_window] {
+            hub.reaches.insert(window, Reach::Everything);
+        }
         let started = hub.handle(
             first_window,
             Ask::Start {
@@ -810,7 +814,9 @@ mod tests {
         // Listed under the id it was started with, before it has a transcript, so the record
         // Claude Code writes for the same process is known as this one.
         assert_eq!(
-            hub.list().first().map(|listed| &listed.session),
+            hub.list_for(first_window)
+                .first()
+                .map(|listed| &listed.session),
             Some(launch().conversation.id())
         );
         assert_eq!(hub.shown_as(first_window, first_key), Some(hosted));
@@ -863,7 +869,11 @@ mod tests {
                 Step::Changed
             ]
         );
-        assert!(hub.list().iter().all(|listed| !listed.attached));
+        assert!(
+            hub.list_for(second_window)
+                .iter()
+                .all(|listed| !listed.attached)
+        );
         assert!(
             hub.handle(
                 second_window,
@@ -911,7 +921,9 @@ mod tests {
             vec![Step::Changed]
         );
         assert_eq!(
-            hub.list().first().map(|listed| listed.session.clone()),
+            hub.list_for(second_window)
+                .first()
+                .map(|listed| listed.session.clone()),
             Some(session)
         );
         assert_eq!(
@@ -922,7 +934,7 @@ mod tests {
             }]
         );
         assert_eq!(hub.ended(hosted), vec![Step::Changed]);
-        assert!(hub.list().is_empty());
+        assert!(hub.list_for(second_window).is_empty());
     }
 
     #[test]
@@ -931,6 +943,7 @@ mod tests {
         let first_key = Generation::default().next();
         let second_key = first_key.next();
         let mut hub = Hub::default();
+        hub.reaches.insert(window, Reach::Everything);
         hub.handle(
             window,
             Ask::Start {
@@ -948,8 +961,123 @@ mod tests {
                 },
             },
         );
-        let sign_ins: Vec<SignInWith> = hub.list().iter().map(|listed| listed.sign_in).collect();
+        let sign_ins: Vec<SignInWith> = hub
+            .list_for(window)
+            .iter()
+            .map(|listed| listed.sign_in)
+            .collect();
         assert_eq!(sign_ins, [SignInWith::Account, SignInWith::ApiKey]);
+    }
+
+    #[test]
+    fn a_device_hears_and_drives_only_the_hosted_sessions_in_its_reach() {
+        let (here, device, stranger) = (WindowId(1), WindowId(2), WindowId(3));
+        let mut hub = Hub::default();
+        hub.reaches.insert(here, Reach::Everything);
+        hub.reaches.insert(
+            device,
+            Reach::Projects(BTreeSet::from([PathBuf::from("/work/app")])),
+        );
+        let mut start = |key, cwd: &str| {
+            let started = hub.handle(
+                here,
+                Ask::Start {
+                    key,
+                    launch: Launch {
+                        cwd: PathBuf::from(cwd),
+                        ..launch()
+                    },
+                },
+            );
+            let Some(&Step::Start { id, .. }) = started.first() else {
+                panic!("no session started: {started:?}");
+            };
+            id
+        };
+        let first_key = Generation::default().next();
+        let offered = start(first_key, "/work/app");
+        let unoffered = start(first_key.next(), "/private/notes");
+        drop(hub.left(here));
+        let listed = |hub: &Hub, window| -> Vec<HostedId> {
+            hub.list_for(window)
+                .iter()
+                .map(|hosted| hosted.id)
+                .collect()
+        };
+        assert_eq!(listed(&hub, here), [offered, unoffered]);
+        assert_eq!(listed(&hub, device), [offered]);
+        assert_eq!(
+            listed(&hub, stranger),
+            [],
+            "a window not joined reaches none"
+        );
+
+        let key = first_key.next().next();
+        let request_id = crate::ids::RequestId::try_from("req-1".to_owned()).expect("an id");
+        let answer = |hosted| Ask::AnswerHosted {
+            hosted,
+            request_id: request_id.clone(),
+            digest: "0".repeat(64).parse().expect("a digest"),
+            decision: crate::ipc::ApprovalDecision::AllowOnce,
+        };
+        assert!(hub.handle(device, answer(unoffered)).is_empty());
+        assert!(
+            hub.handle(device, Ask::EndHosted { hosted: unoffered })
+                .is_empty()
+        );
+        assert_eq!(
+            hub.handle(
+                device,
+                Ask::PeekHosted {
+                    request: ActId::default(),
+                    hosted: unoffered
+                }
+            ),
+            vec![Step::Answer(FromDaemon::HostedPeek {
+                request: ActId::default(),
+                hosted: unoffered,
+                steps: Vec::new(),
+            })]
+        );
+        assert_eq!(
+            hub.handle(
+                device,
+                Ask::Attach {
+                    key,
+                    hosted: unoffered
+                }
+            ),
+            vec![Step::Answer(FromDaemon::Failed {
+                key,
+                failure: StartFailure::NotHosted
+            })]
+        );
+
+        assert_eq!(hub.handle(device, answer(offered)).len(), 1);
+        assert_eq!(
+            hub.handle(
+                device,
+                Ask::Attach {
+                    key,
+                    hosted: offered
+                }
+            ),
+            vec![
+                Step::Tell {
+                    id: offered,
+                    command: Order::Attach { key }
+                },
+                Step::Changed
+            ]
+        );
+        assert_eq!(
+            hub.handle(here, Ask::EndHosted { hosted: unoffered }),
+            vec![Step::Tell {
+                id: unoffered,
+                command: Order::End
+            }],
+            "a window on this machine reaches every session"
+        );
     }
 
     fn claude_saw(pending: &mut Pending, line: &str) -> String {
@@ -1207,6 +1335,7 @@ mod tests {
         hub.send(ToHub::Joined {
             window: WindowId(1),
             outbox,
+            reach: Reach::Everything,
         })
         .await
         .expect("the hub listens");
@@ -1233,6 +1362,7 @@ mod tests {
             hub.send(ToHub::Joined {
                 window,
                 outbox: outbox.clone(),
+                reach: Reach::Everything,
             })
             .await
             .expect("the hub listens");
@@ -1265,7 +1395,7 @@ mod tests {
 
     #[test]
     fn a_window_asks_the_hub_to_shut_down() {
-        let mut here = Connection::new(WindowId(1), Caller::ThisMachine);
+        let mut here = Connection::new(WindowId(1), Reach::Everything);
         assert_eq!(
             here.handle(taken_here(ToDaemon::Local(Local::ShutDown))),
             [Effect::Hub(Ask::ShutDown)]
@@ -1297,7 +1427,7 @@ mod tests {
             DevicesAsk::Invite,
             DevicesAsk::Forget(device),
         ] {
-            let mut here = Connection::new(WindowId(1), Caller::ThisMachine);
+            let mut here = Connection::new(WindowId(1), Reach::Everything);
             assert_eq!(
                 here.handle(taken_here(asked(ask))),
                 [Effect::Devices { request, ask }]

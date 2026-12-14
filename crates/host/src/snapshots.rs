@@ -132,6 +132,14 @@ impl Store {
         })
     }
 
+    /// Returns the folders the session's changes were kept in.
+    pub fn roots(&self) -> impl Iterator<Item = &Path> {
+        self.index
+            .snapshots
+            .iter()
+            .map(|taken| taken.root.as_path())
+    }
+
     /// Keeps the folder `root` as it is before a turn starts.
     pub fn turn_started(&mut self, root: &Path) -> Result<(), Error> {
         let before = self.snapshot(root)?;

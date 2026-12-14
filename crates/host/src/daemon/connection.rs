@@ -1,15 +1,16 @@
 //! A window's connection: its hello, its requests to the hub and the daemon's actors, and what
 //! is said back to it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use tokio::sync::mpsc;
 
+use crate::files::Reach;
 use crate::ids::SessionId;
 use crate::ipc::{
     self, Act, ActId, Asked, Deframer, DeviceId, DevicesRefused, FromDaemon, Generation, HostedId,
-    Local, LocalAct, LocalRead, Refused, StartFailure, ToDaemon,
+    Local, LocalAct, LocalRead, Refused, StartFailure, Target, ToDaemon,
 };
 use crate::net::Devices;
 use crate::provider::Launch;
@@ -73,10 +74,22 @@ pub(super) async fn window_over(line: Line, id: WindowId, shared: Shared) {
         outbox,
         caller,
     } = line;
-    match tokio::time::timeout(HELLO, requests.recv()).await {
+    let reach = match tokio::time::timeout(HELLO, requests.recv()).await {
         Ok(Some(ToDaemon::Hello { protocol })) => {
+            let reach = match caller {
+                Caller::ThisMachine => Reach::Everything,
+                Caller::Device(_) | Caller::Demo => {
+                    match files::worked_in(shared.claude.clone(), &shared.catalog).await {
+                        Ok(worked_in) => Reach::Projects(worked_in),
+                        Err(error) => {
+                            tracing::error!(%error, "listing the projects for a device failed");
+                            Reach::Projects(BTreeSet::new())
+                        }
+                    }
+                }
+            };
             let claude = shared.claude.clone();
-            let (settings, live, backends) = tokio::task::spawn_blocking(move || {
+            let (settings, mut live, backends) = tokio::task::spawn_blocking(move || {
                 (
                     settings::load().map_err(|error| error.to_string()),
                     sessions::live(&claude),
@@ -85,6 +98,7 @@ pub(super) async fn window_over(line: Line, id: WindowId, shared: Shared) {
             })
             .await
             .unwrap_or_else(|error| (Err(error.to_string()), Vec::new(), Vec::new()));
+            live.retain(|session| reach.holds(&session.cwd));
             let answer = FromDaemon::Hello {
                 protocol: ipc::PROTOCOL,
                 settings,
@@ -100,13 +114,14 @@ pub(super) async fn window_over(line: Line, id: WindowId, shared: Shared) {
                 tracing::warn!(protocol, "a window of another version");
                 return;
             }
+            reach
         }
         Ok(Some(_) | None) | Err(_) => {
             tracing::warn!("a connection that didn't say hello");
             return;
         }
-    }
-    let connection = Connection::new(id, caller)
+    };
+    let connection = Connection::new(id, reach)
         .event_loop(requests, outbox, shared)
         .await;
     tracing::info!(window = ?connection.id, "a window's connection ended");
@@ -292,20 +307,20 @@ impl WindowId {
     }
 }
 
-/// A window: where it is, the keys it shows sessions under, and the line it is sending each in
-/// pieces.
+/// A window: what it reaches, as last looked up, the keys it shows sessions under, and the line
+/// it is sending each in pieces.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Connection {
     pub(super) id: WindowId,
-    caller: Caller,
+    reach: Reach,
     pub(super) keys: BTreeMap<Generation, String>,
 }
 
 impl Connection {
-    pub(super) fn new(id: WindowId, caller: Caller) -> Self {
+    pub(super) fn new(id: WindowId, reach: Reach) -> Self {
         Self {
             id,
-            caller,
+            reach,
             keys: BTreeMap::new(),
         }
     }
@@ -331,6 +346,7 @@ impl Connection {
             .send(ToHub::Joined {
                 window,
                 outbox: outbox.clone(),
+                reach: self.reach.clone(),
             })
             .await
             .is_err()
@@ -340,7 +356,15 @@ impl Connection {
         let (watching, watch_orders) = mpsc::channel(QUEUE);
         tokio::spawn(files::watch(claude.clone(), watch_orders, outbox.clone()));
         while let Some(request) = requests.recv().await {
-            let offered = admission::offered_to(&self.caller, &request, &claude, &catalog).await;
+            let offered = admission::offered_to(&self.reach, &request, &claude, &catalog).await;
+            if let Some(reach) = offered.reach()
+                && reach != self.reach
+            {
+                self.reach = reach.clone();
+                if hub.send(ToHub::Reached { window, reach }).await.is_err() {
+                    return self;
+                }
+            }
             let effects = match admission::admit(request, &offered) {
                 Ok(admitted) => self.handle(admitted),
                 Err(refusal) => vec![Effect::from(refusal)],
@@ -354,6 +378,7 @@ impl Connection {
                             read,
                             outbox.clone(),
                             catalog.clone(),
+                            self.reach.clone(),
                         ));
                     }
                     Effect::ChangeSettings(change) => {
@@ -388,6 +413,34 @@ impl Connection {
                         }
                     }
                     Effect::Watch(order) => {
+                        let order = match order {
+                            files::Order::Watch(watched, Target::Transcript(place)) => {
+                                let reached = files::reached_place(
+                                    claude.clone(),
+                                    place,
+                                    self.reach.clone(),
+                                    &catalog,
+                                )
+                                .await;
+                                match reached {
+                                    Ok(Some(place)) => {
+                                        files::Order::Watch(watched, Target::Transcript(place))
+                                    }
+                                    Ok(None) => {
+                                        let asked = Asked::Watch(watched);
+                                        let why = Refused::FolderNotOffered;
+                                        tell(&outbox, FromDaemon::Refused { asked, why }).await;
+                                        continue;
+                                    }
+                                    Err(error) => {
+                                        tracing::error!(%error, "finding a transcript failed");
+                                        continue;
+                                    }
+                                }
+                            }
+                            order @ (files::Order::Watch(_, Target::Records)
+                            | files::Order::Unwatch(_)) => order,
+                        };
                         if watching.send(order).await.is_err() {
                             tracing::debug!("a window's watches ended");
                         }
@@ -442,13 +495,18 @@ impl Connection {
                         tell(&outbox, FromDaemon::Answer { request, answer }).await;
                     }
                     Effect::Looked { session } => {
-                        keep(&keeper, snapshots::Job::Looked { session }).await;
+                        if changes_reached(&session, &self.reach).await {
+                            keep(&keeper, snapshots::Job::Looked { session }).await;
+                        }
                     }
                     Effect::Reviewed {
                         session,
                         path,
                         mark,
                     } => {
+                        if !changes_reached(&session, &self.reach).await {
+                            continue;
+                        }
                         keep(
                             &keeper,
                             snapshots::Job::Reviewed {
@@ -580,6 +638,25 @@ impl Connection {
                 vec![Effect::Watch(files::Order::Watch(watched, target))]
             }
             ToDaemon::Unwatch(watched) => vec![Effect::Watch(files::Order::Unwatch(watched))],
+        }
+    }
+}
+
+/// Returns whether a window that reaches `reach` reaches the changes kept of `session`.
+async fn changes_reached(session: &SessionId, reach: &Reach) -> bool {
+    if *reach == Reach::Everything {
+        return true;
+    }
+    let (session, reach) = (session.clone(), reach.clone());
+    match tokio::task::spawn_blocking(move || files::reached_changes(&session, &reach)).await {
+        Ok(Ok(_)) => true,
+        Ok(Err(refused)) => {
+            tracing::info!(%refused, "a device acted on changes out of its reach");
+            false
+        }
+        Err(error) => {
+            tracing::error!(%error, "reading a session's changes failed");
+            false
         }
     }
 }

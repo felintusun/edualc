@@ -9,7 +9,7 @@ use crate::ipc::{
     Act, ActId, Asked, Generation, Local, LocalAct, LocalRead, Place, Read, Refused, Target,
     ToDaemon, Watched,
 };
-use crate::provider::{Conversation, FolderConfiguration, Launch};
+use crate::provider::{Conversation, FolderConfiguration, Launch, Origin};
 use crate::settings;
 
 use super::{Offered, Refusal, admit};
@@ -154,6 +154,40 @@ fn a_device_starts_with_the_folders_settings_only_where_this_machine_trusts_it()
             key: Generation::default(),
             launch: untrusted,
         })
+    );
+}
+
+#[test]
+fn a_device_starts_a_session_as_the_users_own_never_as_another_sessions() {
+    let started_by = |origin| {
+        let mut launch = launch_in(PROJECT);
+        launch.origin = origin;
+        launch
+    };
+    let parent = || Origin::Session {
+        parent: "brave-otter".to_owned(),
+    };
+    let start = |origin| ToDaemon::Start {
+        key: Generation::default(),
+        launch: started_by(origin),
+    };
+    let spawn = |origin| ToDaemon::Spawn {
+        request: request(),
+        launch: started_by(origin),
+        prompt: None,
+    };
+    assert_eq!(
+        admitted(start(parent()), &offered(true)),
+        taken(&start(Origin::User))
+    );
+    assert_eq!(
+        admitted(spawn(parent()), &offered(true)),
+        taken(&spawn(Origin::User))
+    );
+    assert_eq!(
+        admitted(spawn(parent()), &Offered::Everything),
+        taken(&spawn(parent())),
+        "a session on this machine starts another as its own"
     );
 }
 

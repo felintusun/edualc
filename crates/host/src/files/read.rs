@@ -11,7 +11,7 @@ use crate::external::agy::{self, AgyTask};
 use crate::external::wire::TranscriptLine;
 use crate::folder::Folder;
 use crate::ids::SessionId;
-use crate::ipc::{self, ActId, Answer, FromDaemon, Place, ProjectOverview, Read};
+use crate::ipc::{self, ActId, Answer, Asked, FromDaemon, Place, ProjectOverview, Read, Refused};
 use crate::provider::Backend;
 use crate::sessions::{
     ClaudeHome, LiveKind, LiveSession, LiveStatus, MessagingName, ProjectInfo, SessionInfo,
@@ -110,6 +110,108 @@ pub fn resolve(home: &ClaudeHome, place: &Place) -> Source {
     }
 }
 
+/// The projects a window reaches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// A window on edualcd's machine reaches everything.
+    Everything,
+    /// A device reaches the folders this machine worked in.
+    Projects(BTreeSet<PathBuf>),
+}
+
+impl Reach {
+    /// Returns whether `folder` is a project reached.
+    pub(crate) fn holds(&self, folder: &Path) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::Projects(worked_in) => worked_in.contains(folder),
+        }
+    }
+
+    /// Returns whether `folder` is a project reached, or inside one.
+    pub(crate) fn covers(&self, folder: &Path) -> bool {
+        match self {
+            Self::Everything => true,
+            Self::Projects(worked_in) => folder
+                .ancestors()
+                .any(|project| worked_in.contains(project)),
+        }
+    }
+}
+
+/// Returns where a transcript is, as [`resolve`] finds it, or `None` if it isn't in a project
+/// `reach` holds. A device's place is never a path. A Claude Code transcript under another
+/// project is taken only if it says it worked in a project reached, an agy session's steps only
+/// if `external` lists it in one, and an agy subagent's only if that session started it.
+fn resolve_in(
+    home: &ClaudeHome,
+    place: &Place,
+    reach: &Reach,
+    external: &[ExternalSession],
+) -> Option<Source> {
+    if *reach == Reach::Everything {
+        return Some(resolve(home, place));
+    }
+    let listed = |id: &SessionId| {
+        external
+            .iter()
+            .any(|session| session.id == *id && reach.holds(&session.cwd))
+    };
+    let found = |cwd: &Path, id: &SessionId| {
+        sessions::find_transcript_reached(home, cwd, id, |worked_in| reach.covers(worked_in))
+    };
+    match place {
+        Place::Path(_) => None,
+        Place::Session { cwd, id } => Some(
+            found(cwd, id)
+                .map(Source::Transcript)
+                .or_else(|| {
+                    brain::steps_file(id)
+                        .filter(|_| listed(id))
+                        .map(Source::AgySteps)
+                })
+                .unwrap_or_else(|| Source::Transcript(sessions::transcript_path(home, cwd, id))),
+        ),
+        Place::Subagent { cwd, id, task } => match (AgyTask::of(task), agy::brain()) {
+            (Some(AgyTask::Conversation(conversation)), Some(brain)) => (listed(id)
+                && brain::started(&brain, id, &conversation))
+            .then(|| Source::AgySteps(agy::steps(&brain, &conversation))),
+            (Some(AgyTask::Board(conversation)), Some(brain)) => (conversation == *id
+                && listed(id))
+            .then(|| {
+                Source::AgyBoard(agy::generated(&brain, &conversation).join("swarm/board.jsonl"))
+            }),
+            (Some(_), None) | (None, _) => Some(Source::Transcript(sessions::transcript_of(
+                &found(cwd, id).unwrap_or_else(|| sessions::transcript_path(home, cwd, id)),
+                task,
+            ))),
+        },
+    }
+}
+
+/// Returns the transcript `place` names to watch, by its path, as [`resolve_in`] finds it; the
+/// place itself for a window that reaches everything.
+///
+/// # Errors
+///
+/// Fails if the thread finding it panicked.
+pub(crate) async fn reached_place(
+    home: ClaudeHome,
+    place: Place,
+    reach: Reach,
+    catalog: &Catalog,
+) -> Result<Option<Place>, tokio::task::JoinError> {
+    if reach == Reach::Everything {
+        return Ok(Some(place));
+    }
+    let external = query_catalog(catalog, false).await;
+    tokio::task::spawn_blocking(move || {
+        resolve_in(&home, &place, &reach, &external)
+            .map(|source| Place::Path(source.path().to_owned()))
+    })
+    .await
+}
+
 /// Returns the folders the programs worked in, as `Read::Projects` lists them.
 ///
 /// # Errors
@@ -138,13 +240,15 @@ pub(crate) fn typed_folder(typed: &str) -> Answer {
     )
 }
 
-/// Reads what a window asked for, off the runtime's thread, and tells it.
+/// Reads what a window asked for, off the runtime's thread, and tells it, or tells it what it
+/// asked for isn't in its reach.
 pub async fn answer(
     home: ClaudeHome,
     request: ActId,
     read: Read,
     outbox: Outbox,
     catalog: Catalog,
+    reach: Reach,
 ) {
     if let Read::ProviderUsage { backend, cwd } = read {
         let usage = crate::usage::query(backend, cwd).await;
@@ -179,6 +283,10 @@ pub async fn answer(
         Read::Projects | Read::Overview { .. } | Read::Sessions { .. } | Read::Saved(_) => {
             query_catalog(&catalog, false).await
         }
+        // An agy session's steps are read for a device only where the catalog places them.
+        Read::Transcript { .. } if reach != Reach::Everything => {
+            query_catalog(&catalog, false).await
+        }
         Read::Transcript { .. }
         | Read::WorktreeOf { .. }
         | Read::LinkedWorktree { .. }
@@ -192,21 +300,22 @@ pub async fn answer(
         | Read::Serving => Vec::new(),
     };
     let pieces = outbox.clone();
-    let answered =
-        tokio::task::spawn_blocking(move || read_for(&home, request, read, &pieces, &external))
-            .await;
-    let answer = match answered {
-        Ok(answer) => answer,
+    let answered = tokio::task::spawn_blocking(move || {
+        read_for(&home, request, read, &pieces, &external, &reach)
+    })
+    .await;
+    let told = match answered {
+        Ok(Ok(answer)) => FromDaemon::Answer { request, answer },
+        Ok(Err(why)) => FromDaemon::Refused {
+            asked: Asked::Request(request),
+            why,
+        },
         Err(error) => {
             tracing::error!(%error, "reading for a window failed");
             return;
         }
     };
-    if outbox
-        .send(FromDaemon::Answer { request, answer })
-        .await
-        .is_err()
-    {
+    if outbox.send(told).await.is_err() {
         tracing::debug!("a window gone before its answer");
     }
 }
@@ -215,15 +324,25 @@ pub async fn answer(
 const OVERVIEW_SESSIONS: usize = 5;
 
 /// Returns what `read` comes to. A transcript's lines go to `pieces` first, as they are read.
+///
+/// # Errors
+///
+/// Refuses a session, a transcript or changes outside the projects `reach` holds.
 fn read_for(
     home: &ClaudeHome,
     request: ActId,
     read: Read,
     pieces: &Outbox,
     external: &[ExternalSession],
-) -> Answer {
-    match read {
-        Read::Live => Answer::Live(merge_live(sessions::live(home), external)),
+    reach: &Reach,
+) -> Result<Answer, Refused> {
+    Ok(match read {
+        Read::Live => Answer::Live(
+            merge_live(sessions::live(home), external)
+                .into_iter()
+                .filter(|live| reach.holds(&live.cwd))
+                .collect(),
+        ),
         Read::Projects => Answer::Projects(merge_projects(sessions::projects(home), external)),
         Read::Overview { open } => {
             let mut overviews: Vec<ProjectOverview> =
@@ -250,7 +369,8 @@ fn read_for(
             Answer::Sessions(merge_sessions(local, external, &cwd, limit))
         }
         Read::Transcript { place, from } => {
-            let source = resolve(home, &place);
+            let source =
+                resolve_in(home, &place, reach, external).ok_or(Refused::FolderNotOffered)?;
             // Only a transcript is read, by no link (`sessions::open_transcript`): a place a
             // window names could otherwise lead the daemon to any file of the user's.
             let read = match source.read_from(from) {
@@ -271,7 +391,7 @@ fn read_for(
             }
         }
         Read::WorktreeOf { cwd, id } => Answer::Worktree(
-            sessions::find_transcript(home, &cwd, &id)
+            sessions::find_transcript_reached(home, &cwd, &id, |worked_in| reach.covers(worked_in))
                 .and_then(|transcript| sessions::worktree_of(&transcript)),
         ),
         Read::LinkedWorktree { cwd } => Answer::Worktree(sessions::linked_worktree(&cwd)),
@@ -281,7 +401,7 @@ fn read_for(
                 .map_err(|problem| problem.to_string()),
         ),
         Read::Changes { session, scope } => Answer::Changes(
-            kept_changes(&session)
+            reached_changes(&session, reach)?
                 .and_then(|store| store.changes(scope).map_err(|error| unkept(&error))),
         ),
         Read::Diff {
@@ -289,7 +409,7 @@ fn read_for(
             scope,
             root,
             path,
-        } => Answer::Diff(kept_changes(&session).and_then(|store| {
+        } => Answer::Diff(reached_changes(&session, reach)?.and_then(|store| {
             store
                 .hunks(scope, &root, &path)
                 .map(crate::changes::Diff::fitted)
@@ -313,6 +433,16 @@ fn read_for(
             } else {
                 saved
             };
+            let reached = match (&saved, reach) {
+                (sessions::Saved::StartedIn(folder), _) => reach.holds(folder),
+                (sessions::Saved::Unplaced, Reach::Projects(_)) => false,
+                (sessions::Saved::Unplaced, Reach::Everything) | (sessions::Saved::Nowhere, _) => {
+                    true
+                }
+            };
+            if !reached {
+                return Err(Refused::FolderNotOffered);
+            }
             Answer::Saved(saved)
         }
         Read::Doctor => Answer::Doctor(ipc::Doctor {
@@ -328,7 +458,7 @@ fn read_for(
             state: crate::settings::state_file().map_err(|error| error.to_string()),
         }),
         Read::MarkdownFile { root, path } => Answer::MarkdownFile(read_markdown_file(&root, &path)),
-    }
+    })
 }
 
 const MAX_MARKDOWN_BYTES: u64 = 512 * 1024;
@@ -539,6 +669,31 @@ fn kept_changes(session: &crate::ids::SessionId) -> Result<snapshots::Store, ipc
     let home =
         snapshots::home().ok_or_else(|| ipc::Unkept("there is no state folder".to_owned()))?;
     snapshots::Store::open(&home, session).map_err(|error| unkept(&error))
+}
+
+/// Opens a session's changes as [`kept_changes`] does.
+///
+/// # Errors
+///
+/// Refuses changes kept in a folder outside the projects `reach` holds.
+pub(crate) fn reached_changes(
+    session: &crate::ids::SessionId,
+    reach: &Reach,
+) -> Result<Result<snapshots::Store, ipc::Unkept>, Refused> {
+    changes_in(kept_changes(session), reach)
+}
+
+/// Returns `kept`, or refuses it if it was kept in a folder outside the projects `reach` holds.
+fn changes_in(
+    kept: Result<snapshots::Store, ipc::Unkept>,
+    reach: &Reach,
+) -> Result<Result<snapshots::Store, ipc::Unkept>, Refused> {
+    if let Ok(store) = &kept
+        && !store.roots().all(|root| reach.covers(root))
+    {
+        return Err(Refused::FolderNotOffered);
+    }
+    Ok(kept)
 }
 
 /// Returns a store's error in words, with what caused it, for the window.
@@ -813,6 +968,85 @@ mod tests {
                 .collect::<Vec<_>>(),
             [None]
         );
+    }
+
+    #[test]
+    fn a_device_reads_a_session_kept_under_another_project_only_if_it_reaches_it() {
+        let dir = std::env::temp_dir().join(format!("edualc-reach-{}", std::process::id()));
+        let home = ClaudeHome::moved_to(dir.join("claude"));
+        let (offered, elsewhere) = (PathBuf::from("/work/app"), PathBuf::from("/private/notes"));
+        let id = SessionId::new_random();
+        let moved = sessions::transcript_path(&home, &elsewhere, &id);
+        std::fs::create_dir_all(moved.parent().expect("a project")).expect("a scratch project");
+        let line = format!(
+            "{{\"type\":\"user\",\"cwd\":\"{}\"}}\n",
+            elsewhere.display()
+        );
+        std::fs::write(&moved, line).expect("written");
+        let (pieces, _said) = mpsc::channel(16);
+        let read = |reach: &Reach, read: Read| {
+            read_for(&home, ActId::default(), read, &pieces, &[], reach)
+        };
+        let transcript = |place| Read::Transcript { place, from: 0 };
+        let device = Reach::Projects(BTreeSet::from([offered.clone()]));
+        let both = Reach::Projects(BTreeSet::from([offered.clone(), elsewhere.clone()]));
+        let session = Place::Session {
+            cwd: offered.clone(),
+            id: id.clone(),
+        };
+
+        let own = sessions::transcript_path(&home, &offered, &id);
+        assert!(matches!(
+            read(&device, transcript(session.clone())),
+            Ok(Answer::Transcript { path, read: Err(ipc::Unread::NotWritten) }) if path == own
+        ));
+        assert!(matches!(
+            read(&both, transcript(session.clone())),
+            Ok(Answer::Transcript { path, read: Ok(_) }) if path == moved
+        ));
+        assert!(matches!(
+            read(&Reach::Everything, transcript(session)),
+            Ok(Answer::Transcript { path, read: Ok(_) }) if path == moved
+        ));
+        let task = crate::external::wire::TaskId::from("a1b2c3".to_owned());
+        assert!(matches!(
+            read(&device, transcript(Place::Subagent { cwd: offered, id: id.clone(), task: task.clone() })),
+            Ok(Answer::Transcript { path, .. }) if path == sessions::transcript_of(&own, &task)
+        ));
+        assert!(matches!(
+            read(&both, transcript(Place::Path(moved))),
+            Err(Refused::FolderNotOffered)
+        ));
+
+        assert!(matches!(
+            read(&device, Read::Saved(id.clone())),
+            Err(Refused::FolderNotOffered)
+        ));
+        assert!(matches!(
+            read(&both, Read::Saved(id)),
+            Ok(Answer::Saved(sessions::Saved::StartedIn(folder))) if folder == elsewhere
+        ));
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
+    }
+
+    #[test]
+    fn a_device_reads_only_changes_kept_in_a_project_it_reaches() {
+        let dir = std::env::temp_dir().join(format!("edualc-reach-changes-{}", std::process::id()));
+        let (state, project) = (dir.join("state"), dir.join("work/app"));
+        std::fs::create_dir_all(&project).expect("a scratch project");
+        let session = SessionId::new_random();
+        snapshots::Store::open(&state, &session)
+            .and_then(|mut store| store.turn_started(&project))
+            .expect("a turn kept");
+        let reached = |folder: &Path| {
+            let kept = snapshots::Store::open(&state, &session).map_err(|error| unkept(&error));
+            changes_in(kept, &Reach::Projects(BTreeSet::from([folder.to_owned()])))
+                .is_ok_and(|kept| kept.is_ok())
+        };
+        assert!(reached(&project));
+        assert!(reached(&dir.join("work")), "kept inside a project reached");
+        assert!(!reached(&dir.join("work/other")));
+        std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 
     #[test]

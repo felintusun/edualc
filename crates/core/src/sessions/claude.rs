@@ -155,9 +155,23 @@ pub fn transcript_path(home: &ClaudeHome, cwd: &Path, id: &SessionId) -> PathBuf
 /// Finds a session's transcript: under its folder's project, or another project's if it moved
 /// there by entering a worktree. The newest wins if more than one has it.
 pub fn find_transcript(home: &ClaudeHome, cwd: &Path, id: &SessionId) -> Option<PathBuf> {
+    find_transcript_reached(home, cwd, id, |_| true)
+}
+
+/// Finds a session's transcript as [`find_transcript`] does, but takes one under another
+/// project only if it says the session worked in a folder `reached` takes.
+pub fn find_transcript_reached(
+    home: &ClaudeHome,
+    cwd: &Path,
+    id: &SessionId,
+    reached: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
     Some(transcript_path(home, cwd, id))
         .filter(|path| path.is_file())
-        .or_else(|| transcript_in_any(&home.projects(), id))
+        .or_else(|| {
+            transcript_in_any(&home.projects(), id)
+                .filter(|found| recorded_cwd(found).is_some_and(|worked_in| reached(&worked_in)))
+        })
 }
 
 /// Finds session `id`'s transcript in any project in `projects`; the newest if more than one

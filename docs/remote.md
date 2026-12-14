@@ -90,11 +90,13 @@ device of its own, with a token of its own:
 A device drives the agents; it doesn't run this machine. edualcd takes from it only what names
 a project this machine has worked in: starting and resuming sessions there, reading their
 transcripts by session, their changes and their Markdown files. It refuses a device a
-transcript named by its path, a file outside its project, and any other folder. Only a window on
+transcript named by its path, a file outside its project, and any other folder. A device sees
+the running sessions of those projects only, and reads, answers or ends a session by its id
+only if the session is in one of them. Only a window on
 this machine changes edualc's settings, trusts a folder, stores the API key, makes a project,
 deletes a session, changes a program's defaults, manages the devices or stops edualcd. A
-session a device starts in a folder this machine hasn't trusted starts without the folder's own
-settings. What an agent does on this machine once it runs is still up to the agent and its
+session a device starts is your own, never one another session started, and in a folder this
+machine hasn't trusted it starts without the folder's own settings. What an agent does on this machine once it runs is still up to the agent and its
 program's own permissions.
 
 A connection that speaks another protocol is refused before the WebSocket opens. A connection is
