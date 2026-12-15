@@ -25,7 +25,10 @@ type Secured = tokio_rustls::server::TlsStream<TcpStream>;
 
 /// Content-Security-Policy for the Dioxus page served by `edualcd --listen`, whose pairing
 /// token lives in `localStorage`.
-const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; \
+///
+/// Dioxus 0.7's `document::eval`, which the page calls, builds a `Function` from text, so
+/// scripts may eval; `'unsafe-eval'` also lets the page compile its WebAssembly.
+const CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; \
     style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; \
     connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
