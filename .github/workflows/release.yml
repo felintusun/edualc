@@ -67,7 +67,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
-      image: ghcr.io/felintusun/warte-ci:debian@sha256:524a98da94a6620d4747d2df58de490f0219b4f44092a3ec72ab3e3f874ea5e6
+      image: ghcr.io/felintusun/warte-ci:debian@sha256:7cdf3e535089c9f857aee164804d5283a1c9f5d20fd2c62722e4f8fa3bd3d702
     timeout-minutes: 90
     permissions:
       contents: read
@@ -129,7 +129,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
-      image: ghcr.io/felintusun/warte-ci:fedora@sha256:9b246e7a5d060d3a5887fb18f05819760a0323491f3f87a30e6252462be0ab18
+      image: ghcr.io/felintusun/warte-ci:fedora@sha256:8d9c627556f65b57cbf17df9a49c9c8c7f291ba14be7bdbb0e10eb202a593d9f
     timeout-minutes: 15
     permissions:
       contents: read
@@ -172,7 +172,7 @@ jobs:
     name: Arch package
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/warte-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:21a043001507470c3714ca007e0624898aa66abbcaad386deffe24d620e6a7f3
     timeout-minutes: 90
     permissions:
       contents: read
@@ -277,7 +277,7 @@ jobs:
       # Ubuntu 24.04 has no piuparts, so it runs in the Debian image, with what its chroot needs:
       # mounts, device nodes, and no AppArmor profile in the way.
       - env:
-          IMAGE: ghcr.io/felintusun/warte-ci:debian@sha256:524a98da94a6620d4747d2df58de490f0219b4f44092a3ec72ab3e3f874ea5e6
+          IMAGE: ghcr.io/felintusun/warte-ci:debian@sha256:7cdf3e535089c9f857aee164804d5283a1c9f5d20fd2c62722e4f8fa3bd3d702
         run: |
           docker run --rm --cap-add SYS_ADMIN --cap-add MKNOD --security-opt apparmor=unconfined \
             -v "$PWD/packages:/packages:ro" "$IMAGE" \

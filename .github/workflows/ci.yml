@@ -25,7 +25,7 @@ jobs:
     name: Formatting and lints
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/warte-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:21a043001507470c3714ca007e0624898aa66abbcaad386deffe24d620e6a7f3
     permissions:
       contents: read
     steps:
@@ -152,7 +152,7 @@ jobs:
     name: cargo deny
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/warte-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:21a043001507470c3714ca007e0624898aa66abbcaad386deffe24d620e6a7f3
     permissions:
       contents: read
     steps:
@@ -166,7 +166,7 @@ jobs:
     name: cargo audit
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/warte-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:21a043001507470c3714ca007e0624898aa66abbcaad386deffe24d620e6a7f3
     permissions:
       contents: read
     steps:
@@ -181,7 +181,7 @@ jobs:
     name: Workflow security (zizmor)
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/warte-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:21a043001507470c3714ca007e0624898aa66abbcaad386deffe24d620e6a7f3
     permissions:
       contents: read
     steps:
