@@ -414,14 +414,14 @@ async fn run(view: View) {
         Some(invitation) => {
             let fingerprint = invitation.fingerprint;
             match join_page(invitation).await {
-                Ok(device) => device,
+                Ok(device) => Some(device),
                 Err(JoinError::Line(LineError::Refused)) => {
                     match page_device().filter(|kept| kept.fingerprint == fingerprint) {
                         Some(device) => {
                             if let Some(window) = web_sys::window() {
                                 forget_code(&window);
                             }
-                            device
+                            Some(device)
                         }
                         None => {
                             return lost(format!(
@@ -434,23 +434,19 @@ async fn run(view: View) {
                 Err(error) => return lost(format!("The page didn't join edualcd: {error}")),
             }
         }
-        None => match page_device() {
-            Some(device) => device,
-            None => {
-                return lost(
-                    "This page hasn't joined edualcd: open the address `edualcd --pair` prints on \
-                     edualcd's machine."
-                        .to_owned(),
-                );
-            }
-        },
+        None => page_device(),
     };
-    let opening = Opening::Device(Auth::bind(
-        device.device,
-        &device.token,
-        PROTOCOL,
-        device.fingerprint,
-    ));
+    // A page that is no device asks in as `edualcd --demo`'s page; any other edualcd refuses.
+    let opening = device
+        .as_ref()
+        .map_or(Opening::Demo { protocol: PROTOCOL }, |device| {
+            Opening::Device(Auth::bind(
+                device.device,
+                &device.token,
+                PROTOCOL,
+                device.fingerprint,
+            ))
+        });
     tracing::debug!("opening the line to the daemon");
     let (mut sender, mut receiver) = match crate::line::open(&opening).await {
         Ok(line) => line,
@@ -463,11 +459,19 @@ async fn run(view: View) {
     let hosted = receiver.recv().await;
     let (hello, hosted) = match (hello, hosted) {
         (Ok(hello), Ok(hosted)) => (hello, hosted),
-        (Err(error), _) | (_, Err(error)) => {
+        (Err(error), _) | (_, Err(error)) if device.is_some() => {
             return lost(format!(
                 "The daemon didn't answer: {error}. If edualcd forgot this page, pair it again \
                  with the address `edualcd --pair` prints."
             ));
+        }
+        (Err(error), _) | (_, Err(error)) => {
+            tracing::debug!(%error, "edualcd didn't take the page as its demo's");
+            return lost(
+                "This page hasn't joined edualcd: open the address `edualcd --pair` prints on \
+                 edualcd's machine."
+                    .to_owned(),
+            );
         }
     };
     tracing::debug!("the daemon answered");
