@@ -110,7 +110,7 @@ toml_edit.workspace = true
 # source was read for it (docs/design/pairing.md); curve25519-dalek, which it is built on, to
 # check the other side's message is in the prime-order group, as it doesn't; random words.
 spake2 = { version = "=0.4.0", features = ["std"] }
-curve25519-dalek = { version = "4", default-features = false }
+curve25519-dalek = { version = "5", default-features = false }
 getrandom.workspace = true
 
 # A page: its clock, random numbers and timers.
