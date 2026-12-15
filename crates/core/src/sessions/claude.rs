@@ -4,8 +4,6 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::collections::HashMap;
 #[cfg(not(target_arch = "wasm32"))]
-use std::fs::File;
-#[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -68,7 +66,7 @@ impl ClaudeHome {
         use std::io::Read as _;
 
         let path = &self.global_config;
-        let file = match std::fs::File::open(path) {
+        let file = match super::open_to_read(path, super::LastLink::Followed) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
             Err(error) => {
@@ -528,7 +526,7 @@ fn running_agents(transcript: &Path, now: SystemTime) -> usize {
 /// returns them with the offset after the last.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_lines_from(path: &Path, offset: u64) -> std::io::Result<(Vec<String>, u64)> {
-    let mut file = open_transcript(path)?;
+    let mut file = super::open_to_read(path, super::LastLink::Refused)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::other("not a regular file"));
     }
@@ -543,35 +541,6 @@ pub fn read_lines_from(path: &Path, offset: u64) -> std::io::Result<(Vec<String>
     let text = String::from_utf8_lossy(bytes.get(..whole).unwrap_or_default());
     let lines = text.lines().map(str::to_owned).collect();
     Ok((lines, offset + whole as u64))
-}
-
-/// Opens a transcript file without following a symlink.
-#[cfg(unix)]
-fn open_transcript(path: &Path) -> std::io::Result<File> {
-    use rustix::fs::{Mode, OFlags};
-
-    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
-    let fd = rustix::fs::open(path, flags, Mode::empty())?;
-    Ok(File::from(fd))
-}
-
-#[cfg(windows)]
-fn open_transcript(path: &Path) -> std::io::Result<File> {
-    use std::os::windows::fs::OpenOptionsExt as _;
-
-    // `FILE_FLAG_OPEN_REPARSE_POINT`: open a link itself rather than its target, then refuse it.
-    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(OPEN_REPARSE_POINT)
-        .open(path)?;
-    if file.metadata()?.is_symlink() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "not a regular file",
-        ));
-    }
-    Ok(file)
 }
 
 /// Parses a transcript's lines, passing over those that don't parse.
@@ -731,7 +700,7 @@ mod tests {
         std::fs::create_dir_all(own.parent().expect("a folder")).expect("a project folder");
         std::fs::write(&own, "").expect("a transcript");
         let later = SystemTime::now() + std::time::Duration::from_secs(60);
-        File::options()
+        std::fs::File::options()
             .write(true)
             .open(&moved)
             .and_then(|file| file.set_modified(later))

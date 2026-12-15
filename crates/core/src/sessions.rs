@@ -259,10 +259,61 @@ fn git_common_dir(path: &Path) -> Option<PathBuf> {
 
 /// A `.git` file or a `HEAD` names a path or a branch.
 const GIT_POINTER_BYTES: u64 = 4096;
+
+/// Whether opening a file follows a link that is the last part of its path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LastLink {
+    Followed,
+    Refused,
+}
+
+/// Opens `path` to read without waiting on what it is.
+///
+/// A FIFO opened to read waits for a writer; this opens one at once, so check that what opened
+/// is a regular file before reading it.
+#[cfg(unix)]
+fn open_to_read(path: &Path, last_link: LastLink) -> std::io::Result<File> {
+    use rustix::fs::{Mode, OFlags};
+
+    // A regular file's reads don't heed NONBLOCK.
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let flags = match last_link {
+        LastLink::Followed => flags,
+        LastLink::Refused => flags | OFlags::NOFOLLOW,
+    };
+    Ok(File::from(rustix::fs::open(path, flags, Mode::empty())?))
+}
+
+#[cfg(windows)]
+fn open_to_read(path: &Path, last_link: LastLink) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    // `FILE_FLAG_OPEN_REPARSE_POINT`: open a link itself rather than its target, then refuse it.
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    if last_link == LastLink::Followed {
+        return File::open(path);
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(OPEN_REPARSE_POINT)
+        .open(path)?;
+    if file.metadata()?.is_symlink() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "a link, not a file",
+        ));
+    }
+    Ok(file)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn open_to_read(path: &Path, _last_link: LastLink) -> std::io::Result<File> {
+    File::open(path)
+}
 /// Reads a small regular file's text. A FIFO would block, and a device or a huge file could be
 /// put where a record or `.git` is expected by anything running as you.
 fn read_small(path: &Path, limit: u64) -> Option<String> {
-    let file = File::open(path).ok()?;
+    let file = open_to_read(path, LastLink::Followed).ok()?;
     let metadata = file.metadata().ok()?;
     if !metadata.is_file() || metadata.len() > limit {
         return None;
@@ -317,6 +368,23 @@ mod tests {
         std::fs::create_dir_all(&other).expect("an unrelated folder");
         assert!(!same_repository(&worktree, &other));
         std::fs::remove_dir_all(&other).expect("the unrelated folder goes");
+        std::fs::remove_dir_all(&dir).expect("the scratch directory goes");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_fifo_where_a_file_belongs_is_passed_over_without_waiting_for_a_writer() {
+        use rustix::fs::{CWD, FileType, Mode, mknodat};
+
+        let dir = std::env::temp_dir().join(format!("edualc-fifo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let fifo = dir.join(".git");
+        mknodat(CWD, &fifo, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).expect("a fifo");
+
+        assert_eq!(read_small(&fifo, GIT_POINTER_BYTES), None);
+        assert!(!belongs_to_project(&dir, Path::new("/elsewhere")));
+        assert!(claude::read_lines_from(&fifo, 0).is_err());
+
         std::fs::remove_dir_all(&dir).expect("the scratch directory goes");
     }
 
