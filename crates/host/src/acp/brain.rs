@@ -62,7 +62,7 @@ fn background_tasks(
     subagents: Vec<Subagent>,
 ) -> Vec<BackgroundTask> {
     let task = |id: AgyTask, kind: String, description: String| BackgroundTask {
-        task_id: id.id(),
+        task_id: id.id().into(),
         task_type: TaskKind::LocalAgent,
         subagent_type: Some(kind),
         description,
@@ -488,7 +488,12 @@ mod tests {
         );
         let shown: Vec<(Option<AgyTask>, Option<&str>)> = tasks
             .iter()
-            .map(|task| (AgyTask::of(&task.task_id), task.subagent_type.as_deref()))
+            .map(|task| {
+                let agy = crate::external::wire::SubagentTask::try_from(&task.task_id)
+                    .ok()
+                    .and_then(|id| AgyTask::of(&id));
+                (agy, task.subagent_type.as_deref())
+            })
             .collect();
         assert_eq!(
             shown,

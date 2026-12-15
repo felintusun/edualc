@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use crate::external::wire::TaskId;
+use crate::external::wire::SubagentTask;
 use crate::ids::SessionId;
 use crate::ipc::{
     Act, ActId, Asked, Generation, Local, LocalAct, LocalRead, Place, Read, Refused, Target,
@@ -346,7 +346,7 @@ fn a_device_names_a_transcript_by_its_session_not_its_path() {
 
 #[test]
 fn a_device_names_a_subagents_transcript_by_a_plain_task() {
-    let subagent = |task: TaskId| {
+    let subagent = |task: SubagentTask| {
         read(Read::Transcript {
             place: Place::Subagent {
                 cwd: PathBuf::from(PROJECT),
@@ -356,18 +356,19 @@ fn a_device_names_a_subagents_transcript_by_a_plain_task() {
             from: 0,
         })
     };
-    let plain = TaskId::try_from("abd53f17ea727bd1f".to_owned()).expect("plain task");
+    let plain = SubagentTask::try_from("abd53f17ea727bd1f".to_owned()).expect("plain task");
     assert_eq!(
         admitted(subagent(plain.clone()), &offered(true)),
         taken(&subagent(plain))
     );
     for path in ["x/../../../../home/you/notes", "..\\notes", ""] {
         assert!(
-            TaskId::try_from(path.to_owned()).is_err(),
+            SubagentTask::try_from(path.to_owned()).is_err(),
             "{path:?} rejected at type boundary"
         );
         assert!(
-            serde_json::from_str::<TaskId>(&serde_json::to_string(path).expect("json")).is_err(),
+            serde_json::from_str::<SubagentTask>(&serde_json::to_string(path).expect("json"))
+                .is_err(),
             "{path:?} rejected on deserialization"
         );
     }

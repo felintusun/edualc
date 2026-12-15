@@ -47,7 +47,7 @@ pub use token::{
 };
 
 use crate::decode::{Picture, Refusal};
-use crate::external::wire::TaskId;
+use crate::external::wire::SubagentTask;
 use crate::ids::SessionId;
 use crate::provider::Launch;
 use crate::sessions::{LiveSession, ProjectInfo, Saved, SessionInfo, Worktree};
@@ -402,7 +402,7 @@ pub enum Place {
         #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         cwd: PathBuf,
         id: SessionId,
-        task: TaskId,
+        task: SubagentTask,
     },
 }
 

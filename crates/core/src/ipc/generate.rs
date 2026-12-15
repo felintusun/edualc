@@ -84,8 +84,8 @@ pub(crate) fn session_id_text() -> impl ValueGenerator<Output = String> {
     uuid().map_gen(|id| SessionId::from(id).to_string())
 }
 
-/// Returns a generator of plain task ids that [`crate::external::wire::TaskId`] accepts.
-pub(crate) fn task_id_text() -> impl ValueGenerator<Output = String> {
+/// Returns a generator of plain task names that [`crate::external::wire::SubagentTask`] accepts.
+pub(crate) fn subagent_task_text() -> impl ValueGenerator<Output = String> {
     produce::<String>().map_gen(|text| {
         let body: String = text
             .chars()

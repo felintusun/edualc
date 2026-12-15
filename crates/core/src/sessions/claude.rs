@@ -560,7 +560,7 @@ fn parse_line(line: &str) -> Option<TranscriptLine> {
 
 /// Returns where Claude Code keeps the transcript of subagent `task` of the session at
 /// `session`.
-pub fn transcript_of(session: &Path, task: &crate::external::wire::TaskId) -> PathBuf {
+pub fn transcript_of(session: &Path, task: &crate::external::wire::SubagentTask) -> PathBuf {
     session
         .with_extension("")
         .join("subagents")

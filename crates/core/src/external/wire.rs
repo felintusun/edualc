@@ -11,14 +11,13 @@ use crate::ids::{MessageId, PromptId, RequestId, SessionId, ToolUseId};
 use crate::warte_tool::WarteTool;
 
 /// A task Claude Code runs (a subagent, a shell command, a monitor), the same on every event
-/// about it and in its background list. Only plain names (ASCII letters, digits, `-`, `_`) are
-/// accepted, so any transcript path named after a task stays in its folder.
-#[cfg_attr(test, derive(bolero::TypeGenerator))]
+/// about it and in its background list. Always non-blank and free of control characters; when
+/// naming a subagent transcript file it narrows to [`SubagentTask`].
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, derive_more::Display,
 )]
 #[serde(try_from = "String")]
-pub struct TaskId(#[cfg_attr(test, generator(crate::ipc::generate::task_id_text()))] String);
+pub struct TaskId(String);
 
 #[derive(Debug, thiserror::Error)]
 #[error("{0:?} isn't a task id")]
@@ -28,11 +27,7 @@ impl TryFrom<String> for TaskId {
     type Error = NotATaskId;
 
     fn try_from(id: String) -> Result<Self, Self::Error> {
-        if !id.is_empty()
-            && id
-                .chars()
-                .all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_'))
-        {
+        if !id.trim().is_empty() && !id.chars().any(char::is_control) {
             Ok(Self(id))
         } else {
             Err(NotATaskId(id))
@@ -40,9 +35,58 @@ impl TryFrom<String> for TaskId {
     }
 }
 
-impl TaskId {
-    /// Builds a task id from a validated [`SessionId`] and a plain ASCII prefix (`"agy-"` or
-    /// `"agy-board-"`).
+/// A plain task name (ASCII letters, digits, `-`, `_`, non-empty) used to build subagent
+/// transcript paths (`agent-<task>.jsonl`) and cross IPC in [`crate::ipc::Place::Subagent`].
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, derive_more::Display,
+)]
+#[serde(try_from = "String")]
+pub struct SubagentTask(
+    #[cfg_attr(test, generator(crate::ipc::generate::subagent_task_text()))] String,
+);
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0:?} isn't a subagent task name")]
+pub struct NotASubagentTask(String);
+
+impl TryFrom<String> for SubagentTask {
+    type Error = NotASubagentTask;
+
+    fn try_from(id: String) -> Result<Self, Self::Error> {
+        if !id.is_empty()
+            && id
+                .chars()
+                .all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_'))
+        {
+            Ok(Self(id))
+        } else {
+            Err(NotASubagentTask(id))
+        }
+    }
+}
+
+impl TryFrom<&TaskId> for SubagentTask {
+    type Error = NotASubagentTask;
+
+    fn try_from(task: &TaskId) -> Result<Self, Self::Error> {
+        Self::try_from(task.0.clone())
+    }
+}
+
+impl From<SubagentTask> for TaskId {
+    fn from(task: SubagentTask) -> Self {
+        Self(task.0)
+    }
+}
+
+impl SubagentTask {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Builds a subagent task name from a validated [`SessionId`] and a plain ASCII prefix
+    /// (`"agy-"` or `"agy-board-"`).
     pub(crate) fn for_session(prefix: &str, id: &SessionId) -> Self {
         Self(format!("{prefix}{}", id.as_str()))
     }
@@ -2785,5 +2829,45 @@ mod tests {
             serde_json::to_value(ToolInput::Plan(plan)).expect("encodable"),
             json!({ "plan": "Do it carefully", "allowedPrompts": [] })
         );
+    }
+
+    #[test]
+    fn task_ids_accept_opaque_event_names_while_subagent_tasks_stay_plain() {
+        for opaque in ["task:1", "bg.42", "monitor/3", "abd53f17ea727bd1f"] {
+            let line = json!({
+                "type": "system",
+                "subtype": "task_notification",
+                "task_id": opaque,
+                "status": "completed",
+                "uuid": "u",
+                "session_id": "s",
+            });
+            let parsed = serde_json::from_value::<Message>(line).expect("opaque task id parses");
+            assert!(matches!(
+                parsed,
+                Message::System(System::TaskNotification { task_id }) if task_id.0 == opaque
+            ));
+        }
+        for invalid in ["", "   ", "a\0b", "a\nb", "a\tb"] {
+            assert!(TaskId::try_from(invalid.to_owned()).is_err(), "{invalid:?}");
+            assert!(
+                serde_json::from_str::<TaskId>(&serde_json::to_string(invalid).expect("json"))
+                    .is_err(),
+                "{invalid:?}"
+            );
+        }
+        let plain = TaskId::try_from("abd53f17ea727bd1f".to_owned()).expect("plain task id");
+        let subagent = SubagentTask::try_from(&plain).expect("narrows to subagent task");
+        assert_eq!(TaskId::from(subagent), plain);
+
+        for non_plain in ["task:1", "bg.42", "x/../y", "..\\notes", ""] {
+            assert!(
+                SubagentTask::try_from(non_plain.to_owned()).is_err(),
+                "{non_plain:?}"
+            );
+            if let Ok(task) = TaskId::try_from(non_plain.to_owned()) {
+                assert!(SubagentTask::try_from(&task).is_err(), "{non_plain:?}");
+            }
+        }
     }
 }

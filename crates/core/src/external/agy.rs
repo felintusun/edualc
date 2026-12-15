@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::external::wire::TaskId;
+use crate::external::wire::SubagentTask;
 use crate::ids::SessionId;
 
 /// Returns where agy keeps its conversations.
@@ -175,8 +175,8 @@ const BOARD: &str = "agy-board-";
 
 impl AgyTask {
     /// Reads `task` as an agy session's task, if it is one.
-    pub fn of(task: &TaskId) -> Option<Self> {
-        let name = task.to_string();
+    pub fn of(task: &SubagentTask) -> Option<Self> {
+        let name = task.as_str();
         if let Some(id) = name.strip_prefix(BOARD) {
             return SessionId::try_from(id.to_owned()).ok().map(Self::Board);
         }
@@ -185,10 +185,10 @@ impl AgyTask {
             .map(Self::Conversation)
     }
 
-    pub fn id(&self) -> TaskId {
+    pub fn id(&self) -> SubagentTask {
         match self {
-            Self::Conversation(id) => TaskId::for_session(CONVERSATION, id),
-            Self::Board(id) => TaskId::for_session(BOARD, id),
+            Self::Conversation(id) => SubagentTask::for_session(CONVERSATION, id),
+            Self::Board(id) => SubagentTask::for_session(BOARD, id),
         }
     }
 }
@@ -449,9 +449,9 @@ mod tests {
             assert_eq!(AgyTask::of(&task.id()), Some(task));
         }
         assert_eq!(
-            AgyTask::of(&TaskId::try_from("a1b2c3d4".to_owned()).expect("task id")),
+            AgyTask::of(&SubagentTask::try_from("a1b2c3d4".to_owned()).expect("subagent task")),
             None
         );
-        assert!(TaskId::try_from("agy-../../etc".to_owned()).is_err());
+        assert!(SubagentTask::try_from("agy-../../etc".to_owned()).is_err());
     }
 }

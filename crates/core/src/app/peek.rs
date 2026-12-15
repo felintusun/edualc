@@ -9,7 +9,8 @@ use serde_json::Value;
 
 use crate::chat::strip_ansi;
 use crate::external::wire::{
-    ContentBlock, ControlRequest, TaskId, TaskKind, TaskOutput, TranscriptLine, UserContent,
+    ContentBlock, ControlRequest, SubagentTask, TaskId, TaskKind, TaskOutput, TranscriptLine,
+    UserContent,
 };
 use crate::ids::SessionId;
 use crate::ipc::{self, HostedId, HostedState, Place, Read, Target, ToDaemon, Watched};
@@ -201,11 +202,14 @@ impl<F: Frontend> App<F> {
     fn subagent_transcript(&self, task: &TaskId) -> Option<Place> {
         let id = self.status.session_id.clone()?;
         let cwd = self.location.cwd()?.to_path_buf();
-        Some(Place::Subagent {
-            cwd,
-            id,
-            task: task.clone(),
-        })
+        let task = match SubagentTask::try_from(task) {
+            Ok(task) => task,
+            Err(error) => {
+                tracing::warn!(%error, "subagent task id isn't a plain file name");
+                return None;
+            }
+        };
+        Some(Place::Subagent { cwd, id, task })
     }
 
     /// Returns the subagent's conversation peeked into, if one is.
@@ -767,7 +771,7 @@ mod tests {
         assert_eq!(
             sessions::transcript_of(
                 session,
-                &TaskId::try_from("a50b8b2d1bc3507ae".to_owned()).expect("task id"),
+                &SubagentTask::try_from("a50b8b2d1bc3507ae".to_owned()).expect("subagent task"),
             ),
             Path::new("/home/u/.claude/projects/-p/0b8f/subagents/agent-a50b8b2d1bc3507ae.jsonl")
         );
