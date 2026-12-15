@@ -3036,6 +3036,33 @@ mod tests {
     }
 
     #[test]
+    fn agys_quotas_without_reset_time_report_none() {
+        let quotas = serde_json::from_str::<agy::UsageAnswer>(
+            r#"{"command":{"data":{"groups":[{"name":"Gemini Models","description":"Models within this group: Gemini 4 Hydrogen, Gemini 3.8 Flash","buckets":[{"window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-16T12:44:24Z"},{"window":"5h","remaining_fraction":1}]}]}}}"#,
+        )
+        .expect("quotas")
+        .command
+        .data;
+        let limits = super::usage::plan_limits(&quotas, Some("Gemini 3.8 Flash (High)"));
+        let [weekly, five_hour] = limits.as_slice() else {
+            panic!("two limits");
+        };
+        assert_eq!(
+            weekly.resets_at,
+            Some("2026-12-16T12:44:24Z".parse().expect("a time"))
+        );
+        assert_eq!(five_hour.resets_at, None);
+        assert_eq!(five_hour.percent, 0.0);
+
+        let windows = super::usage::limit_windows(&limits);
+        assert_eq!(
+            windows.seven_day.and_then(|window| window.resets_at),
+            weekly.resets_at
+        );
+        assert_eq!(windows.five_hour.and_then(|window| window.resets_at), None);
+    }
+
+    #[test]
     fn quotas_that_cant_be_read_fail_the_request() {
         let mut translator = opened();
         assert!(

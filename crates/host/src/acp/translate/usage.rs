@@ -114,7 +114,7 @@ pub(crate) fn plan_limits(quotas: &agy::Quotas, model: Option<&str>) -> Vec<wire
                 wire::PlanLimit {
                     kind,
                     percent: quota_used(quota) * 100.0,
-                    resets_at: Some(quota.reset_time),
+                    resets_at: quota.reset_time,
                     scope: None,
                     label: Some(format!("{}, {span}", group.name)),
                 }

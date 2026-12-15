@@ -223,31 +223,29 @@ pub struct QuotaGroup {
     pub quotas: Vec<Quota>,
 }
 
-/// A limit as agy says it. One it has switched off (`"disabled": true`, seen for the five
-/// hours of "Claude and GPT models") says no reset time.
+/// A limit as agy says it. One it has switched off (`"disabled": true`) is left out; one
+/// whose window has not started (seen in agy 1.5.30 when 100% remains) omits `reset_time`.
 #[derive(Debug, Deserialize)]
 struct Bucket {
     window: QuotaWindow,
     remaining_fraction: f32,
     #[serde(default)]
     disabled: bool,
+    #[serde(default)]
     reset_time: Option<jiff::Timestamp>,
 }
 
 /// Reads the buckets that limit anything, as quotas.
 fn applying<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Quota>, D::Error> {
-    Vec::<Bucket>::deserialize(deserializer)?
+    Ok(Vec::<Bucket>::deserialize(deserializer)?
         .into_iter()
         .filter(|bucket| !bucket.disabled)
-        .map(|bucket| match bucket.reset_time {
-            Some(reset_time) => Ok(Quota {
-                window: bucket.window,
-                remaining_fraction: bucket.remaining_fraction,
-                reset_time,
-            }),
-            None => Err(serde::de::Error::missing_field("reset_time")),
+        .map(|bucket| Quota {
+            window: bucket.window,
+            remaining_fraction: bucket.remaining_fraction,
+            reset_time: bucket.reset_time,
         })
-        .collect()
+        .collect())
 }
 
 /// How the group's models are listed in its description.
@@ -293,7 +291,7 @@ pub struct Quota {
     pub window: QuotaWindow,
     /// What is left, from 0 to 1.
     pub remaining_fraction: f32,
-    pub reset_time: jiff::Timestamp,
+    pub reset_time: Option<jiff::Timestamp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -348,9 +346,30 @@ mod tests {
             .map(|group| group.quotas.iter().map(|quota| quota.window).collect())
             .collect();
         assert_eq!(windows, [vec![QuotaWindow::Week], vec![QuotaWindow::Week]]);
+    }
 
-        let unsaid = groups.replace(r#""disabled":true,"#, "");
-        assert!(serde_json::from_str::<Quotas>(&unsaid).is_err());
+    #[test]
+    fn a_limit_without_a_reset_time_still_reads() {
+        let answer: UsageAnswer = serde_json::from_str(
+            r#"{"command":{"name":"usage","data":{"groups":[{"name":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5, Claude Sonnet 5.5","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-16T12:44:24Z"},{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1}]}]}}}"#,
+        )
+        .expect("quotas");
+        let [group] = answer.command.data.groups.as_slice() else {
+            panic!("one group");
+        };
+        let [weekly, five_hour] = group.quotas.as_slice() else {
+            panic!("two quotas");
+        };
+        assert_eq!(weekly.window, QuotaWindow::Week);
+        assert_eq!(
+            weekly.reset_time,
+            Some("2026-12-16T12:44:24Z".parse().expect("a time"))
+        );
+        assert_eq!(five_hour.window, QuotaWindow::FiveHours);
+        assert_eq!(five_hour.reset_time, None);
+
+        let bad = r#"{"groups":[{"name":"Claude and GPT models","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":1,"reset_time":"not-a-time"}]}]}"#;
+        assert!(serde_json::from_str::<Quotas>(bad).is_err());
     }
 
     #[test]
