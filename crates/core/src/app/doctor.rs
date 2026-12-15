@@ -1,18 +1,18 @@
-//! Settings' Doctor: what edualcd and this window find.
+//! Settings' Doctor: what wartend and this window find.
 
 use super::{App, Reading};
 use crate::ipc::{self, Read};
 use crate::present::Frontend;
 
 impl<F: Frontend> App<F> {
-    /// Asks edualcd again, so that a program installed since shows.
+    /// Asks wartend again, so that a program installed since shows.
     pub(super) fn load_doctor(&mut self) {
         self.view.set_doctor_loading();
         self.read(Read::Doctor, Reading::Doctor);
     }
 
     pub(super) fn doctor_read(&mut self, doctor: &ipc::Doctor) {
-        // A window on another machine than edualcd's can't open its files.
+        // A window on another machine than wartend's can't open its files.
         self.config_file = self.claude_home().and_then(|_| {
             doctor
                 .files

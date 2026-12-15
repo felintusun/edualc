@@ -22,7 +22,7 @@
 .ink-secondary { color: var(--text-secondary); }
 .ink-tertiary { color: var(--text-tertiary); }
 
-/* Popups: by what opens them, over the menus' backdrop (edualc.css), which closes them on a
+/* Popups: by what opens them, over the menus' backdrop (warte.css), which closes them on a
    click. */
 .popup-anchored { position: absolute; z-index: 50; box-sizing: border-box; }
 .popup-anchored:focus { outline: none; }

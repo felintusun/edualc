@@ -1,5 +1,5 @@
-# zip 7.4.0 is pulled in by candle-core 0.10 / any-tts 0.2 in edualc-speech.
-# edualc-speech only reads SHA-256-verified PyTorch .pth tensors in memory inside a read-only
+# zip 7.4.0 is pulled in by candle-core 0.10 / any-tts 0.2 in warte-speech.
+# warte-speech only reads SHA-256-verified PyTorch .pth tensors in memory inside a read-only
 # Landlock + seccomp sandbox (never calls extract(), ZipStreamReader, AES, or legacy decoders).
 # Patched versions require zip >= 9.0.5 (major upgrade upstream in candle-core / any-tts).
 [advisories]
@@ -14,6 +14,6 @@ ignore = [
   "RUSTSEC-2026-0548",
   # curve25519-dalek 4.1.3 via spake2 0.4 (pairing with a short code), until spake2 0.5 on
   # curve25519-dalek 5 is released. 4.x picks the faulty AVX-512 backend only when built on
-  # nightly; edualc builds on stable, the advisory's workaround.
+  # nightly; Warte builds on stable, the advisory's workaround.
   "RUSTSEC-2026-0620",
 ]

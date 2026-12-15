@@ -1,4 +1,4 @@
-// edualc's settings, over the conversation as the usage details are; Esc or the cross closes
+// Warte's settings, over the conversation as the usage details are; Esc or the cross closes
 // them. Each takes effect at once and is kept in `config.toml`, except the API key, which the
 // keyring keeps.
 
@@ -268,7 +268,7 @@ export component SettingsPanel inherits Rectangle {
     property <bool> confirming-shutdown;
     property <SettingsTab> shown-tab: SettingsTab.input;
     property <bool> wide: root.width >= 44rem;
-    // A window on another machine than edualcd's has no say over its programs' defaults, its
+    // A window on another machine than wartend's has no say over its programs' defaults, its
     // devices or its shutdown.
     property <[{tab: SettingsTab, label: string, icon: image}]> tabs: Nav.machine == "" ? [
         { tab: SettingsTab.input, label: "Input", icon: @image-url("@lucide/keyboard.svg") },
@@ -668,7 +668,7 @@ export component SettingsPanel inherits Rectangle {
                                 }
                             }
                         }
-                        // A session's folder and new projects are on edualcd's machine.
+                        // A session's folder and new projects are on wartend's machine.
                         if Nav.machine == "": SettingsGroup {
                             heading: "Workspace";
                             WideSettingRow {
@@ -744,7 +744,7 @@ export component SettingsPanel inherits Rectangle {
                                     title: "Engine";
                                     detail: Preferences.stt-engines.length > 0
                                         ? "Local speech-to-text backend."
-                                        : "No built-in STT engine found. Build edualc-speech, install whisper-cli, or set a custom command below.";
+                                        : "No built-in STT engine found. Build warte-speech, install whisper-cli, or set a custom command below.";
                                     if Preferences.stt-engines.length > 0: FlexboxLayout {
                                         flex-direction: FlexboxLayoutDirection.row;
                                         flex-wrap: FlexboxLayoutWrap.wrap;
@@ -847,13 +847,13 @@ export component SettingsPanel inherits Rectangle {
                                     RowDivider {}
                                     WideSettingRow {
                                         title: "Custom STT command";
-                                        detail: "Reads $EDUALC_STT_AUDIO, $EDUALC_STT_LANG, $EDUALC_STT_PROMPT and prints text.";
+                                        detail: "Reads $WARTE_STT_AUDIO, $WARTE_STT_LANG, $WARTE_STT_PROMPT and prints text.";
                                         Field {
                                             enabled: Preferences.stt-enabled;
                                             property <string> saved: Preferences.stt-command;
                                             changed saved => { self.text = self.saved; }
                                             init => { self.text = Preferences.stt-command; }
-                                            placeholder: "Custom command (e.g. whisper-cli -f \"$EDUALC_STT_AUDIO\")";
+                                            placeholder: "Custom command (e.g. whisper-cli -f \"$WARTE_STT_AUDIO\")";
                                             accepted(text) => { Preferences.set-stt-command(text); }
                                             changed has-focus => {
                                                 if !self.has-focus && self.text != Preferences.stt-command {
@@ -887,7 +887,7 @@ export component SettingsPanel inherits Rectangle {
                                     title: "Engine";
                                     detail: Preferences.tts-engines.length > 0
                                         ? "Pick the built-in sandboxed model or your own local speech setup."
-                                        : "No built-in speech engine found. Build edualc-speech, install espeak-ng, or set a custom command below.";
+                                        : "No built-in speech engine found. Build warte-speech, install espeak-ng, or set a custom command below.";
                                     if Preferences.tts-engines.length > 0: FlexboxLayout {
                                         flex-direction: FlexboxLayoutDirection.row;
                                         flex-wrap: FlexboxLayoutWrap.wrap;
@@ -1034,7 +1034,7 @@ export component SettingsPanel inherits Rectangle {
                                     WideSettingRow {
                                         title: tts-controls.custom-selected ? "Custom voice / command" : "Voice ID";
                                         detail: tts-controls.custom-selected
-                                            ? "Optional voice ID ($EDUALC_TTS_VOICE) and command reading text from stdin."
+                                            ? "Optional voice ID ($WARTE_TTS_VOICE) and command reading text from stdin."
                                             : "Optional voice name passed to your local speech engine (e.g. Kyoko, de+f3).";
                                         Field {
                                             enabled: Preferences.tts-enabled;
@@ -1155,17 +1155,17 @@ export component SettingsPanel inherits Rectangle {
                     if root.shown-tab == SettingsTab.daemon: VerticalLayout {
                         spacing: Theme.space-l;
                         SettingsGroup {
-                            heading: "edualc's daemon";
+                            heading: "Warte's daemon";
                             WideSettingRow {
                                 title: "Shut down daemon";
-                                detail: "Runs every window's sessions. A new edualc version takes over after a shutdown, which ends all sessions.";
+                                detail: "Runs every window's sessions. A new Warte version takes over after a shutdown, which ends all sessions.";
                                 FlexboxLayout {
                                     flex-direction: FlexboxLayoutDirection.row;
                                     flex-wrap: FlexboxLayoutWrap.wrap;
                                     alignment: LayoutAlignment.start;
                                     spacing: Theme.space-s;
                                     TextButton {
-                                        text: !root.confirming-shutdown ? "Shut down edualc…"
+                                        text: !root.confirming-shutdown ? "Shut down Warte…"
                                             : Preferences.running-sessions == 1 ? "End 1 session and shut down"
                                             : "End " + Preferences.running-sessions + " sessions and shut down";
                                         danger: true;
@@ -1207,7 +1207,7 @@ export component SettingsPanel inherits Rectangle {
                             if Preferences.devices.length == 0 || Preferences.devices-note != "": WideSettingRow {
                                 detail: Preferences.devices-loading ? "Looking…"
                                     : Preferences.devices-note != "" ? Preferences.devices-note
-                                    : "None paired. Run edualcd --pair on this machine to pair one.";
+                                    : "None paired. Run wartend --pair on this machine to pair one.";
                             }
                         }
                     }
@@ -1218,7 +1218,7 @@ export component SettingsPanel inherits Rectangle {
                         HorizontalLayout {
                             spacing: Theme.space-s;
                             Small {
-                                text: Preferences.doctor-loading ? "Looking…" : Preferences.doctor-daemon == "" ? "edualcd on " + Nav.machine : "Daemon: " + Preferences.doctor-daemon;
+                                text: Preferences.doctor-loading ? "Looking…" : Preferences.doctor-daemon == "" ? "wartend on " + Nav.machine : "Daemon: " + Preferences.doctor-daemon;
                                 horizontal-stretch: 1;
                                 vertical-alignment: center;
                                 wrap: word-wrap;

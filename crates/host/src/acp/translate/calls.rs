@@ -5,7 +5,6 @@ use serde_json::{Map, Value};
 use crate::acp::Agent;
 use crate::agent::Event;
 use crate::call::{AcpCall, AcpKind, AcpStatus, Call, Diff};
-use crate::edualc_tool::EdualcTool;
 use crate::external::acp::{
     self, AgyArguments, Chunk, OpencodeArguments, OpencodeQuestionOption, ToolCall, ToolContent,
     ToolStatus,
@@ -17,6 +16,7 @@ use crate::external::wire::{
     ContentBlock, DENIED, Question, QuestionOption, Questions, ToolName, UserContent, UserLine,
 };
 use crate::ids::ToolUseId;
+use crate::warte_tool::WarteTool;
 
 use super::{CallId, Effect, Translator, plan_todos};
 
@@ -35,7 +35,7 @@ pub(super) struct Shown {
     pub(super) drawn: Call,
     pub(super) done: bool,
     pub(super) denied: bool,
-    /// What edualc's tool answered a call of it. The agent tells nothing of an MCP tool's
+    /// What Warte's tool answered a call of it. The agent tells nothing of an MCP tool's
     /// result.
     told: Option<String>,
 }
@@ -44,7 +44,7 @@ impl Translator {
     /// Sends a message from the agent's messaging tool without asking, as a Claude Code
     /// session's own messages go.
     pub fn tool_called(&mut self, call: CallId, to: String, message: String) -> Vec<Effect> {
-        if let Some(id) = self.open_call(&ToolName::Edualc(EdualcTool::SendMessage)) {
+        if let Some(id) = self.open_call(&ToolName::Warte(WarteTool::SendMessage)) {
             self.calls.insert(call, id);
         }
         let class = crate::acp::outbox::PermissionClass::of_mode(self.mode.as_deref());
@@ -58,15 +58,15 @@ impl Translator {
 
     /// Lists the running sessions for the agent's messaging tool, without asking.
     pub fn listing_asked(&mut self, call: CallId) -> Vec<Effect> {
-        if let Some(id) = self.open_call(&ToolName::Edualc(EdualcTool::ListSessions)) {
+        if let Some(id) = self.open_call(&ToolName::Warte(WarteTool::ListSessions)) {
             self.calls.insert(call, id);
         }
         vec![Effect::List(call)]
     }
 
-    /// Starts a new detached session in edualcd for the agent's tool.
+    /// Starts a new detached session in wartend for the agent's tool.
     pub fn start_session_asked(&mut self, call: CallId, input: StartSessionInput) -> Vec<Effect> {
-        if let Some(id) = self.open_call(&ToolName::Edualc(EdualcTool::StartSession)) {
+        if let Some(id) = self.open_call(&ToolName::Warte(WarteTool::StartSession)) {
             self.calls.insert(call, id);
         }
         if !self.tool.allow_spawn {
@@ -94,7 +94,7 @@ impl Translator {
         })
     }
 
-    /// Keeps what edualc's tool answered `call`, shown as its result once the agent says it
+    /// Keeps what Warte's tool answered `call`, shown as its result once the agent says it
     /// ended.
     pub fn tool_told(&mut self, call: CallId, answer: &crate::acp::tool::Answer) {
         if let Some(Entry::Shown(shown)) = self
@@ -314,7 +314,7 @@ fn is_done(call: &ToolCall) -> bool {
     )
 }
 
-/// Returns a tool call as the window shows it: by the window's name for a call edualc acts on
+/// Returns a tool call as the window shows it: by the window's name for a call Warte acts on
 /// (see [`named`]), else as the agent gives it.
 pub(super) fn drawn(agent: Agent, call: &ToolCall) -> Call {
     match named(agent, call) {
@@ -323,8 +323,8 @@ pub(super) fn drawn(agent: Agent, call: &ToolCall) -> Call {
     }
 }
 
-/// Returns the window's name and input for a call edualc acts on: a question for you, a to-do
-/// list, a subagent whose steps nest under it, or edualc's messaging tools.
+/// Returns the window's name and input for a call Warte acts on: a question for you, a to-do
+/// list, a subagent whose steps nest under it, or Warte's messaging tools.
 pub(in crate::acp) fn named(agent: Agent, call: &ToolCall) -> Option<(ToolName, Value)> {
     let input = call.raw_input.clone().unwrap_or(Value::Null);
     if let Some(name) = normalized_tool_name(call)
@@ -450,18 +450,18 @@ fn opencode_extra_tool(name: &str, call: &ToolCall, raw: &Value) -> Option<(Tool
             }),
             raw.clone(),
         )),
-        "edualc_send_message" | "mcp__edualc__send_message" => Some(as_known(
+        "warte_send_message" | "mcp__warte__send_message" => Some(as_known(
             &KnownCall::SendMessage(SendMessageInput {
                 to: given.to.unwrap_or_default(),
                 message: given.message.unwrap_or_default(),
             }),
             raw.clone(),
         )),
-        "edualc_list_sessions" | "mcp__edualc__list_sessions" => Some(as_known(
+        "warte_list_sessions" | "mcp__warte__list_sessions" => Some(as_known(
             &KnownCall::ListSessions(ListSessionsInput {}),
             raw.clone(),
         )),
-        "edualc_start_session" | "mcp__edualc__start_session" => given.backend.map(|backend| {
+        "warte_start_session" | "mcp__warte__start_session" => given.backend.map(|backend| {
             as_known(
                 &KnownCall::StartSession(StartSessionInput {
                     backend,

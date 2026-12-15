@@ -23,7 +23,7 @@ pub struct ChangesView {
     pub picked: Option<Picked>,
     /// The diff row whose comment is being written.
     pub editing: Option<usize>,
-    /// The session runs elsewhere, so edualc took no snapshots of its turns.
+    /// The session runs elsewhere, so Warte took no snapshots of its turns.
     pub elsewhere: bool,
     /// The user tried to send comments while watching a session in another window.
     pub send_blocked: bool,

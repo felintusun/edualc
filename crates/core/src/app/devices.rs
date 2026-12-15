@@ -1,11 +1,11 @@
-//! Settings' Devices: the devices paired with edualcd, and forgetting one.
+//! Settings' Devices: the devices paired with wartend, and forgetting one.
 
 use super::{Acting, App, Reading};
 use crate::ipc::{self, ActFailure, LocalAct, LocalRead};
 use crate::present::Frontend;
 
 impl<F: Frontend> App<F> {
-    /// Asks edualcd again, so that a device paired or connected since shows.
+    /// Asks wartend again, so that a device paired or connected since shows.
     pub(super) fn load_devices(&mut self) {
         self.view.set_devices_loading();
         self.read_here(LocalRead::Devices, Reading::Devices);
@@ -19,13 +19,13 @@ impl<F: Frontend> App<F> {
         self.view.set_devices(devices.as_deref());
     }
 
-    /// Shows why edualcd didn't list its devices to this window.
+    /// Shows why wartend didn't list its devices to this window.
     pub(super) fn devices_refused(&mut self, why: ipc::Refused) {
         self.devices = Vec::new();
         self.view.set_devices(Err(&why));
     }
 
-    /// Has edualcd forget the device shown at `index`: its open lines are cut, and its token
+    /// Has wartend forget the device shown at `index`: its open lines are cut, and its token
     /// opens none again.
     pub(super) fn forget_device(&mut self, index: usize) {
         let Some(&device) = self.devices.get(index) else {

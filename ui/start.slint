@@ -247,7 +247,7 @@ component ProjectCardView inherits Rectangle {
                     icon-size: Theme.icon-small;
                     icon: @image-url("@lucide/folder-x.svg");
                     tint: Theme.text-tertiary;
-                    label: "Remove " + root.card.name + " from edualc (keeps files on disk)";
+                    label: "Remove " + root.card.name + " from Warte (keeps files on disk)";
                     clicked => { Nav.remove-project(root.card.path); }
                 }
             }
@@ -505,7 +505,7 @@ export component StartPage inherits Rectangle {
                                 vertical-alignment: center;
                                 min-height: Theme.control;
                             }
-                            // Only a window on edualcd's machine makes or opens another folder.
+                            // Only a window on wartend's machine makes or opens another folder.
                             if Nav.machine == "": FlexboxLayout {
                                 flex-direction: FlexboxLayoutDirection.row;
                                 flex-wrap: FlexboxLayoutWrap.wrap;

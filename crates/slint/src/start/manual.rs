@@ -1,4 +1,4 @@
-//! The manual page, `assets/edualc.1`: the sections clap_mangen writes from the command line's
+//! The manual page, `assets/warten.1`: the sections clap_mangen writes from the command line's
 //! definition, then exit status, environment, files and see also.
 
 use clap::CommandFactory as _;
@@ -6,7 +6,7 @@ use clap_mangen::roff::{Roff, bold, roman};
 
 use super::Args;
 
-const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/edualc.1");
+const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/warten.1");
 
 /// Writes an indented paragraph: `term` in bold, then `text`.
 fn entry(roff: &mut Roff, term: &str, text: &str) {
@@ -17,8 +17,8 @@ fn entry(roff: &mut Roff, term: &str, text: &str) {
 
 fn manual() -> String {
     let man = clap_mangen::Man::new(Args::command())
-        .source("edualc")
-        .manual("edualc");
+        .source("warte")
+        .manual("warte");
     let mut page = Vec::new();
     for render in [
         clap_mangen::Man::render_title,
@@ -36,7 +36,7 @@ fn manual() -> String {
     entry(
         &mut roff,
         "1",
-        "edualc couldn't start its daemon or its window.",
+        "Warte couldn't start its daemon or its window.",
     );
     entry(&mut roff, "2", "The command line was wrong.");
 
@@ -54,7 +54,7 @@ fn manual() -> String {
     entry(
         &mut roff,
         "RUST_LOG",
-        "Which messages are logged to standard error, as a tracing-subscriber filter; edualc=info if unset.",
+        "Which messages are logged to standard error, as a tracing-subscriber filter; warten=info if unset.",
     );
     entry(
         &mut roff,
@@ -75,18 +75,14 @@ fn manual() -> String {
     roff.control("SH", ["FILES"]);
     entry(
         &mut roff,
-        "$XDG_CONFIG_HOME/edualc/config.toml",
+        "$XDG_CONFIG_HOME/warte/config.toml",
         "The settings you might change by hand (~/.config if unset).",
     );
+    entry(&mut roff, "$XDG_RUNTIME_DIR/warte/", "The daemon's socket.");
     entry(
         &mut roff,
-        "$XDG_RUNTIME_DIR/edualc/",
-        "The daemon's socket.",
-    );
-    entry(
-        &mut roff,
-        "$XDG_STATE_HOME/edualc/",
-        "What edualc keeps for itself (state.json) and what each turn changed (changes/), and what earlier versions left: the sandbox's folders, agy's data folders (agy-homes/) and copies of agy's and opencode's transcripts (agy/, opencode/), which edualc no longer reads (~/.local/state if unset).",
+        "$XDG_STATE_HOME/warte/",
+        "What Warte keeps for itself (state.json) and what each turn changed (changes/), and what earlier versions left: the sandbox's folders, agy's data folders (agy-homes/) and copies of agy's and opencode's transcripts (agy/, opencode/), which Warte no longer reads (~/.local/state if unset).",
     );
     entry(
         &mut roff,
@@ -97,7 +93,7 @@ fn manual() -> String {
     roff.control("SH", ["SEE ALSO"]);
     roff.text([roman("Claude Code: https://code.claude.com/docs/")]);
     roff.control("br", []);
-    roff.text([roman(concat!("edualc: ", env!("CARGO_PKG_REPOSITORY")))]);
+    roff.text([roman(concat!("Warte: ", env!("CARGO_PKG_REPOSITORY")))]);
 
     roff.to_writer(&mut page).expect("writing to memory");
     String::from_utf8(page).expect("roff is UTF-8")
@@ -110,12 +106,12 @@ fn the_manual_matches_the_command_line() {
         .replace("\r\n", "\n");
     assert!(
         kept == manual(),
-        "assets/edualc.1 is out of date: cargo test -- --ignored write_the_manual"
+        "assets/warten.1 is out of date: cargo test -- --ignored write_the_manual"
     );
 }
 
 #[test]
-#[ignore = "writes assets/edualc.1"]
+#[ignore = "writes assets/warten.1"]
 fn write_the_manual() {
     std::fs::write(PATH, manual()).expect("assets/ is writable");
 }

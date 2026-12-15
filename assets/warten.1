@@ -1,14 +1,14 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
-.TH edualc 1  edualc edualc
+.TH warten 1  warte warte
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH NAME
-edualc \- Native desktop window for coding agents: Claude Code, agy and opencode
+warten \- Native desktop window for coding agents: Claude Code, agy and opencode
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBedualc\fR [\fB\-\-backend\fR] [\fB\-m\fR|\fB\-\-model\fR] [\fB\-\-permission\-mode\fR] [\fB\-r\fR|\fB\-\-resume\fR] [\fB\-\-standalone\fR] [\fB\-\-daemon\fR] [\fB\-\-demo\fR] [\fB\-\-pair\fR] [\fB\-\-server\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIDIR\fR] [\fIPROMPT\fR] 
+\fBwarten\fR [\fB\-\-backend\fR] [\fB\-m\fR|\fB\-\-model\fR] [\fB\-\-permission\-mode\fR] [\fB\-r\fR|\fB\-\-resume\fR] [\fB\-\-standalone\fR] [\fB\-\-daemon\fR] [\fB\-\-demo\fR] [\fB\-\-pair\fR] [\fB\-\-server\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIDIR\fR] [\fIPROMPT\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -65,16 +65,16 @@ A session to continue, by its id
 Run the sessions in this window\*(Aqs own process, without a background daemon: no socket, nothing on the network. They end as the window closes, and other windows don\*(Aqt show them
 .TP
 \fB\-\-daemon\fR
-Run as the local background daemon instead of opening a window. edualc starts this for itself when no daemon is running
+Run as the local background daemon instead of opening a window. Warte starts this for itself when no daemon is running
 .TP
 \fB\-\-demo\fR
 Open the window with a scripted demo project instead of real sessions
 .TP
 \fB\-\-pair\fR \fI<ADDRESS>\fR\fI \fR\fI<CODE>\fR
-Pair with a remote edualcd, keep it for `\-\-server`, and exit: by the address `edualcd \-\-pair` prints (`https://…` or `bt://…`), or by where it is (`bt://` and its Bluetooth address, or `host:port`) and the short code it prints (as `7\-acorn\-ember`). Either code is good for one pairing within minutes
+Pair with a remote wartend, keep it for `\-\-server`, and exit: by the address `wartend \-\-pair` prints (`https://…` or `bt://…`), or by where it is (`bt://` and its Bluetooth address, or `host:port`) and the short code it prints (as `7\-acorn\-ember`). Either code is good for one pairing within minutes
 .TP
 \fB\-\-server\fR \fI<SERVER>\fR
-Connect to a remote edualcd instead of the local daemon: a name paired with `\-\-pair`, or a demo\*(Aqs address (`http://…`)
+Connect to a remote wartend instead of the local daemon: a name paired with `\-\-pair`, or a demo\*(Aqs address (`http://…`)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)
@@ -95,7 +95,7 @@ A first prompt
 The window was closed.
 .TP
 \fB1\fR
-edualc couldn\*(Aqt start its daemon or its window.
+Warte couldn\*(Aqt start its daemon or its window.
 .TP
 \fB2\fR
 The command line was wrong.
@@ -108,7 +108,7 @@ The Claude Code program to run; claude on the PATH if unset.
 Claude Code\*(Aqs configuration folder; ~/.claude if unset.
 .TP
 \fBRUST_LOG\fR
-Which messages are logged to standard error, as a tracing\-subscriber filter; edualc=info if unset.
+Which messages are logged to standard error, as a tracing\-subscriber filter; warten=info if unset.
 .TP
 \fBLC_ALL, LC_MESSAGES, LANG\fR
 The first of these that is set to a Chinese, Japanese or Korean locale decides how text in Han characters alone is set, until you choose in the settings.
@@ -120,18 +120,18 @@ Under niri, the start and project pages can focus the window of a session runnin
 Where the files below are kept.
 .SH FILES
 .TP
-\fB$XDG_CONFIG_HOME/edualc/config.toml\fR
+\fB$XDG_CONFIG_HOME/warte/config.toml\fR
 The settings you might change by hand (~/.config if unset).
 .TP
-\fB$XDG_RUNTIME_DIR/edualc/\fR
+\fB$XDG_RUNTIME_DIR/warte/\fR
 The daemon\*(Aqs socket.
 .TP
-\fB$XDG_STATE_HOME/edualc/\fR
-What edualc keeps for itself (state.json) and what each turn changed (changes/), and what earlier versions left: the sandbox\*(Aqs folders, agy\*(Aqs data folders (agy\-homes/) and copies of agy\*(Aqs and opencode\*(Aqs transcripts (agy/, opencode/), which edualc no longer reads (~/.local/state if unset).
+\fB$XDG_STATE_HOME/warte/\fR
+What Warte keeps for itself (state.json) and what each turn changed (changes/), and what earlier versions left: the sandbox\*(Aqs folders, agy\*(Aqs data folders (agy\-homes/) and copies of agy\*(Aqs and opencode\*(Aqs transcripts (agy/, opencode/), which Warte no longer reads (~/.local/state if unset).
 .TP
 \fB$CLAUDE_CONFIG_DIR/projects/\fR
 Claude Code\*(Aqs transcripts, read for the start page, project lists and to continue sessions.
 .SH "SEE ALSO"
 Claude Code: https://code.claude.com/docs/
 .br
-edualc: https://github.com/felintusun/edualc
+Warte: https://github.com/felintusun/warte

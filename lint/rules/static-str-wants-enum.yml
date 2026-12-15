@@ -3,7 +3,7 @@ language: Rust
 severity: error
 message: "A &'static str parameter, field or variant payload is a closed set of known strings; make it an enum (with as_str/Display where text is needed)"
 note: "Returning &'static str from an enum's as_str is the intended use and is not matched. Text people read is not a closed set: it travels as `Words`, whose one field is the only &'static str field the rule allows."
-# edualc's change to the harness's rule: its crates sit one folder down, edualc's at the root.
+# Warte's change to the harness's rule: its crates sit one folder down, Warte's at the root.
 files:
   - "**/src/**"
 rule:

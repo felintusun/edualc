@@ -214,7 +214,7 @@ fn read_for(events: &Sender<Event>, request: ActId, read: Read) {
                 })
                 .collect(),
             files: Some(crate::ipc::DaemonFiles {
-                daemon: Err("The browser demo runs no edualcd.".to_owned()),
+                daemon: Err("The browser demo runs no wartend.".to_owned()),
                 config: Err("The browser demo keeps nothing.".to_owned()),
                 state: Err("The browser demo keeps nothing.".to_owned()),
             }),
@@ -284,7 +284,7 @@ fn acted(events: &Sender<Event>, request: ActId, act: Act) {
     }
 }
 
-/// Answers what only a window on edualcd's machine may ask, as far as a browser can.
+/// Answers what only a window on wartend's machine may ask, as far as a browser can.
 fn acted_here(events: &Sender<Event>, request: ActId, act: &LocalAct) {
     let event = match act {
         LocalAct::StoreApiKey(_) | LocalAct::RemoveApiKey => Event::Acted {

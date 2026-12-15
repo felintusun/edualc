@@ -186,7 +186,7 @@ pub fn has_keyboard(done: impl FnOnce(Result<bool, Refused>) + Send + 'static) {
 pub fn copy(copied: String) {
     let work = move |env: &mut JNIEnv<'_>, activity: &JObject<'_>| {
         let manager = service(env, activity, Service::Clipboard)?;
-        let label = env.new_string("edualc")?;
+        let label = env.new_string("Warte")?;
         let copied = env.new_string(copied)?;
         let clip = env
             .call_static_method(

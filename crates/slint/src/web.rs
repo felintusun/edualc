@@ -33,15 +33,15 @@ pub(crate) fn main() {
     );
     let mut settings = Settings::default();
     settings.trusted_folders = vec![
-        edualc_core::demo::world::Folder::FeatureShowcase
+        warte_core::demo::world::Folder::FeatureShowcase
             .path()
             .to_path_buf(),
-        edualc_core::demo::world::Folder::Trailhead
+        warte_core::demo::world::Folder::Trailhead
             .path()
             .to_path_buf(),
     ];
     settings.project_marks.insert(
-        edualc_core::demo::world::Folder::FeatureShowcase
+        warte_core::demo::world::Folder::FeatureShowcase
             .path()
             .to_path_buf(),
         crate::settings::ProjectMark::Pinned,
@@ -54,7 +54,7 @@ pub(crate) fn main() {
         Ok(settings),
         app::Start {
             cwd: Some(
-                edualc_core::demo::world::Folder::Trailhead
+                warte_core::demo::world::Folder::Trailhead
                     .path()
                     .to_path_buf(),
             ),
@@ -65,7 +65,7 @@ pub(crate) fn main() {
     app.begin(
         Vec::new(),
         Vec::new(),
-        Some(SessionId::from(edualc_core::demo::world::FIRST)),
+        Some(SessionId::from(warte_core::demo::world::FIRST)),
         None,
         None,
     );

@@ -1,5 +1,5 @@
 //! What a session changed in its folder, as the daemon's snapshots before and after each turn
-//! tell it (see `edualc-host`'s `changes`): which files, who changed them, and how.
+//! tell it (see `warte-host`'s `changes`): which files, who changed them, and how.
 
 use std::path::{Path, PathBuf};
 

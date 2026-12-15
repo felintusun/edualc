@@ -928,7 +928,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_window_is_told_of_its_transcript_written() {
-        let dir = std::env::temp_dir().join(format!("edualc-told-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-told-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("project")).expect("a scratch folder");
         let (orders, received) = mpsc::channel(1);
         let (outbox, mut told) = mpsc::channel(8);
@@ -962,9 +962,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_file_replaced_in_a_folder_made_later_is_told() {
-        let dir = std::env::temp_dir().join(format!("edualc-file-told-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-file-told-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch folder");
-        let folder = dir.join("edualc");
+        let folder = dir.join("warte");
         let file = folder.join("config.toml");
         let (changed, mut told) = mpsc::channel(8);
         let actor = tokio::spawn(watch_file(file.clone(), changed));
@@ -995,7 +995,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn inotify_tells_a_file_made_renamed_over_and_its_folder_moved_or_removed() {
-        let dir = std::env::temp_dir().join(format!("edualc-inotify-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-inotify-{}", std::process::id()));
         let project = dir.join("project");
         std::fs::create_dir_all(&project).expect("a scratch folder");
         let flags = CreateFlags::CLOEXEC | CreateFlags::NONBLOCK;

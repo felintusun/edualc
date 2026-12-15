@@ -7,10 +7,10 @@ name: Release
 # release holds the packages and their checksums; a person publishes it. Run by hand, it is a dry
 # run: the same checks, the packages kept as the run's artifacts, and no release.
 #
-# The program is built in Debian 12, the oldest glibc edualc supports. The build jobs run in
-# edualc's CI images (ci/Containerfile, images.yml). A tag is built only if it is signed by a key
+# The program is built in Debian 12, the oldest glibc Warte supports. The build jobs run in
+# Warte's CI images (ci/Containerfile, images.yml). A tag is built only if it is signed by a key
 # in .github/allowed_signers and its commit is on main; the packages get provenance attestations
-# (`gh attestation verify <file> -R felintusun/edualc`).
+# (`gh attestation verify <file> -R felintusun/warte`).
 
 on:
   push:
@@ -48,7 +48,7 @@ jobs:
           set -eu
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           if [ "$TAG" != "v$version" ]; then
-            echo "tag $TAG, but edualc is $version"; exit 1
+            echo "tag $TAG, but Warte is $version"; exit 1
           fi
           # the annotated tag itself, which checking out a tag may leave lightweight
           git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
@@ -67,7 +67,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
-      image: ghcr.io/felintusun/edualc-ci:debian@sha256:524a98da94a6620d4747d2df58de490f0219b4f44092a3ec72ab3e3f874ea5e6
+      image: ghcr.io/felintusun/warte-ci:debian@sha256:524a98da94a6620d4747d2df58de490f0219b4f44092a3ec72ab3e3f874ea5e6
     timeout-minutes: 90
     permissions:
       contents: read
@@ -78,7 +78,7 @@ jobs:
         with:
           persist-credentials: false
       - run: git config --system --add safe.directory "$PWD"
-      # The window, then edualcd with its page (the server and its public/ folder).
+      # The window, then wartend with its page (the server and its public/ folder).
       - run: cargo install --locked dioxus-cli@0.7.10
       - run: just release-build
       # Only the libraries dist/package.ncl lists under `linked`.
@@ -112,8 +112,8 @@ jobs:
         with:
           name: program-${{ matrix.arch }}
           path: |
-            target/release/edualc
-            target/release/edualcd
+            target/release/warten
+            target/release/wartend
             target/release/public
           if-no-files-found: error
 
@@ -129,7 +129,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
-      image: ghcr.io/felintusun/edualc-ci:fedora@sha256:9b246e7a5d060d3a5887fb18f05819760a0323491f3f87a30e6252462be0ab18
+      image: ghcr.io/felintusun/warte-ci:fedora@sha256:9b246e7a5d060d3a5887fb18f05819760a0323491f3f87a30e6252462be0ab18
     timeout-minutes: 15
     permissions:
       contents: read
@@ -147,7 +147,7 @@ jobs:
       - name: Package, lint, and package again to compare
         run: |
           set -eu
-          chmod 0755 target/release/edualc target/release/edualcd
+          chmod 0755 target/release/warten target/release/wartend
           rpms=$(just package rpm)
           nu dist/build.nu lint-rpm "$rpms"
           again=$(just package rpm)
@@ -172,7 +172,7 @@ jobs:
     name: Arch package
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/edualc-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
     timeout-minutes: 90
     permissions:
       contents: read
@@ -253,14 +253,14 @@ jobs:
         run: |
           pacman -Syu --noconfirm
           pacman -U --noconfirm ./packages/*.pkg.tar.zst
-      - run: edualc --version
-      - run: edualc --help
+      - run: warten --version
+      - run: warten --help
       # the tarball comes with the .deb's artifact
       - if: matrix.kind == 'deb'
         run: |
           mkdir unpacked
           tar -C unpacked -xzf packages/*.tar.gz
-          unpacked/*/edualc --version
+          unpacked/*/warten --version
 
   # Installs, upgrades and removes the .deb in a fresh Debian 12 chroot.
   piuparts:
@@ -277,7 +277,7 @@ jobs:
       # Ubuntu 24.04 has no piuparts, so it runs in the Debian image, with what its chroot needs:
       # mounts, device nodes, and no AppArmor profile in the way.
       - env:
-          IMAGE: ghcr.io/felintusun/edualc-ci:debian@sha256:524a98da94a6620d4747d2df58de490f0219b4f44092a3ec72ab3e3f874ea5e6
+          IMAGE: ghcr.io/felintusun/warte-ci:debian@sha256:524a98da94a6620d4747d2df58de490f0219b4f44092a3ec72ab3e3f874ea5e6
         run: |
           docker run --rm --cap-add SYS_ADMIN --cap-add MKNOD --security-opt apparmor=unconfined \
             -v "$PWD/packages:/packages:ro" "$IMAGE" \
@@ -317,4 +317,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$TAG" --draft --verify-tag \
-            --title "edualc ${TAG#v}" --generate-notes packages/*
+            --title "Warte ${TAG#v}" --generate-notes packages/*

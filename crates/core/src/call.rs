@@ -11,8 +11,8 @@ use crate::tools::{self, Depth, ToolView};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Call {
-    /// A tool the window knows by its name: Claude Code's, edualc's own, and those of an ACP
-    /// agent's that edualc acts on (a question, a to-do list, a subagent).
+    /// A tool the window knows by its name: Claude Code's, Warte's own, and those of an ACP
+    /// agent's that Warte acts on (a question, a to-do list, a subagent).
     Named {
         name: ToolName,
         input: Value,

@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=edualc
+Name=Warte
 GenericName=Coding agent window
 Comment=Native desktop window for coding agents: Claude Code, agy and opencode
-Exec=edualc %f
-Icon=io.github.felintusun.edualc
+Exec=warten %f
+Icon=io.github.felintusun.warte
 Terminal=false
 Categories=Development;
 Keywords=Claude;Claude Code;agy;Antigravity;Gemini;opencode;AI;agent;
-StartupWMClass=io.github.felintusun.edualc
+StartupWMClass=io.github.felintusun.warte

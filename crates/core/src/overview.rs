@@ -45,7 +45,7 @@ pub struct Card {
 /// Which session an item opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionRef {
-    /// One edualc's daemon runs.
+    /// One that Warte's daemon runs.
     Hosted {
         hosted: HostedId,
         session: SessionId,
@@ -97,7 +97,7 @@ pub struct WaitingItem {
     pub question: String,
     pub since: Option<SystemTime>,
     pub program: Program,
-    /// Set when another `edualc` window currently has this session open.
+    /// Set when another `warten` window currently has this session open.
     pub attached: bool,
     /// Full inline approval details for tool calls; `None` for plans, questions, or external
     /// terminal sessions.
@@ -1006,9 +1006,9 @@ mod tests {
         let names = distinct_names(&[
             Path::new("/home/you/ux/project"),
             Path::new("/home/you/work/project"),
-            Path::new("/home/you/code/edualc"),
+            Path::new("/home/you/code/warte"),
         ]);
-        assert_eq!(names, ["project (ux)", "project (work)", "edualc"]);
+        assert_eq!(names, ["project (ux)", "project (work)", "warte"]);
     }
 
     #[test]

@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;">
-  <title>edualc demo</title>
-  <link rel="icon" href="edualc.svg" type="image/svg+xml">
-  <meta name="description" content="edualc, a native Linux window for Claude Code, running in your browser on a demo project. Scripted by default; optionally load a local WebGPU model in your browser.">
+  <title>Warte demo</title>
+  <link rel="icon" href="warte.svg" type="image/svg+xml">
+  <meta name="description" content="Warte, a native Linux window for Claude Code, running in your browser on a demo project. Scripted by default; optionally load a local WebGPU model in your browser.">
   <style>
     html, body { margin: 0; height: 100%; background: #282828; color: #ebdbb2;
                  font: 14px "Fira Sans", system-ui, sans-serif; overflow: hidden; }
@@ -34,7 +34,7 @@
 </head>
 <body>
   <header>
-    <strong>edualc</strong>
+    <strong>Warte</strong>
     <span id="status">The real window, compiled to WebAssembly. Scripted by default; nothing leaves your browser.</span>
     <div class="llm-controls">
       <select id="model-select" title="In-browser WebGPU model (downloads weights once from Hugging Face; prompts stay local)">
@@ -45,10 +45,10 @@
       </select>
       <button id="llm-toggle" type="button">Load local model (WebGPU)</button>
     </div>
-    <a href="https://github.com/felintusun/edualc">Install it on Linux</a>
+    <a href="https://github.com/felintusun/warte">Install it on Linux</a>
   </header>
   <canvas id="canvas"></canvas>
-  <div id="loading">Loading edualc, about 4 MB.</div>
+  <div id="loading">Loading Warte, about 4 MB.</div>
   <script type="module">
     const WEBLLM_CDN = "https://esm.run/@mlc-ai/web-llm@0.2.79";
     const ALLOWED_MODELS = new Set([
@@ -127,7 +127,7 @@
         }
       },
     });
-    Object.defineProperty(globalThis, "__edualcLlm", {
+    Object.defineProperty(globalThis, "__warteLlm", {
       value: bridge,
       writable: false,
       configurable: false,
@@ -213,7 +213,7 @@
       loadWebGpuModel();
     });
 
-    import init from "./edualc.js";
+    import init from "./warte.js";
     const loading = document.getElementById("loading");
     init().then(() => loading.remove(), (error) => {
       // winit hands the page to the browser's event loop by throwing this

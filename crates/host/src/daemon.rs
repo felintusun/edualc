@@ -1,4 +1,4 @@
-//! The daemon (`edualcd`): runs the sessions for the windows, which outlive the window that
+//! The daemon (`wartend`): runs the sessions for the windows, which outlive the window that
 //! started them, and does what windows ask of the desktop.
 
 mod acts;
@@ -50,9 +50,9 @@ pub struct Line {
 /// Where a line's window is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Caller {
-    /// On edualcd's own machine: by its socket, or in its own process.
+    /// On wartend's own machine: by its socket, or in its own process.
     ThisMachine,
-    /// On a device that joined edualcd, over the network or Bluetooth.
+    /// On a device that joined wartend, over the network or Bluetooth.
     Device(crate::ipc::DeviceId),
     /// The demo's, which runs nothing.
     Demo,
@@ -127,7 +127,7 @@ pub fn run(options: Options) -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
-    // From here a window, `edualcd --pair` or `edualcd tui` reaches it.
+    // From here a window, `wartend --pair` or `wartend tui` reaches it.
     tracing::info!("taking windows");
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -304,8 +304,8 @@ async fn serve(
     options: Options,
     claude: ClaudeHome,
 ) -> Result<(), Failed> {
-    // Offered before edualcd tells what it serves, so that a service BlueZ or Windows refuses
-    // is never said to be served; edualcd ends rather than serve less than it was asked.
+    // Offered before wartend tells what it serves, so that a service BlueZ or Windows refuses
+    // is never said to be served; wartend ends rather than serve less than it was asked.
     #[cfg(any(target_os = "linux", windows))]
     let bluetooth = match options.bluetooth {
         Some(config) => Some((
@@ -510,7 +510,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_line_over_the_network_is_greeted_and_told_what_edualcd_serves() {
+    async fn a_line_over_the_network_is_greeted_and_told_what_wartend_serves() {
         let serving = ipc::Serving {
             network: Some(std::net::SocketAddr::from(([192, 0, 2, 1], 7878))),
             bluetooth: true,
@@ -1931,7 +1931,7 @@ mod tests {
 
     #[test]
     fn create_project_makes_a_new_folder_inside_an_existing_one() {
-        let root = std::env::temp_dir().join(format!("edualc-create-proj-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("warte-create-proj-{}", std::process::id()));
         if root.exists() {
             std::fs::remove_dir_all(&root).expect("clean stale temp dir");
         }

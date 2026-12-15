@@ -1,4 +1,4 @@
-//! The devices that joined edualcd, each with a token of its own, and the join codes not used
+//! The devices that joined wartend, each with a token of its own, and the join codes not used
 //! yet: kept by one task, which the lines and this machine's windows ask.
 
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ const TOKEN_BYTES: usize = 32;
 /// Asks waiting for the keeper.
 const QUEUE: usize = 64;
 
-/// edualcd's keeper of devices, as the lines and the windows reach it.
+/// wartend's keeper of devices, as the lines and the windows reach it.
 #[derive(Debug, Clone)]
 pub struct Devices(mpsc::Sender<Ask>);
 
@@ -38,7 +38,7 @@ pub struct Devices(mpsc::Sender<Ask>);
 pub(crate) struct Kept(watch::Receiver<()>);
 
 impl Kept {
-    /// Returns as the device is forgotten, or edualcd's keeper of devices stops.
+    /// Returns as the device is forgotten, or wartend's keeper of devices stops.
     pub(crate) async fn forgotten(&mut self) {
         // The keeper sends nothing: it drops the device's sender as it forgets it.
         while self.0.changed().await.is_ok() {}
@@ -62,7 +62,7 @@ impl Claim {
     }
 
     /// Has the keeper check the device's `proof`, unless pairing is blocked or the code has
-    /// run out meanwhile, and returns edualcd's last word to the device: the device `name` is
+    /// run out meanwhile, and returns wartend's last word to the device: the device `name` is
     /// now, if its proof holds; if not, the code is spent and counted as wrong.
     pub(crate) async fn prove(
         self,
@@ -148,7 +148,7 @@ enum Ask {
 
 impl Devices {
     /// Starts the keeper of the devices kept at `path`, on the runtime this is called in.
-    /// `serving` says whether a device can reach edualcd at all, and so whether a join code is
+    /// `serving` says whether a device can reach wartend at all, and so whether a join code is
     /// of any use.
     #[must_use]
     pub fn start(path: PathBuf, serving: bool) -> Self {
@@ -325,7 +325,7 @@ impl Guard {
 impl Keeper {
     fn load(path: PathBuf, serving: bool) -> Self {
         let registry = read(&path).map_err(|error| {
-            tracing::error!(%error, "edualcd's devices don't read: none is let in");
+            tracing::error!(%error, "wartend's devices don't read: none is let in");
             Unkept(error.to_string())
         });
         Self {
@@ -667,7 +667,7 @@ pub(super) struct Scratch(PathBuf);
 impl Scratch {
     pub(super) fn new(test: &str) -> Self {
         let folder =
-            std::env::temp_dir().join(format!("edualc-devices-{}-{test}", std::process::id()));
+            std::env::temp_dir().join(format!("warte-devices-{}-{test}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a scratch folder");
         Self(folder)
     }
@@ -693,7 +693,7 @@ mod tests {
     use crate::ipc::pake::Exchange;
 
     fn fingerprint() -> Fingerprint {
-        Fingerprint::of(b"edualcd's certificate")
+        Fingerprint::of(b"wartend's certificate")
     }
 
     fn joining(code: JoinCode) -> Join {
@@ -738,7 +738,7 @@ mod tests {
         DeviceName::parse("laptop").expect("a name")
     }
 
-    /// Returns edualcd's side of an exchange with the code `claimed`, and the proof of a window
+    /// Returns wartend's side of an exchange with the code `claimed`, and the proof of a window
     /// that tried `tried`.
     fn proved(claimed: &ShortCode, tried: &ShortCode) -> (Answering, PairProof) {
         let (window, message) = Exchange::window(tried);
@@ -1046,7 +1046,7 @@ mod tests {
     }
 
     #[test]
-    fn a_code_edualcd_didnt_make_joins_nothing() {
+    fn a_code_wartend_didnt_make_joins_nothing() {
         let scratch = Scratch::new("unmade");
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
@@ -1138,7 +1138,7 @@ mod tests {
     }
 
     #[test]
-    fn devices_are_known_again_as_edualcd_starts() {
+    fn devices_are_known_again_as_wartend_starts() {
         let scratch = Scratch::new("again");
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
@@ -1170,7 +1170,7 @@ mod tests {
     }
 
     #[test]
-    fn no_code_is_made_where_no_device_can_reach_edualcd() {
+    fn no_code_is_made_where_no_device_can_reach_wartend() {
         let scratch = Scratch::new("not-serving");
         let mut keeper = Keeper::load(scratch.devices(), false);
         assert_eq!(

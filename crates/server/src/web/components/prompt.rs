@@ -2,9 +2,9 @@
 //! review (`ui/plan.slint`).
 
 use dioxus::prelude::*;
-use edualc_core::app::{Action, PermissionMode};
-use edualc_core::ids::RequestId;
-use edualc_core::present::model::{PlanSection, PromptKind, Question};
+use warte_core::app::{Action, PermissionMode};
+use warte_core::ids::RequestId;
+use warte_core::present::model::{PlanSection, PromptKind, Question};
 
 use crate::web::View;
 use crate::web::dom::{focus, focus_at_end, grab_focus};

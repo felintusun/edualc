@@ -1,4 +1,4 @@
-//! edualc's window apart from how it is drawn, and the types it shares with the daemon.
+//! Warte's window apart from how it is drawn, and the types it shares with the daemon.
 
 pub mod agent;
 pub mod app;
@@ -13,7 +13,6 @@ pub mod decode;
 pub mod demo;
 pub mod desktop;
 pub mod editor;
-pub mod edualc_tool;
 pub mod external;
 pub mod folder;
 pub mod grouping;
@@ -43,3 +42,4 @@ pub mod tools;
 pub mod trust;
 pub mod tts;
 pub mod turns;
+pub mod warte_tool;

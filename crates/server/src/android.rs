@@ -1,15 +1,15 @@
-//! The Android app: the page's window in Android's WebView, reaching an edualcd it was paired
+//! The Android app: the page's window in Android's WebView, reaching an wartend it was paired
 //! with over the network.
 
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use edualc_core::ids::SessionId;
-use edualc_core::ipc::pairing::{Address, Invitation, Server};
-use edualc_core::ipc::servers::Servers;
-use edualc_core::line;
-use edualc_core::link::{Greeting, Link};
-use edualc_core::sessions::Saved;
+use warte_core::ids::SessionId;
+use warte_core::ipc::pairing::{Address, Invitation, Server};
+use warte_core::ipc::servers::Servers;
+use warte_core::line;
+use warte_core::link::{Greeting, Link};
+use warte_core::sessions::Saved;
 
 use crate::web::widgets::{Button, Icon, IconButton, Lucide};
 use crate::web::{Frame, Shell, View};
@@ -24,15 +24,15 @@ const HERON: Asset = asset!("/assets/heron/heron.svg");
 enum Stage {
     /// Reading what the app kept, as it starts.
     Opening,
-    /// On the start screen; why the last edualcd wasn't reached or was left, if it was.
+    /// On the start screen; why the last wartend wasn't reached or was left, if it was.
     Choosing(Option<String>),
-    /// Reaching the edualcd paired as this name.
+    /// Reaching the wartend paired as this name.
     Reaching(String),
-    /// The window, its line open to the edualcd paired as this name.
+    /// The window, its line open to the wartend paired as this name.
     Running(String),
 }
 
-/// What is being typed to pair with an edualcd: kept while the start screen goes and comes
+/// What is being typed to pair with an wartend: kept while the start screen goes and comes
 /// back, so that a pairing that failed is mended, not pasted again.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Form {
@@ -40,7 +40,7 @@ struct Form {
     name: String,
 }
 
-/// The session the window showed last, and on which edualcd: opened again as the app starts
+/// The session the window showed last, and on which wartend: opened again as the app starts
 /// anew there.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,7 +49,7 @@ struct LastShown {
     session: Option<SessionId>,
 }
 
-/// What the app keeps: the edualcds paired with, the session shown last, and the folder they
+/// What the app keeps: the wartends paired with, the session shown last, and the folder they
 /// are kept in.
 #[derive(Debug, Default)]
 struct Kept {
@@ -57,13 +57,13 @@ struct Kept {
     last: Option<LastShown>,
     /// None if Android named no folder for the app's files: nothing is kept then.
     dir: Option<PathBuf>,
-    /// The paired edualcds' file didn't read: it isn't written over, which would lose them all.
+    /// The paired wartends' file didn't read: it isn't written over, which would lose them all.
     unreadable: bool,
 }
 
 impl Kept {
     /// Pairings made with join codes. Those kept before in `servers.json` hold no device and a
-    /// token no edualcd takes now: that file is left as it is, unread.
+    /// token no wartend takes now: that file is left as it is, unread.
     const SERVERS: &str = "pairings.json";
     const LAST: &str = "last-shown.json";
 
@@ -107,11 +107,11 @@ impl Kept {
         (kept, problem)
     }
 
-    /// Writes the paired edualcds; why they weren't, if they weren't.
+    /// Writes the paired wartends; why they weren't, if they weren't.
     fn save(&self) -> Option<String> {
         if self.unreadable {
             return Some(
-                "the paired edualcds' file doesn't read: it isn't written over".to_owned(),
+                "the paired wartends' file doesn't read: it isn't written over".to_owned(),
             );
         }
         let dir = self.dir.as_ref()?;
@@ -128,14 +128,14 @@ impl Kept {
         }
         if let Some(dir) = &self.dir
             && let Ok(bytes) = serde_json::to_vec(&last)
-            && let Err(error) = edualc_core::replace::replace(&dir.join(Self::LAST), &bytes, 0o600)
+            && let Err(error) = warte_core::replace::replace(&dir.join(Self::LAST), &bytes, 0o600)
         {
             tracing::warn!(%error, "the session shown wasn't kept");
         }
         self.last = Some(last);
     }
 
-    /// Returns the session shown last on the edualcd paired as `name`, if any.
+    /// Returns the session shown last on the wartend paired as `name`, if any.
     fn last_on(&self, name: &str) -> Option<SessionId> {
         self.last
             .as_ref()
@@ -144,14 +144,14 @@ impl Kept {
     }
 }
 
-/// What the app asks to reach an edualcd, by the name it is kept as.
+/// What the app asks to reach an wartend, by the name it is kept as.
 #[derive(Debug, Clone, PartialEq)]
 struct Reach {
     name: String,
     way: Way,
 }
 
-/// How an edualcd is reached.
+/// How an wartend is reached.
 #[derive(Debug, Clone, PartialEq)]
 enum Way {
     /// Paired before.
@@ -185,7 +185,7 @@ pub fn App() -> Element {
             }
         });
     });
-    // Read as the app starts; the edualcd reached last is reached again at once.
+    // Read as the app starts; the wartend reached last is reached again at once.
     use_hook(move || {
         spawn(async move {
             let (loaded, problem) = Kept::load().await;
@@ -254,7 +254,7 @@ fn Screen(children: Element) -> Element {
     }
 }
 
-/// The edualcds paired with, to reach one or forget it, and pairing with another.
+/// The wartends paired with, to reach one or forget it, and pairing with another.
 #[component]
 fn Start(
     reaching: Callback<Reach>,
@@ -264,7 +264,7 @@ fn Start(
 ) -> Element {
     let mut form = form;
     let mut problem = use_signal(|| None::<String>);
-    // The edualcd whose forgetting waits for a yes: its token goes with it.
+    // The wartend whose forgetting waits for a yes: its token goes with it.
     let mut forgetting = use_signal(|| None::<String>);
     let listed: Vec<(String, Server, bool)> = {
         let kept = kept.read();
@@ -307,16 +307,16 @@ fn Start(
         Screen {
             header { class: "start-header",
                 span { class: "start-heron", style: "--heron: url('{HERON}');" }
-                h1 { "edualc" }
+                h1 { "Warte" }
             }
             if let Some(problem) = shown_problem {
                 p { class: "start-problem", role: "alert", "{problem}" }
             }
             section { class: "start-section",
-                h2 { "Your edualcds" }
+                h2 { "Your wartends" }
                 if listed.is_empty() {
                     p { class: "caption",
-                        "None yet: pair with one below. edualcd runs Claude Code, on your computer or another you reach."
+                        "None yet: pair with one below. wartend runs Claude Code, on your computer or another you reach."
                     }
                 }
                 ul { class: "start-servers",
@@ -329,7 +329,7 @@ fn Start(
                                         if server.is_demo() {
                                             "Its address goes."
                                         } else {
-                                            "Its token goes with it: pairing again takes edualcd --pair on its machine. Forget the phone in edualc's Settings there too."
+                                            "Its token goes with it: pairing again takes wartend --pair on its machine. Forget the phone in Warte's Settings there too."
                                         }
                                     }
                                 }
@@ -381,9 +381,9 @@ fn Start(
                 }
             }
             section { class: "start-section",
-                h2 { "Pair with an edualcd" }
+                h2 { "Pair with an wartend" }
                 p { class: "caption",
-                    "Start edualcd where Claude Code is to run (systemctl --user enable --now edualcd), and paste the address it prints there: edualcd --pair. It starts https:// and holds a join code, good for one pairing within minutes. A demo's address (edualcd --demo) starts http://; its line isn't encrypted."
+                    "Start wartend where Claude Code is to run (systemctl --user enable --now wartend), and paste the address it prints there: wartend --pair. It starts https:// and holds a join code, good for one pairing within minutes. A demo's address (wartend --demo) starts http://; its line isn't encrypted."
                 }
                 label { class: "start-label", r#for: "start-address", "Address" }
                 textarea {
@@ -428,7 +428,7 @@ fn Start(
     }
 }
 
-/// An edualcd reached: its line, its greeting, and the session to open and where (neither: the
+/// An wartend reached: its line, its greeting, and the session to open and where (neither: the
 /// start page).
 struct Reached {
     link: Link,
@@ -437,21 +437,21 @@ struct Reached {
     cwd: Option<PathBuf>,
 }
 
-/// Why an edualcd wasn't reached, with the pairing a join made before, if one did: its code is
+/// Why an wartend wasn't reached, with the pairing a join made before, if one did: its code is
 /// spent, so it is kept all the same.
 struct Unreached {
     joined: Option<Server>,
     error: line::Error,
 }
 
-/// Reaches the edualcd `way` names, joining it first with an invitation, opens its line, and
-/// finds where the window opens: the session shown last there, if edualcd still keeps it, in
+/// Reaches the wartend `way` names, joining it first with an invitation, opens its line, and
+/// finds where the window opens: the session shown last there, if wartend still keeps it, in
 /// the folder it was started in; else the projects. Returns the server reached with the line.
 /// Blocking: on a thread of its own.
 fn reached(
     way: Way,
     last: Option<SessionId>,
-    events: async_channel::Sender<edualc_core::app::Event>,
+    events: async_channel::Sender<warte_core::app::Event>,
 ) -> Result<(Server, Reached), Unreached> {
     let (server, joined) = match way {
         Way::Listed(server) | Way::Demo(server) => (server, false),
@@ -491,7 +491,7 @@ fn reached(
     Ok((server, reached))
 }
 
-/// Reaches the edualcd `asked` names on a thread (it blocks), and runs the window on its line
+/// Reaches the wartend `asked` names on a thread (it blocks), and runs the window on its line
 /// until it closes; then the start screen again. Paired anew, it is kept once reached, as the
 /// one reached next time; reached from the list, it becomes that too. Given up meanwhile
 /// (`attempt` moved on), its line is let go as it comes.
@@ -521,13 +521,13 @@ fn reach(
                 .send_blocking(reached(way, last, line_events))
                 .is_err()
             {
-                tracing::debug!("the app ended as edualcd answered");
+                tracing::debug!("the app ended as wartend answered");
             }
         });
         let answer = answered.recv().await;
         if *attempt.peek() != this {
             // Given up on: dropped, its line ends. A device that joined meanwhile is left for
-            // you to forget in edualc's Settings on edualcd's machine.
+            // you to forget in Warte's Settings on wartend's machine.
             return;
         }
         let (
@@ -549,7 +549,7 @@ fn reach(
                     Ok(()) => {
                         form.set(Form::default());
                         if let Some(problem) = kept.peek().save() {
-                            tracing::warn!(%problem, "the paired edualcds weren't kept");
+                            tracing::warn!(%problem, "the paired wartends weren't kept");
                         }
                         format!("{name} is paired, but wasn't reached: {error}")
                     }
@@ -583,13 +583,13 @@ fn reach(
                 return;
             }
             if let Some(problem) = kept.peek().save() {
-                tracing::warn!(%problem, "the paired edualcds weren't kept");
+                tracing::warn!(%problem, "the paired wartends weren't kept");
             }
         }
         if keep {
             form.set(Form::default());
         }
-        // Another edualcd's draft, session, and loss aren't this one's.
+        // Another wartend's draft, session, and loss aren't this one's.
         view.fresh_line(server.is_demo());
         let app = crate::web::begin(
             view,

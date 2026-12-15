@@ -2,10 +2,10 @@
 //! and model, the context, send, and the slash commands above it.
 
 use dioxus::prelude::*;
-use edualc_core::app::Action;
-use edualc_core::ids::PromptId;
-use edualc_core::present::Image;
-use edualc_core::present::model::{
+use warte_core::app::Action;
+use warte_core::ids::PromptId;
+use warte_core::present::Image;
+use warte_core::present::model::{
     Activity, ComposerSize, LiveState, MenuItem, PermissionKind, PromptKind, QueuedItem,
     QueuedState, SendKey,
 };
@@ -1204,7 +1204,7 @@ mod dom {
     /// [`watch_presses`] keeps.
     pub fn clicked(draft: &str) {
         on_input(
-            &format!("if (!window.edualcPressed?.closest({CONTROLS:?})) {{ {SET} {FOCUS} }}"),
+            &format!("if (!window.wartePressed?.closest({CONTROLS:?})) {{ {SET} {FOCUS} }}"),
             draft,
         );
     }
@@ -1212,10 +1212,10 @@ mod dom {
     /// Keeps where the pointer last pressed, for [`clicked`].
     pub fn watch_presses() {
         document::eval(
-            "if (!window.edualcPressesWatched) {
-                window.edualcPressesWatched = true;
+            "if (!window.wartePressesWatched) {
+                window.wartePressesWatched = true;
                 document.addEventListener('pointerdown', (event) => {
-                    window.edualcPressed = event.target instanceof Element ? event.target : null;
+                    window.wartePressed = event.target instanceof Element ? event.target : null;
                 }, true);
             }",
         );
@@ -1283,9 +1283,9 @@ mod dom {
     pub fn paste_images(event: &dioxus::prelude::ClipboardEvent, view: crate::web::View) {
         use dioxus::prelude::ReadableExt as _;
         use dioxus::web::WebEventExt as _;
-        use edualc_core::app::Event;
-        use edualc_core::decode;
-        use edualc_core::ipc::{ActId, PasteFailure};
+        use warte_core::app::Event;
+        use warte_core::decode;
+        use warte_core::ipc::{ActId, PasteFailure};
         use web_sys::wasm_bindgen::JsCast as _;
         let Ok(event) = event.as_web_event().dyn_into::<web_sys::ClipboardEvent>() else {
             return;

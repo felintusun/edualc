@@ -1,46 +1,46 @@
-# Machines: pairing, and reaching more than one edualcd
+# Machines: pairing, and reaching more than one wartend
 
 Status: draft, for review. Nothing here is built. It takes up steps 2 to 4 of
 [pairing.md](pairing.md)'s order of work and says what the window shows for them.
 
 ## Where it stands
 
-The window reaches one edualcd, chosen when it starts: this machine's, or a paired one with
-`edualc --server NAME`. Pairing is on the command line (`edualcd --pair` on one machine,
-`edualc --pair` on the other), and the pairings are kept in `pairings.json` in edualc's state
-folder (`crates/slint/src/start.rs`). The window doesn't say which edualcd it reached.
+The window reaches one wartend, chosen when it starts: this machine's, or a paired one with
+`warten --server NAME`. Pairing is on the command line (`wartend --pair` on one machine,
+`warten --pair` on the other), and the pairings are kept in `pairings.json` in Warte's state
+folder (`crates/slint/src/start.rs`). The window doesn't say which wartend it reached.
 
-The Android app already has the screen the desktop lacks: "Your edualcds", a list you reach one
+The Android app already has the screen the desktop lacks: "Your wartends", a list you reach one
 from, forget one in, and pair another from by its address (`crates/server/src/android.rs`).
 
-On edualcd's machine, Settings → Daemon lists the devices paired with it, each with "Connected"
+On wartend's machine, Settings → Daemon lists the devices paired with it, each with "Connected"
 or not and when it paired, and a Forget button. It has no way to pair one: the list says to run
-`edualcd --pair`. Settings has seven tabs and no room for more.
+`wartend --pair`. Settings has seven tabs and no room for more.
 
-A window on Linux can't reach an edualcd over Bluetooth yet: `ipc::bluetooth::connect` is built
-for Windows only and returns `Unsupported` elsewhere. edualcd serves Bluetooth on both Linux and
+A window on Linux can't reach a wartend over Bluetooth yet: `ipc::bluetooth::connect` is built
+for Windows only and returns `Unsupported` elsewhere. wartend serves Bluetooth on both Linux and
 Windows. So today a Windows window pairs over Bluetooth, and a Linux window only over the network.
 
 ## The proposal
 
-A page of its own, Machines, for both sides: the edualcds this window reaches, and, on edualcd's
-own machine, the devices that reach it. The top bar names the edualcd the window shows, and
+A page of its own, Machines, for both sides: the wartends this window reaches, and, on wartend's
+own machine, the devices that reach it. The top bar names the wartend the window shows, and
 clicking the name opens the page.
 
-One window shows one edualcd at a time. Switching to another is one click, and replaces what the
+One window shows one wartend at a time. Switching to another is one click, and replaces what the
 window shows.
 
-### Which edualcds the window knows
+### Which wartends the window knows
 
-This machine's edualcd comes first, then each paired one, by the name it was paired as. A row
+This machine's wartend comes first, then each paired one, by the name it was paired as. A row
 says how the window reaches it and whether it does now:
 
-- This machine: always there; the window starts its edualcd if none runs.
+- This machine: always there; the window starts its wartend if none runs.
 - Network, `host:port`: reached now, or not reached, and when it was last reached.
 - Bluetooth, the device's name as the system has it: the same. On Linux the row says the window
   can't reach it over Bluetooth yet, rather than trying.
 
-The window learns "reached now" only for the edualcd it shows. For the others it shows when it
+The window learns "reached now" only for the wartend it shows. For the others it shows when it
 last reached them, which it keeps beside the pairing. It doesn't try each one in the background
 to light a dot: over Bluetooth that wakes the radio and takes seconds per device.
 
@@ -48,7 +48,7 @@ A row's menu: Connect, Rename, Forget. Forget asks first, and says the token goe
 device stays listed on the other machine until it is forgotten there too, as the Android app
 says now.
 
-### One edualcd at a time, or several in one window
+### One wartend at a time, or several in one window
 
 Several in one window would show every machine's projects on the start page, and the "N need
 you" list across all of them. That is the appeal: you see a session on the notebook
@@ -56,28 +56,28 @@ waiting while you work on the desktop.
 
 Against it:
 
-- Every part of the window that speaks to edualcd assumes one: the line, `Settings`, trust,
-  usage, the start page's projects, messages between sessions (which can't cross edualcds), the
-  Changes view. Each would need a "which edualcd" added, and each answer merged.
+- Every part of the window that speaks to wartend assumes one: the line, `Settings`, trust,
+  usage, the start page's projects, messages between sessions (which can't cross wartends), the
+  Changes view. Each would need a "which wartend" added, and each answer merged.
 - A folder is a folder on one machine. A start page of projects from several machines needs the
   machine in every row, and a new session needs it chosen.
 - Over Bluetooth, a line is slow and one per pair of machines is what the radio does well.
 
-So one edualcd per window, and switching is fast: the window drops its line, reaches the other
-edualcd, and opens its start page, without restarting the program. More than one at once is a
-second window: `edualc --server notebook` beside your local one, which niri or Windows places as
+So one wartend per window, and switching is fast: the window drops its line, reaches the other
+wartend, and opens its start page, without restarting the program. More than one at once is a
+second window: `warten --server notebook` beside your local one, which niri or Windows places as
 any window.
 
 Attention across machines can come later without merging everything: a small line per paired
-edualcd that asks only how many sessions wait for you, shown as a count on its row and in the
+wartend that asks only how many sessions wait for you, shown as a count on its row and in the
 top bar. That is a step of its own, after this one.
 
-### Pairing a new edualcd
+### Pairing a new wartend
 
 "Pair with another machine" on the Machines page opens a short flow:
 
 1. Found over Bluetooth (Windows, and Linux once it dials): the machines the system has paired
-   with that offer edualcd's service, as pairing step 2 finds them. Each row is the system's
+   with that offer wartend's service, as pairing step 2 finds them. Each row is the system's
    name for the machine. If none is found, the page says to pair the two machines in the
    system's Bluetooth settings first. On Windows a button opens them (`ms-settings:bluetooth`);
    on Linux the page says it in words, as there is no one way to open them across desktops.
@@ -97,28 +97,28 @@ order of work).
 
 ### Devices that reach this machine
 
-On the edualcd's own machine, the page has a second part: the devices paired with it.
+On the wartend's own machine, the page has a second part: the devices paired with it.
 
-Each device row: its name, how it reached edualcd last (network or Bluetooth), whether it is
+Each device row: its name, how it reached wartend last (network or Bluetooth), whether it is
 connected now, and when it was last seen. Forget asks first, cuts its open lines, and lets it in
-no more, as now. Today edualcd keeps only when a device joined and how many lines it has open;
+no more, as now. Today wartend keeps only when a device joined and how many lines it has open;
 the transport and when it was last seen are new, kept in `devices.json`, and change the wire
 (`Device` gains two fields, `PROTOCOL` goes up).
 
-"Pair a device" asks edualcd for a code (`Act::Invite`) and shows:
+"Pair a device" asks wartend for a code (`Act::Invite`) and shows:
 
 - the short code, large, and how long it is good for, counting down;
 - the long address with Copy, and as a QR code, for the Android app;
-- which ways edualcd serves now (network at `host:port`, Bluetooth at its address), as the address
+- which ways wartend serves now (network at `host:port`, Bluetooth at its address), as the address
   differs for each;
 - once a device joins with it: its name, and a new code is asked for only if you press again.
 
-If edualcd serves neither the network nor Bluetooth, the panel says so and how to turn one on,
+If wartend serves neither the network nor Bluetooth, the panel says so and how to turn one on,
 instead of a code no device could use. If pairing is paused after three wrong codes in a row,
-it says until when (edualcd answers `DevicesRefused::Blocked { until }`), and no code is shown.
+it says until when (wartend answers `DevicesRefused::Blocked { until }`), and no code is shown.
 
-Only a window on edualcd's machine sees this part, as Settings → Daemon's list is today. A window
-reaching another edualcd sees only the first part.
+Only a window on wartend's machine sees this part, as Settings → Daemon's list is today. A window
+reaching another wartend sees only the first part.
 
 ### Where it lives
 
@@ -134,11 +134,11 @@ The top bar, reaching a paired notebook:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ ◧  edualc   ▸ notebook (Bluetooth) ▾                     usage 42%   ⚙       │
+│ ◧  Warte    ▸ notebook (Bluetooth) ▾                     usage 42%   ⚙       │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Machines, on the desktop that runs an edualcd and has paired with the notebook:
+Machines, on the desktop that runs a wartend and has paired with the notebook:
 
 ```
 ┌ Machines ───────────────────────────────────────────────────────────────────┐
@@ -207,28 +207,28 @@ On Linux the "Found over Bluetooth" part is the one line about Bluetooth not bei
 
 These follow pairing.md's steps 2 to 4, with what the page needs added.
 
-1. The top bar names the edualcd the window shows; the window switches to another without
+1. The top bar names the wartend the window shows; the window switches to another without
    restarting. This is where "one at a time" is built, before any page lists more than one.
 2. Pairing step 2, finding over Bluetooth, on Windows: list the system's paired devices, ask each
-   for edualcd's service, and `edualc --pair 7-acorn-ember` alone tries the ones found.
+   for wartend's service, and `warten --pair 7-acorn-ember` alone tries the ones found.
 3. A Linux window dials Bluetooth: an RFCOMM socket to the address and the channel BlueZ's SDP
    record names, and finding by the `UUIDs` BlueZ keeps for each paired device. Until it lands,
    Linux shows the line above.
 4. Pairing step 3, the Machines page's second part: devices with transport and last seen (a
    `PROTOCOL` bump), Pair a device with the QR code, the pause shown. Settings → Daemon's list
    moves here.
-5. Pairing step 4, the page's first part: the edualcds known, Connect, Rename, Forget, Pair with
+5. Pairing step 4, the page's first part: the wartends known, Connect, Rename, Forget, Pair with
    another machine with the Bluetooth settings button on Windows.
-6. Later, and on its own: a count of sessions waiting on each paired edualcd.
+6. Later, and on its own: a count of sessions waiting on each paired wartend.
 
 ## Open questions
 
-- The page's name: Machines, Connections, or edualcds as the Android app says?
-- Is one edualcd per window right for you, with a second window for a second machine, or do you
+- The page's name: Machines, Connections, or wartends as the Android app says?
+- Is one wartend per window right for you, with a second window for a second machine, or do you
   want sessions from several in one window despite the cost?
-- Should switching edualcd keep the window's place (the project, if the other machine has it), or
+- Should switching wartend keep the window's place (the project, if the other machine has it), or
   always open the start page?
-- Is a background count of waiting sessions per paired edualcd worth a line to each, and over
+- Is a background count of waiting sessions per paired wartend worth a line to each, and over
   Bluetooth too?
-- Should a device's name be editable on edualcd's side ("my phone" rather than "Android")?
+- Should a device's name be editable on wartend's side ("my phone" rather than "Android")?
 - Does the Android app get the same page layout, or keep its own start screen?

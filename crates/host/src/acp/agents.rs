@@ -1,4 +1,4 @@
-//! The agents edualc runs over ACP, and what each does its own way.
+//! The agents Warte runs over ACP, and what each does its own way.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -11,14 +11,14 @@ use crate::external::tool_input::{
 };
 use crate::external::wire::{Question, QuestionOption, Questions};
 
-/// The tool agy sees edualc's messaging tool as, by the MCP server's name and the tool's.
-const AGY_SEND: &str = "mcp_edualc_send_message";
-/// edualc's tool listing the sessions, as agy names it.
-const AGY_LIST: &str = "mcp_edualc_list_sessions";
-/// edualc's tool starting a new session, as agy names it.
-const AGY_START: &str = "mcp_edualc_start_session";
+/// The tool agy sees Warte's messaging tool as, by the MCP server's name and the tool's.
+const AGY_SEND: &str = "mcp_warte_send_message";
+/// Warte's tool listing the sessions, as agy names it.
+const AGY_LIST: &str = "mcp_warte_list_sessions";
+/// Warte's tool starting a new session, as agy names it.
+const AGY_START: &str = "mcp_warte_start_session";
 
-/// The agents edualc runs through the Agent Client Protocol, and what each does its own way.
+/// The agents Warte runs through the Agent Client Protocol, and what each does its own way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum, strum::Display)]
 #[strum(serialize_all = "snake_case")]
 pub(crate) enum Agent {
@@ -56,7 +56,7 @@ impl Agent {
     }
 
     /// Returns whether the agent loads a session of its own again (`session/load`), so that
-    /// edualc can continue it.
+    /// Warte can continue it.
     pub(super) fn loads_sessions(self) -> bool {
         match self {
             Self::Agy | Self::Opencode | Self::Cursor => true,
@@ -76,7 +76,7 @@ impl Agent {
         }
     }
 
-    /// Returns whether it keeps records of the subagents and swarms it starts, which edualc
+    /// Returns whether it keeps records of the subagents and swarms it starts, which Warte
     /// shows as the session's background tasks (see [`brain`](super::brain)).
     pub(super) fn keeps_subagents(self) -> bool {
         match self {
@@ -121,7 +121,7 @@ impl Agent {
             .spawn()
     }
 
-    /// Returns a tool call named `name` that edualc acts on, as the window knows it: a message,
+    /// Returns a tool call named `name` that Warte acts on, as the window knows it: a message,
     /// a list of the sessions, a swarm's new member, a question. `None` for any other, which
     /// the window shows as the agent gives it.
     pub(super) fn tool(self, name: &str, call: &ToolCall) -> Option<KnownCall> {
@@ -188,7 +188,7 @@ pub(super) fn on_path(program: &str) -> Option<PathBuf> {
 }
 
 /// Reads the arguments of tool call `name`, as far as the agent has given them. None yet, or
-/// ones edualc can't read (which are logged), read as none.
+/// ones Warte can't read (which are logged), read as none.
 fn arguments<Arguments>(name: &str, call: &ToolCall) -> Arguments
 where
     Arguments: serde::de::DeserializeOwned + Default,
@@ -199,7 +199,7 @@ where
     match serde_json::from_value::<Option<Arguments>>(input) {
         Ok(given) => given.unwrap_or_default(),
         Err(error) => {
-            tracing::warn!(%error, tool = name, "a tool's arguments edualc can't read");
+            tracing::warn!(%error, tool = name, "a tool's arguments Warte can't read");
             Arguments::default()
         }
     }

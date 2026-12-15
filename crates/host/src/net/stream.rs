@@ -141,7 +141,7 @@ where
             return None;
         }
         Entry::Pairing(pairing) => {
-            // A window waits for edualcd's answer before it says more.
+            // A window waits for wartend's answer before it says more.
             if leftover.is_empty() {
                 pair(&mut secured, pairing).await;
             } else {
@@ -385,7 +385,7 @@ mod tests {
 
     const ADDRESS: BluetoothAddress = BluetoothAddress::new([0x11, 0x22, 0x33, 0x44, 0x55, 0x66]);
 
-    /// An edualcd's stream side, each stream carried as it comes.
+    /// A wartend's stream side, each stream carried as it comes.
     struct Served {
         tls: rustls::ServerConfig,
         fingerprint: Fingerprint,
@@ -397,7 +397,7 @@ mod tests {
 
     impl Served {
         fn new(test: &str) -> Self {
-            let cert = rcgen::generate_simple_self_signed(vec!["edualcd".to_owned()])
+            let cert = rcgen::generate_simple_self_signed(vec!["wartend".to_owned()])
                 .expect("self-signed cert");
             let der = cert.cert.der().to_vec();
             let fingerprint = Fingerprint::of(&der);

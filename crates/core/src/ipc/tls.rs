@@ -1,4 +1,4 @@
-//! The line's TLS (rustls): edualcd's, with the certificate it made itself, and a window's,
+//! The line's TLS (rustls): wartend's, with the certificate it made itself, and a window's,
 //! which trusts only the certificate it was paired with.
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -19,7 +19,7 @@ pub fn client(pinned: Fingerprint) -> rustls::ClientConfig {
 }
 
 /// A window's TLS as it pairs with a short code, taking any certificate: the pairing's proofs
-/// then check it is the one of the edualcd that knows the code (`ipc::pake`).
+/// then check it is the one of the wartend that knows the code (`ipc::pake`).
 #[must_use]
 pub fn pairing_client() -> rustls::ClientConfig {
     trusting(Trust::ProvedByPairing)
@@ -60,7 +60,7 @@ pub fn seen(connection: &rustls::ClientConnection) -> Option<Fingerprint> {
         .map(|certificate| Fingerprint::of(certificate))
 }
 
-/// edualcd's TLS, with its certificate (DER) and that certificate's key (PKCS #8 DER).
+/// wartend's TLS, with its certificate (DER) and that certificate's key (PKCS #8 DER).
 pub fn server(certificate: &[u8], key: &[u8]) -> Result<rustls::ServerConfig, rustls::Error> {
     rustls::ServerConfig::builder()
         .with_no_client_auth()
@@ -71,7 +71,7 @@ pub fn server(certificate: &[u8], key: &[u8]) -> Result<rustls::ServerConfig, ru
 }
 
 /// Trusts the one certificate paired with, or any as a window pairs: its name and signer aren't
-/// looked at (it is edualcd's own, signed by itself), but the handshake is still checked to be
+/// looked at (it is wartend's own, signed by itself), but the handshake is still checked to be
 /// signed with its key.
 #[derive(Debug)]
 struct Pinned {

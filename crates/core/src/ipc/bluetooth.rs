@@ -1,4 +1,4 @@
-//! Bluetooth Classic RFCOMM streams: a window's connection to an `edualcd --bluetooth` peer by
+//! Bluetooth Classic RFCOMM streams: a window's connection to an `wartend --bluetooth` peer by
 //! its Bluetooth address and [`super::pairing::RFCOMM_UUID`], and on Windows the byte stream
 //! either end carries.
 
@@ -11,12 +11,12 @@ pub type RfcommStream = tokio::io::DuplexStream;
 #[cfg(windows)]
 pub use windows_rfcomm::bridge;
 
-/// Connects to `edualcd`'s RFCOMM service on `address`.
+/// Connects to `wartend`'s RFCOMM service on `address`.
 ///
 /// # Errors
 ///
 /// Fails if Bluetooth isn't supported on this platform, the device isn't paired or reachable, or
-/// its SDP record doesn't advertise `edualcd`'s UUID.
+/// its SDP record doesn't advertise `wartend`'s UUID.
 #[cfg(windows)]
 pub async fn connect(address: BluetoothAddress) -> Result<RfcommStream, stream::Error> {
     windows_rfcomm::connect(address).await
@@ -58,7 +58,7 @@ mod windows_rfcomm {
             .map_err(unreachable)?;
         let service_id = RfcommServiceId::FromUuid(GUID::from_u128(RFCOMM_UUID.as_u128()))
             .map_err(unreachable)?;
-        // Uncached avoids Windows' stale SDP cache when the machines were paired before edualcd
+        // Uncached avoids Windows' stale SDP cache when the machines were paired before wartend
         // registered its RFCOMM profile.
         let found = device
             .GetRfcommServicesForIdWithCacheModeAsync(&service_id, BluetoothCacheMode::Uncached)
@@ -191,10 +191,10 @@ mod windows_rfcomm {
         #[tokio::test]
         async fn bytes_cross_both_ways() {
             let (mut line, mut peer) = bridged_to_a_peer().await;
-            line.write_all(b"to edualcd").await.expect("written");
+            line.write_all(b"to wartend").await.expect("written");
             let mut heard = [0u8; 10];
             peer.read_exact(&mut heard).await.expect("the peer reads");
-            assert_eq!(&heard, b"to edualcd");
+            assert_eq!(&heard, b"to wartend");
             peer.write_all(b"to the window").await.expect("answered");
             let mut answer = [0u8; 13];
             line.read_exact(&mut answer)

@@ -109,13 +109,13 @@ fn read<Record: DeserializeOwned>(path: &Path) -> Option<Record> {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
         Err(error) => {
-            tracing::warn!(%error, path = %path.display(), "an agy record edualc can't read");
+            tracing::warn!(%error, path = %path.display(), "an agy record Warte can't read");
             return None;
         }
     };
     serde_json::from_str(&text)
         .inspect_err(|error| {
-            tracing::warn!(%error, path = %path.display(), "an agy record edualc can't read");
+            tracing::warn!(%error, path = %path.display(), "an agy record Warte can't read");
         })
         .ok()
 }
@@ -174,11 +174,11 @@ pub(crate) fn step_lines(lines: &[String]) -> Vec<TranscriptLine> {
 }
 
 /// Reads a line of a conversation's steps as a transcript line: a message to the model as a
-/// prompt, the model's answer with its tool calls by agy's names (those edualc acts on by the
+/// prompt, the model's answer with its tool calls by agy's names (those Warte acts on by the
 /// window's), or an error step.
 pub(crate) fn step_line(line: &str) -> Option<TranscriptLine> {
     let step: Step = serde_json::from_str(line)
-        .inspect_err(|error| tracing::debug!(%error, "an agy step edualc can't read"))
+        .inspect_err(|error| tracing::debug!(%error, "an agy step Warte can't read"))
         .ok()?;
     match step.kind {
         StepKind::SystemMessage | StepKind::UserInput => {
@@ -344,7 +344,7 @@ fn unwrapped(text: &str) -> String {
 /// Reads a post on a swarm's board as what its member said.
 pub(crate) fn post_line(line: &str) -> Option<TranscriptLine> {
     let post: BoardPost = serde_json::from_str(line)
-        .inspect_err(|error| tracing::debug!(%error, "a board post edualc can't read"))
+        .inspect_err(|error| tracing::debug!(%error, "a board post Warte can't read"))
         .ok()?;
     Some(TranscriptLine::Assistant {
         message: ApiMessage {

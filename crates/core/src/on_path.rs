@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn a_program_is_found_as_the_shell_finds_it() {
-        let folder = std::env::temp_dir().join(format!("edualc-on-path-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("warte-on-path-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a scratch folder");
         #[cfg(windows)]
         let [opencode, agy] = ["opencode.cmd", "agy.exe"];

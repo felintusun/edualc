@@ -29,16 +29,16 @@ pub(crate) enum Error {
     #[error(transparent)]
     Ipc(#[from] ipc::Error),
     #[error(transparent)]
-    Remote(#[from] edualc_core::line::Error),
-    #[error("couldn't start the edualc daemon: {0}")]
+    Remote(#[from] warte_core::line::Error),
+    #[error("couldn't start the Warte daemon: {0}")]
     Start(#[source] std::io::Error),
-    #[error("the edualc daemon didn't come up")]
+    #[error("the Warte daemon didn't come up")]
     NoDaemon,
     #[error(
-        "the edualc daemon running is another version; it ends once its windows and sessions do"
+        "the Warte daemon running is another version; it ends once its windows and sessions do"
     )]
     Version,
-    #[error("the edualc daemon said something out of turn as the window connected")]
+    #[error("the Warte daemon said something out of turn as the window connected")]
     OutOfTurn,
 }
 
@@ -53,7 +53,7 @@ pub(crate) struct Connected {
 /// The line itself, greeted, its threads not started yet.
 #[derive(Debug)]
 pub(crate) enum Line {
-    /// To `edualcd`, over its socket.
+    /// To `wartend`, over its socket.
     Daemon {
         channel: Channel,
         deframer: Deframer<FromDaemon>,
@@ -63,7 +63,7 @@ pub(crate) enum Line {
         asks: tokio::sync::mpsc::Sender<ToDaemon>,
         says: tokio::sync::mpsc::Receiver<FromDaemon>,
     },
-    /// To a remote `edualcd`, over HTTPS or Bluetooth RFCOMM. Its thread runs from the start:
+    /// To a remote `wartend`, over HTTPS or Bluetooth RFCOMM. Its thread runs from the start:
     /// the line it would carry until then is large.
     Remote(Started),
 }
@@ -77,9 +77,9 @@ pub(crate) struct Started {
     pub(crate) received: Receiver<Event>,
 }
 
-/// Connects to a remote `edualcd` (over HTTPS or Bluetooth RFCOMM).
+/// Connects to a remote `wartend` (over HTTPS or Bluetooth RFCOMM).
 pub(crate) fn remote(server: &Server) -> Result<Connected, Error> {
-    let (ready, greeting) = edualc_core::line::connect(server)?.into_ready();
+    let (ready, greeting) = warte_core::line::connect(server)?.into_ready();
     let (events, received) = async_channel::unbounded();
     let link = ready.run(events.clone());
     Ok(Connected {
@@ -99,17 +99,17 @@ pub(crate) struct Within {
     /// sessions.
     pub(crate) daemon: std::thread::JoinHandle<std::process::ExitCode>,
     /// Takes the line of each further window ([`within_again`]).
-    pub(crate) more: tokio::sync::mpsc::Sender<edualc_host::Line>,
+    pub(crate) more: tokio::sync::mpsc::Sender<warte_host::Line>,
 }
 
 /// Starts the daemon on a thread of this process, and greets it: no socket, nothing on the
-/// network, no `edualcd`. Its sessions are this process's windows' alone, and end as they close.
+/// network, no `wartend`. Its sessions are this process's windows' alone, and end as they close.
 pub(crate) fn within() -> Result<(Connected, Within), Error> {
-    let (line, asks, says) = edualc_host::Line::pair();
+    let (line, asks, says) = warte_host::Line::pair();
     let (more, lines) = tokio::sync::mpsc::channel(1);
     let daemon = std::thread::Builder::new()
         .name("daemon".to_owned())
-        .spawn(move || edualc_host::run_within(line, lines))
+        .spawn(move || warte_host::run_within(line, lines))
         .map_err(Error::Start)?;
     Ok((greet_within(asks, says)?, Within { daemon, more }))
 }
@@ -117,7 +117,7 @@ pub(crate) fn within() -> Result<(Connected, Within), Error> {
 /// Starts the scripted demo daemon on a thread of this process: sample conversations, no real
 /// agent processes and nothing written to disk.
 pub(crate) fn demo() -> Result<(Connected, Within), Error> {
-    let (line, asks, says) = edualc_host::Line::pair();
+    let (line, asks, says) = warte_host::Line::pair();
     let (more, mut lines) = tokio::sync::mpsc::channel(4);
     let daemon = std::thread::Builder::new()
         .name("demo-daemon".to_owned())
@@ -129,9 +129,9 @@ pub(crate) fn demo() -> Result<(Connected, Within), Error> {
                 return std::process::ExitCode::FAILURE;
             };
             runtime.block_on(async move {
-                tokio::spawn(edualc_host::demo::run(line));
+                tokio::spawn(warte_host::demo::run(line));
                 while let Some(next) = lines.recv().await {
-                    tokio::spawn(edualc_host::demo::run(next));
+                    tokio::spawn(warte_host::demo::run(next));
                 }
             });
             std::process::ExitCode::SUCCESS
@@ -142,9 +142,9 @@ pub(crate) fn demo() -> Result<(Connected, Within), Error> {
 
 /// Connects another window of this process to the daemon on its thread.
 pub(crate) fn within_again(
-    more: &tokio::sync::mpsc::Sender<edualc_host::Line>,
+    more: &tokio::sync::mpsc::Sender<warte_host::Line>,
 ) -> Result<Connected, Error> {
-    let (line, asks, says) = edualc_host::Line::pair();
+    let (line, asks, says) = warte_host::Line::pair();
     more.blocking_send(line).map_err(|_ended| Error::NoDaemon)?;
     greet_within(asks, says)
 }
@@ -177,7 +177,7 @@ pub(crate) fn connect() -> Result<Connected, Error> {
     let mut channel = match Channel::connect(&folder) {
         Ok(channel) => channel,
         Err(error) => {
-            tracing::info!(%error, "starting the edualc daemon");
+            tracing::info!(%error, "starting the Warte daemon");
             start_daemon(&folder)?;
             wait_for_daemon(&folder)?
         }
@@ -260,7 +260,7 @@ pub(crate) fn run(line: Line) -> Result<Started, Error> {
     })
 }
 
-/// Starts this program as the local daemon (`edualc --daemon`), in a process group of its own
+/// Starts this program as the local daemon (`warten --daemon`), in a process group of its own
 /// (a terminal's hangup doesn't reach it), its log in the private folder.
 fn start_daemon(folder: &Folder) -> Result<(), Error> {
     let program = std::env::current_exe().map_err(Error::Start)?;

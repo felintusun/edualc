@@ -1,4 +1,4 @@
-//! Formats other programs write, as types. They grow with each release, so unlike edualc's own
+//! Formats other programs write, as types. They grow with each release, so unlike Warte's own
 //! formats they take keys they don't know.
 
 #[cfg(not(target_arch = "wasm32"))]

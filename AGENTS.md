@@ -1,17 +1,17 @@
-# Working on edualc as an agent
+# Working on Warte as an agent
 
-Claude Code and agy both read this file. Anything decided about how edualc works goes here or in
+Claude Code and agy both read this file. Anything decided about how Warte works goes here or in
 docs/, never only in one agent's own memory: the other agent can't see it there.
 
 ## Checks
 
 - **While you work:** `just feedback <package> [test filter]`, with the package you changed
-  (`edualc-core`, `edualc-host` or `edualc`). It formats, then runs ast-grep's rules, clippy and
+  (`warte-core`, `warte-host` or `warten`). It formats, then runs ast-grep's rules, clippy and
   that package's tests, one line per finding, and stops at the first stage that fails. A change to
-  `edualc-core` needs the loops of `edualc-host` and `edualc` too. `just scan` runs the rules
+  `warte-core` needs the loops of `warte-host` and `warten` too. `just scan` runs the rules
   alone, without a build.
 - **Before you hand in:** `just lint` and `just test` must pass; `just lint-wasm` too after a
-  change to `edualc-core` or `edualc`.
+  change to `warte-core` or `warten`.
 - **The rules** are in `lint/rules/`, each with its reason. Fix the code; never add `#[allow]`,
   and don't change a rule or its list of exceptions to make a check pass.
 - **Generated files:** after changing `ui/types.slint` or `ui/state.slint`, run `just present`;
@@ -29,23 +29,23 @@ docs/, never only in one agent's own memory: the other agent can't see it there.
 - **Errors are `thiserror` enums**, a wrapped error a typed `#[source]`, never a string. A
   failure is never turned into a default: no `unwrap_or(Value::Null)`, no empty string for a
   missing argument. Return the `Result`.
-- **JSON** that edualc writes or reads is a typed value with serde, the wire's types in
+- **JSON** that Warte writes or reads is a typed value with serde, the wire's types in
   `crates/core/src/external/`; `json!` is for tests only.
 - **The wire:** any change to a type in `crates/core/src/ipc.rs` or what it carries (`Settings`,
   `Change`, …) bumps `PROTOCOL`.
 - **`pub` only where another crate uses it.** Tests are written from the contract, without
   sleeps.
-- **edualc runs several programs** (Claude Code, agy, opencode). Code that isn't about one of them
+- **Warte runs several programs** (Claude Code, agy, opencode). Code that isn't about one of them
   is named for what it does, not for Claude; what differs between them is a `Backend` match or the
   program's own module.
-- **Each program behaves as it does without edualc,** as far as it can, and the window shows it
+- **Each program behaves as it does without Warte,** as far as it can, and the window shows it
   as the program's own app does. Each reaches the window in its own protocol's terms (Claude
   Code's stream-json, ACP for agy and opencode), never translated into another program's.
-  edualc adds only what is its own: the sessions across programs, attention, messages between
+  Warte adds only what is its own: the sessions across programs, attention, messages between
   sessions, what a turn changed.
 - **No copies of a program's data.** Sessions, transcripts and settings are read where the
   program keeps them (`~/.claude`, agy's `~/.gemini`, opencode's own storage) or asked for through
-  its protocol. edualc keeps only what is its own: `config.toml`, `state.json`, `changes/`.
+  its protocol. Warte keeps only what is its own: `config.toml`, `state.json`, `changes/`.
 
 ## Commits
 

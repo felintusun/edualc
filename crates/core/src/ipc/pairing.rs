@@ -1,5 +1,5 @@
-//! What a window needs to reach an edualcd and know it: the address it pairs with, which
-//! `edualcd --pair` prints, and what it keeps once it has joined: its certificate's fingerprint,
+//! What a window needs to reach a wartend and know it: the address it pairs with, which
+//! `wartend --pair` prints, and what it keeps once it has joined: its certificate's fingerprint,
 //! and the device's id and token.
 
 use std::fmt;
@@ -10,7 +10,7 @@ use sha2::Digest;
 use super::device::DeviceId;
 use super::token::{Auth, JoinCode, Joined, Opening, Token};
 
-/// The Bluetooth RFCOMM Service Class UUID advertised by `edualcd --bluetooth` via SDP.
+/// The Bluetooth RFCOMM Service Class UUID advertised by `wartend --bluetooth` via SDP.
 pub const RFCOMM_UUID: uuid::Uuid =
     uuid::Uuid::from_u128(0xe7a1_c000_4b2d_4f1a_9c8e_0e5d_1a1c_0001);
 
@@ -168,7 +168,7 @@ impl From<Fingerprint> for String {
     }
 }
 
-/// An edualcd paired with over the network, as a window reaches it: where, and the id and token
+/// A wartend paired with over the network, as a window reaches it: where, and the id and token
 /// this device joined with.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -181,7 +181,7 @@ pub struct Pairing {
     pub token: Token,
 }
 
-/// Where an edualcd is reached: over the network, or over Bluetooth.
+/// Where a wartend is reached: over the network, or over Bluetooth.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Endpoint {
@@ -205,7 +205,7 @@ impl fmt::Display for Endpoint {
 }
 
 impl Endpoint {
-    /// Reads where an edualcd is, as you might type it to pair with a short code: `bt://` and a
+    /// Reads where a wartend is, as you might type it to pair with a short code: `bt://` and a
     /// Bluetooth address, or the address alone; `https://host:port`, or `host:port`. What
     /// follows a `/` or `#` is passed over.
     ///
@@ -225,7 +225,7 @@ impl Endpoint {
         Ok(Self::Network { host, port })
     }
 
-    /// Returns the edualcd here as a device that joined it reaches it, with the certificate
+    /// Returns the wartend here as a device that joined it reaches it, with the certificate
     /// `fingerprint`.
     #[must_use]
     pub fn joined(self, fingerprint: Fingerprint, Joined { device, token }: Joined) -> Server {
@@ -247,7 +247,7 @@ impl Endpoint {
     }
 }
 
-/// An address to pair with, as edualcd shows it: where edualcd is, its certificate, and a join
+/// An address to pair with, as wartend shows it: where wartend is, its certificate, and a join
 /// code that lets one device join, once, within minutes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invitation {
@@ -309,7 +309,7 @@ impl Invitation {
         })
     }
 
-    /// Returns the edualcd as this device reaches it once it has joined.
+    /// Returns the wartend as this device reaches it once it has joined.
     #[must_use]
     pub fn joined(self, joined: Joined) -> Server {
         let Self {
@@ -321,7 +321,7 @@ impl Invitation {
     }
 }
 
-/// What an address a window is given names: an edualcd to pair with, or the demo.
+/// What an address a window is given names: a wartend to pair with, or the demo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Address {
     Invitation(Invitation),
@@ -329,7 +329,7 @@ pub enum Address {
 }
 
 impl Address {
-    /// Reads an address as edualcd prints it: `https://…#join=…&fingerprint=…` or
+    /// Reads an address as wartend prints it: `https://…#join=…&fingerprint=…` or
     /// `bt://…#join=…&fingerprint=…` to pair, and the demo's `http://host:port/`.
     ///
     /// # Errors
@@ -350,7 +350,7 @@ impl Address {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PairingError {
     #[error(
-        "an edualcd's address starts with https:// or bt:// (edualcd prints it as it starts), a \
+        "a wartend's address starts with https:// or bt:// (wartend prints it as it starts), a \
          demo's with http://"
     )]
     NotHttps,
@@ -368,7 +368,7 @@ pub enum PairingError {
     BluetoothAddress(#[from] NotABluetoothAddress),
 }
 
-/// An edualcd paired with over Bluetooth Classic RFCOMM, as a window reaches it.
+/// A wartend paired with over Bluetooth Classic RFCOMM, as a window reaches it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BluetoothPairing {
@@ -435,7 +435,7 @@ pub(crate) fn authority(host: &str, port: u16) -> String {
     }
 }
 
-/// The demo (`edualcd --demo`), as a window reaches it: Claude Code played by a script, over
+/// The demo (`wartend --demo`), as a window reaches it: Claude Code played by a script, over
 /// plain HTTP, which lets anyone in. It runs nothing and holds nothing, so neither end has
 /// anything to keep secret; what is typed to it is the script's to read, and whoever stands
 /// between's.
@@ -446,7 +446,7 @@ pub struct Demo {
     pub port: u16,
 }
 
-/// An edualcd a window reaches: one paired with over HTTPS or Bluetooth, or a demo.
+/// A wartend a window reaches: one paired with over HTTPS or Bluetooth, or a demo.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub enum Server {
@@ -502,7 +502,7 @@ impl Server {
         }
     }
 
-    /// Returns what the line says first: the device's proof to a paired edualcd, or the demo's
+    /// Returns what the line says first: the device's proof to a paired wartend, or the demo's
     /// opening, which shows no secret.
     #[must_use]
     pub fn opening(&self) -> Opening {
@@ -547,7 +547,7 @@ impl Server {
     }
 }
 
-/// How an edualcd is reached: at an address, by its transport and security kind.
+/// How a wartend is reached: at an address, by its transport and security kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
     /// Over TLS at `host:port`.
@@ -584,7 +584,7 @@ impl Place {
 }
 
 impl Invitation {
-    /// Returns where the edualcd that made it is reached.
+    /// Returns where the wartend that made it is reached.
     #[must_use]
     pub fn place(&self) -> Place {
         match &self.endpoint {
@@ -708,7 +708,7 @@ mod tests {
             })
         );
         let Opening::Device(auth) = server.opening() else {
-            panic!("a paired edualcd is shown the device's proof");
+            panic!("a paired wartend is shown the device's proof");
         };
         assert_eq!(auth.device, device);
         assert!(auth.verifies(

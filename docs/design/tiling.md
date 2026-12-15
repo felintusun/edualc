@@ -9,11 +9,11 @@ own (Pop out), and niri lays them out as a strip of columns that you scroll thro
 or three sessions at once, move between them with the keyboard, and the rest wait off screen.
 
 Windows and macOS have nothing like that. Snap layouts place a few windows in fixed halves and
-quarters; nothing scrolls, and a fourth session covers one of the others. Inside edualc's window
+quarters; nothing scrolls, and a fourth session covers one of the others. Inside Warte's window
 you see one session at a time, and the others only as rows in the list, a peek of a subagent,
 or a card when they wait for you.
 
-So edualc's own window takes niri's way of laying out, for the sessions it shows. It is meant for
+So Warte's own window takes niri's way of laying out, for the sessions it shows. It is meant for
 systems without niri or another scrolling or tiling window manager: Windows, macOS, and Linux
 desktops such as GNOME or KDE. Under niri, Sway, Hyprland or i3 it is off until you turn it on
 (see [Beside niri](#beside-niri-on-linux)).
@@ -29,8 +29,8 @@ desktops such as GNOME or KDE. Under niri, Sway, Hyprland or i3 it is off until 
 - The keyboard does everything. The mouse can too: click to focus, drag an edge to resize,
   scroll sideways to move along the row.
 
-What edualc doesn't take: workspaces, floating windows, windows stacked inside a column, and
-anything about windows that aren't edualc's.
+What Warte doesn't take: workspaces, floating windows, windows stacked inside a column, and
+anything about windows that aren't Warte's.
 
 ## A column
 
@@ -61,7 +61,7 @@ when no column is open; opening a session from them adds a column.
 ## Keys and the mouse
 
 niri's keys use the Super key, which Windows keeps for itself (Win+arrows snap windows), and
-edualc already uses Alt+Left and Alt+Up to step back. The draft therefore uses Ctrl+Alt:
+Warte already uses Alt+Left and Alt+Up to step back. The draft therefore uses Ctrl+Alt:
 
 | Keys                         | What they do                                      |
 | ---------------------------- | ------------------------------------------------- |
@@ -77,7 +77,7 @@ Clicking in a column focuses it. Dragging the gap between two columns sets the l
 Shift with the wheel, or two fingers sideways on a touchpad, scrolls the row. A session that
 waits for you off screen shows as a marker at that edge of the window; clicking it scrolls there.
 
-## What changes in edualc
+## What changes in Warte
 
 Today a window holds one session. `App` in `crates/core/src/app.rs` has one `chat`, one
 `status`, one `process`, one attached key (`generation`), one peek, one Changes view and one
@@ -135,7 +135,7 @@ looked at longest ago; its session runs on.
 
 ## What stays out
 
-- edualc is not a window manager. It lays out its own sessions and nothing else.
+- Warte is not a window manager. It lays out its own sessions and nothing else.
 - Rows only: no splitting in two dimensions, no columns stacked inside a column, at first.
 - No workspaces of its own. The projects are already how sessions are grouped.
 - No terminals or editors inside columns.
@@ -145,10 +145,10 @@ looked at longest ago; its session runs on.
 ## Beside niri on Linux
 
 Under niri you already get this layout with real windows, one per session, and niri's keys work
-across edualc and your terminals and browser. The row inside the window doesn't replace that.
+across Warte and your terminals and browser. The row inside the window doesn't replace that.
 
 A setting, "Sessions side by side in this window", turns the row on. It is on by default, and
-off by default when edualc finds a scrolling or tiling window manager: niri (`NIRI_SOCKET`), Sway
+off by default when Warte finds a scrolling or tiling window manager: niri (`NIRI_SOCKET`), Sway
 (`SWAYSOCK`), Hyprland (`HYPRLAND_INSTANCE_SIGNATURE`) or i3 (`I3SOCK`). Off, opening a session
 replaces the one shown, as today, and Pop out gives it a window of its own. "Go to its window"
 still focuses a popped-out one.

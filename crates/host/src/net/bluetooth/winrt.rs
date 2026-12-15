@@ -1,5 +1,5 @@
 //! Windows Bluetooth Classic RFCOMM listener over WinRT: an RFCOMM service provider for
-//! edualcd's UUID and a stream socket listener bound to it.
+//! wartend's UUID and a stream socket listener bound to it.
 
 use tokio::sync::mpsc;
 use windows::Devices::Bluetooth::BluetoothAdapter;
@@ -21,9 +21,9 @@ const PENDING_CONNECTIONS: usize = 32;
 /// The SDP ServiceName attribute, in the primary language's base (Bluetooth Core 5.4, Vol 3,
 /// Part B, 5.1.15).
 const SDP_SERVICE_NAME: u32 = 0x0100;
-/// "edualcd", as BlueZ's profile is named on Linux, as an SDP text string whose length follows
+/// "wartend", as BlueZ's profile is named on Linux, as an SDP text string whose length follows
 /// in one byte: type 4, size index 5 (Bluetooth Core 5.4, Vol 3, Part B, 3.2–3.3).
-const SDP_NAMED_EDUALCD: [u8; 9] = [(4 << 3) | 5, 7, b'e', b'd', b'u', b'a', b'l', b'c', b'd'];
+const SDP_NAMED_WARTEND: [u8; 9] = [(4 << 3) | 5, 7, b'e', b'd', b'u', b'a', b'l', b'c', b'd'];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -35,7 +35,7 @@ pub enum Error {
     PoweredOff,
     #[error("couldn't ask Windows about the Bluetooth adapter: {0}")]
     Adapter(#[source] windows::core::Error),
-    #[error("couldn't offer edualcd's Bluetooth RFCOMM service: {0}")]
+    #[error("couldn't offer wartend's Bluetooth RFCOMM service: {0}")]
     Register(#[source] windows::core::Error),
     #[error("no runtime to ask Windows with: {0}")]
     Runtime(#[source] std::io::Error),
@@ -80,7 +80,7 @@ pub async fn local_address() -> Result<BluetoothAddress, Error> {
     Ok(BluetoothAddress::new([a, b, c, d, e, f]))
 }
 
-/// edualcd's RFCOMM service, in this machine's SDP record, with the connections it takes.
+/// wartend's RFCOMM service, in this machine's SDP record, with the connections it takes.
 pub struct Offered {
     // The service is withdrawn as these are dropped.
     _provider: RfcommServiceProvider,
@@ -95,7 +95,7 @@ impl Offered {
     }
 }
 
-/// Offers edualcd's RFCOMM service in this machine's SDP record; it takes connections from here
+/// Offers wartend's RFCOMM service in this machine's SDP record; it takes connections from here
 /// on, which [`Offered::serve`] serves.
 ///
 /// # Errors
@@ -159,7 +159,7 @@ fn send_connections(
 }
 
 /// Prepares a connected socket to carry a window's line over TLS.
-fn prepare(socket: StreamSocket) -> Option<edualc_core::ipc::bluetooth::RfcommStream> {
+fn prepare(socket: StreamSocket) -> Option<warte_core::ipc::bluetooth::RfcommStream> {
     let peer = socket
         .Information()
         .and_then(|information| information.RemoteHostName())
@@ -171,7 +171,7 @@ fn prepare(socket: StreamSocket) -> Option<edualc_core::ipc::bluetooth::RfcommSt
             tracing::info!(%error, "accepted Bluetooth RFCOMM connection, from whom unsaid")
         }
     }
-    match edualc_core::ipc::bluetooth::bridge(socket) {
+    match warte_core::ipc::bluetooth::bridge(socket) {
         Ok(stream) => Some(stream),
         Err(error) => {
             tracing::warn!(%error, "couldn't prepare incoming Bluetooth RFCOMM socket");
@@ -180,10 +180,10 @@ fn prepare(socket: StreamSocket) -> Option<edualc_core::ipc::bluetooth::RfcommSt
     }
 }
 
-/// Names edualcd's service in its SDP record.
+/// Names wartend's service in its SDP record.
 fn name_service(provider: &RfcommServiceProvider) -> windows::core::Result<()> {
     let writer = DataWriter::new()?;
-    writer.WriteBytes(&SDP_NAMED_EDUALCD)?;
+    writer.WriteBytes(&SDP_NAMED_WARTEND)?;
     provider
         .SdpRawAttributes()?
         .Insert(SDP_SERVICE_NAME, &writer.DetachBuffer()?)?;

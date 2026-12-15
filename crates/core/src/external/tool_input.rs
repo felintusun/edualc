@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::edualc_tool::EdualcTool;
 use crate::external::wire::{Questions, ToolName};
+use crate::warte_tool::WarteTool;
 
 /// `Bash`'s input, and `Monitor`'s, which runs a command too.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,15 +184,15 @@ pub enum TodoStatus {
     Other,
 }
 
-/// edualc's messaging tool's input, and Claude Code's `SendMessage`'s.
+/// Warte's messaging tool's input, and Claude Code's `SendMessage`'s.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SendMessageInput {
     pub to: String,
     pub message: String,
 }
 
-/// A message from another session that waits to be let in, as edualc asks about it (see
-/// [`crate::edualc_tool::EdualcTool::IncomingMessage`]): who sent it, by the name it
+/// A message from another session that waits to be let in, as Warte asks about it (see
+/// [`crate::warte_tool::WarteTool::IncomingMessage`]): who sent it, by the name it
 /// gave, and the message without its envelope.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IncomingMessageInput {
@@ -200,11 +200,11 @@ pub struct IncomingMessageInput {
     pub message: String,
 }
 
-/// edualc's tool listing the sessions takes nothing: an empty object.
+/// Warte's tool listing the sessions takes nothing: an empty object.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListSessionsInput {}
 
-/// edualc's tool starting a new session in the daemon.
+/// Warte's tool starting a new session in the daemon.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartSessionInput {
     pub backend: crate::provider::Backend,
@@ -284,9 +284,9 @@ impl KnownCall {
             Self::WebFetch(_) => ToolName::WebFetch,
             Self::Agent(_) => ToolName::Agent,
             Self::Questions(_) => ToolName::AskUserQuestion,
-            Self::SendMessage(_) => ToolName::Edualc(EdualcTool::SendMessage),
-            Self::ListSessions(_) => ToolName::Edualc(EdualcTool::ListSessions),
-            Self::StartSession(_) => ToolName::Edualc(EdualcTool::StartSession),
+            Self::SendMessage(_) => ToolName::Warte(WarteTool::SendMessage),
+            Self::ListSessions(_) => ToolName::Warte(WarteTool::ListSessions),
+            Self::StartSession(_) => ToolName::Warte(WarteTool::StartSession),
         }
     }
 
@@ -400,18 +400,18 @@ mod tests {
     }
 
     #[test]
-    fn edualcs_tools_have_claude_codes_names() {
+    fn wartes_tools_have_claude_codes_names() {
         let send = KnownCall::SendMessage(SendMessageInput {
             to: "calm-heron".to_owned(),
             message: "hello".to_owned(),
         });
-        assert_eq!(send.name().to_string(), "mcp__edualc__send_message");
+        assert_eq!(send.name().to_string(), "mcp__warte__send_message");
         assert_eq!(
             send.input().expect("an input"),
             json!({"to": "calm-heron", "message": "hello"})
         );
         let list = KnownCall::ListSessions(ListSessionsInput {});
-        assert_eq!(list.name().to_string(), "mcp__edualc__list_sessions");
+        assert_eq!(list.name().to_string(), "mcp__warte__list_sessions");
         assert_eq!(list.input().expect("an input"), json!({}));
     }
 }

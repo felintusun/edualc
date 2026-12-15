@@ -1,22 +1,20 @@
-//! `edualcd tui` (`edualcd rat`): what the edualcd that runs serves, the devices that joined it,
+//! `wartend tui` (`wartend rat`): what the wartend that runs serves, the devices that joined it,
 //! and an address to pair one more with, in the terminal.
 
 use std::time::{Duration, SystemTime};
 
-use edualc_core::ipc::pairing::Invitation;
-use edualc_core::ipc::{
-    self, Answer, Device, DeviceId, DevicesRefused, LocalRead, Read, ShortCode,
-};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize as _};
 use ratatui::text::{Line, Text};
 use ratatui::widgets::{Paragraph, Row, Table, Tabs, Wrap};
 use ratatui::{DefaultTerminal, Frame};
+use warte_core::ipc::pairing::Invitation;
+use warte_core::ipc::{self, Answer, Device, DeviceId, DevicesRefused, LocalRead, Read, ShortCode};
 
 use crate::local::{self, Local};
 
-/// How often edualcd is asked again.
+/// How often wartend is asked again.
 const REFRESH: Duration = Duration::from_secs(1);
 
 /// Runs the view until you quit it.
@@ -24,7 +22,7 @@ pub fn run() -> std::process::ExitCode {
     match ratatui::run(|terminal| Tui::new().run(terminal)) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("edualcd: the terminal failed: {error}");
+            eprintln!("wartend: the terminal failed: {error}");
             std::process::ExitCode::FAILURE
         }
     }
@@ -61,10 +59,10 @@ struct Shown {
     newest: Option<DeviceId>,
 }
 
-/// What edualcd said last.
+/// What wartend said last.
 struct Seen {
     serving: ipc::Serving,
-    /// The sessions of every program running on this machine, as edualc's window lists them.
+    /// The sessions of every program running on this machine, as Warte's window lists them.
     sessions: usize,
     devices: Result<Vec<Device>, DevicesRefused>,
 }
@@ -105,7 +103,7 @@ impl Tui {
         }
     }
 
-    /// Asks edualcd again, and for a new join code where the one shown was used or expired.
+    /// Asks wartend again, and for a new join code where the one shown was used or expired.
     fn refresh(&mut self, now: SystemTime) {
         self.seen = look(&mut self.line);
         if let (Ok(seen), Some(local), View::Pair(pairing)) =
@@ -137,7 +135,7 @@ impl Tui {
         );
         match (&self.seen, &self.view) {
             (Err(error), _) => frame.render_widget(
-                Paragraph::new(format!("edualcd isn't reached: {error}")).wrap(Wrap { trim: true }),
+                Paragraph::new(format!("wartend isn't reached: {error}")).wrap(Wrap { trim: true }),
                 body,
             ),
             (Ok(seen), View::Overview) => frame.render_widget(seen.overview(), body),
@@ -193,7 +191,7 @@ impl Asked {
     }
 }
 
-/// Asks edualcd what it serves and runs, over `line`, reaching it first if the line is gone;
+/// Asks wartend what it serves and runs, over `line`, reaching it first if the line is gone;
 /// a line that broke is let go of.
 fn look(line: &mut Option<Local>) -> Result<Seen, local::Error> {
     let mut local = match line.take() {
@@ -270,7 +268,7 @@ impl Seen {
             Err(refused) => refused.to_string(),
         };
         Paragraph::new(vec![
-            row("edualcd", "running".to_owned()),
+            row("wartend", "running".to_owned()),
             row("Sessions", sessions),
             row("Network", network),
             row("Bluetooth", bluetooth.to_owned()),
@@ -292,7 +290,7 @@ impl Seen {
                         1 => "connected".to_owned(),
                         lines => format!("connected on {lines} lines"),
                     };
-                    let paired = match edualc_core::sessions::age(Some(device.joined)).as_str() {
+                    let paired = match warte_core::sessions::age(Some(device.joined)).as_str() {
                         "now" => "paired just now".to_owned(),
                         age => format!("paired {age} ago"),
                     };
@@ -320,7 +318,7 @@ impl Seen {
 }
 
 impl Pairing {
-    /// Asks edualcd for a join code, at the addresses it serves.
+    /// Asks wartend for a join code, at the addresses it serves.
     fn ask(local: &mut Local, newest: Option<DeviceId>) -> Self {
         match local::invitations(local, None) {
             Ok(local::Invitations {
@@ -355,7 +353,7 @@ impl Pairing {
 
 impl Shown {
     /// Returns whether the code shown is spent: it expired, or a device joined since it was
-    /// made, as edualcd numbers each device after the one before.
+    /// made, as wartend numbers each device after the one before.
     fn used_or_expired(&self, now: SystemTime, newest: Option<DeviceId>) -> bool {
         now >= self.until || newest > self.newest
     }
@@ -372,7 +370,7 @@ impl Shown {
         text.push_line("Or, on the other machine:");
         for invitation in &self.invitations {
             text.push_line(format!(
-                "  edualc --pair {} {}",
+                "  warten --pair {} {}",
                 invitation.endpoint, self.short
             ));
         }
@@ -430,9 +428,9 @@ fn qr(invitation: &Invitation) -> Result<String, qrcode::types::QrError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use edualc_core::ipc::DeviceName;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+    use warte_core::ipc::DeviceName;
 
     const WIDTH: u16 = 120;
 
@@ -489,7 +487,7 @@ mod tests {
     }
 
     #[test]
-    fn the_overview_says_what_edualcd_serves_and_runs() {
+    fn the_overview_says_what_wartend_serves_and_runs() {
         let first = DeviceId::default().next();
         let seen = Seen {
             serving: ipc::Serving {
@@ -508,7 +506,7 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "edualcd    running",
+                "wartend    running",
                 "Sessions   2 running",
                 "Network    listening at 192.0.2.1:7878",
                 "Bluetooth  not served",

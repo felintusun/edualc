@@ -472,10 +472,10 @@ pub fn live(home: &ClaudeHome) -> Vec<LiveSession> {
 }
 
 /// Returns the ACP backend named in a live session record's `version` field written by
-/// edualc's ACP inbox (`"edualc-agy ..."`, `"edualc-opencode ..."`), if any.
+/// Warte's ACP inbox (`"warte-agy ..."`, `"warte-opencode ..."`), if any.
 #[cfg(not(target_arch = "wasm32"))]
 fn backend_from_version(version: &str) -> Option<crate::provider::Backend> {
-    let program = version.strip_prefix("edualc-")?.split_whitespace().next()?;
+    let program = version.strip_prefix("warte-")?.split_whitespace().next()?;
     match program {
         "agy" => Some(crate::provider::Backend::Agy),
         "opencode" => Some(crate::provider::Backend::Opencode),
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn chrome_by_default_is_read_from_claude_json() {
-        let dir = std::env::temp_dir().join(format!("edualc-chrome-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-chrome-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch folder");
         let home = ClaudeHome::moved_to(dir.clone());
         let chrome = |text: &str| {
@@ -636,7 +636,7 @@ mod tests {
 
     #[test]
     fn a_projects_sessions_include_its_worktrees() {
-        let home = std::env::temp_dir().join(format!("edualc-homes-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("warte-homes-{}", std::process::id()));
         let cwd = Path::new("/code/beep");
         let own = home.join("-code-beep");
         let in_worktree = home.join("-code-beep--claude-worktrees-demo");
@@ -652,7 +652,7 @@ mod tests {
 
     #[test]
     fn running_subagents_are_counted_from_their_records() {
-        let dir = std::env::temp_dir().join(format!("edualc-agents-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-agents-{}", std::process::id()));
         let subagents = dir.join("s1").join("subagents");
         std::fs::create_dir_all(&subagents).expect("a scratch directory");
         let agent = |id: &str, record: &str, transcript: bool| {
@@ -683,7 +683,7 @@ mod tests {
 
     #[test]
     fn a_transcript_in_a_home_is_found_where_it_went() {
-        let projects = std::env::temp_dir().join(format!("edualc-home-{}", std::process::id()));
+        let projects = std::env::temp_dir().join(format!("warte-home-{}", std::process::id()));
         let cwd = Path::new("/w/app");
         let id =
             SessionId::try_from("0b8f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d".to_owned()).expect("an id");
@@ -715,7 +715,7 @@ mod tests {
 
     #[test]
     fn a_session_goes_on_where_it_was_started() {
-        let scratch = std::env::temp_dir().join(format!("edualc-started-{}", std::process::id()));
+        let scratch = std::env::temp_dir().join(format!("warte-started-{}", std::process::id()));
         let home = ClaudeHome::moved_to(scratch.clone());
         let projects = scratch.join("projects");
         let id =
@@ -743,11 +743,11 @@ mod tests {
     #[test]
     fn backend_from_version_identifies_acp_inboxes() {
         assert_eq!(
-            backend_from_version("edualc-agy 0.1.0"),
+            backend_from_version("warte-agy 0.1.0"),
             Some(crate::provider::Backend::Agy)
         );
         assert_eq!(
-            backend_from_version("edualc-opencode 0.1.0"),
+            backend_from_version("warte-opencode 0.1.0"),
             Some(crate::provider::Backend::Opencode)
         );
         assert_eq!(backend_from_version("2.1.322"), None);
@@ -755,7 +755,7 @@ mod tests {
 
     #[test]
     fn a_line_still_being_written_waits() {
-        let dir = std::env::temp_dir().join(format!("edualc-transcript-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-transcript-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let path = dir.join("t.jsonl");
         let whole = format!("{}\n", json!({ "type": "summary", "summary": "a" }));

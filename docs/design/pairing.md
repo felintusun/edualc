@@ -4,7 +4,7 @@ Status: proposal, for review. Nothing here is built.
 
 ## The problem
 
-To pair a window with edualcd today, you carry an address like this from one machine to the
+To pair a window with wartend today, you carry an address like this from one machine to the
 other:
 
 ```
@@ -13,18 +13,18 @@ bt://F8:CF:52:45:D5:D4/#join=dff1d5cf1a975557897bcaf257a3a84a&fingerprint=121de5
 
 That is about 140 characters. Nobody types it, and copying it between two machines needs a third
 channel (a messenger, a file, email). The desktop window has no pairing screen at all: pairing
-happens with `edualcd --pair` on one machine and `edualc --pair "…"` on the other.
+happens with `wartend --pair` on one machine and `warten --pair "…"` on the other.
 
 ## What each part of the address does
 
-- `F8:CF:52:45:D5:D4` (or `host:port` for `https://`) says where edualcd is.
+- `F8:CF:52:45:D5:D4` (or `host:port` for `https://`) says where wartend is.
 - `join=` is a join code: 16 random bytes, good for one device, for 5 minutes, at most 8 waiting
   at once (`crates/host/src/net/devices.rs`).
-- `fingerprint=` is the SHA-256 of edualcd's certificate. The window pins it, so that nobody
-  between the two machines can pose as edualcd. This is why the address can't simply be
+- `fingerprint=` is the SHA-256 of wartend's certificate. The window pins it, so that nobody
+  between the two machines can pose as wartend. This is why the address can't simply be
   shortened: a short fingerprint could be matched by a forged certificate.
 
-After the join, edualcd answers with the device's id and a token of its own (`Joined`), and from
+After the join, wartend answers with the device's id and a token of its own (`Joined`), and from
 then on the device proves itself with that token, bound to the protocol, its id and the
 fingerprint (`Opening::Device(Auth)`).
 
@@ -32,26 +32,26 @@ fingerprint (`Opening::Device(Auth)`).
 
 Two changes take the address away, and a third puts pairing into the windows.
 
-1. The window finds edualcd rather than being told where it is.
-2. A short code that edualcd shows, such as `7-acorn-ember`, checked with a PAKE, replaces the
+1. The window finds wartend rather than being told where it is.
+2. A short code that wartend shows, such as `7-acorn-ember`, checked with a PAKE, replaces the
    join code and the fingerprint.
 3. Both windows get pairing screens.
 
 The long address stays as it is, for scripts, a QR code and the Android app.
 
-### 1. Finding edualcd
+### 1. Finding wartend
 
 Over Bluetooth, the window lists the devices the operating system has paired with, and asks
-each whether it offers edualcd's RFCOMM service (the UUID edualcd registers today). The Windows
+each whether it offers wartend's RFCOMM service (the UUID wartend registers today). The Windows
 window already asks one device for that service by id when it connects
 (`crates/core/src/ipc/bluetooth.rs`); finding means asking every paired device. Pairing the two
 machines in the operating system's own Bluetooth settings stays a step you do first, as now.
-When the window finds no edualcd, it says so and how to pair the machines. On Windows it offers
+When the window finds no wartend, it says so and how to pair the machines. On Windows it offers
 a button that opens Windows' Bluetooth settings (`ms-settings:bluetooth`). Linux has no one way
 to get there across its desktops, so there the window only says what to do.
 
-Over the network, the window doesn't find edualcd: there is no mDNS announcement, as it would
-tell everyone on the local network that an edualcd runs there. You give the window
+Over the network, the window doesn't find wartend: there is no mDNS announcement, as it would
+tell everyone on the local network that a wartend runs there. You give the window
 `host:port`, as now, and the short code.
 
 Finding only proposes a place to connect. It is not trusted: everything that matters is decided
@@ -61,31 +61,31 @@ by the code in step 2.
 
 A PAKE (password-authenticated key exchange) lets two sides that share a short code agree on a
 strong key, and tells each whether the other knew the code. Someone in between learns nothing
-they could test codes against offline: each attempt needs a live exchange with edualcd, and the
+they could test codes against offline: each attempt needs a live exchange with wartend, and the
 code is spent by the first attempt, right or wrong. That is what lets the code be short. Magic
 Wormhole pairs the same way.
 
 The exchange, over a line opened without a pinned certificate:
 
-1. The window opens TLS to edualcd and accepts whatever certificate it is shown, for now; TLS
+1. The window opens TLS to wartend and accepts whatever certificate it is shown, for now; TLS
    still checks the handshake is signed with that certificate's key. It sends `Opening::Pair`
    with the protocol, the code's slot, the device's name and its SPAKE2 message.
-2. edualcd answers with its own SPAKE2 message. Each side ends with a key `K`; the keys are equal
+2. wartend answers with its own SPAKE2 message. Each side ends with a key `K`; the keys are equal
    only if both used the same code.
 3. The window proves `K` over the fingerprint of the certificate it saw: a MAC under `K` of
-   that fingerprint. edualcd takes the proof only if the fingerprint is its own. A machine in
-   between would have to show the window a certificate of its own, as it lacks edualcd's key,
+   that fingerprint. wartend takes the proof only if the fingerprint is its own. A machine in
+   between would have to show the window a certificate of its own, as it lacks wartend's key,
    so the proof doesn't hold even if it passes the SPAKE2 messages along.
-4. If the proof holds, edualcd answers with its own proof over its fingerprint and the `Joined`
-   answer (device id and token). The window checks edualcd's proof, so that whoever answered
+4. If the proof holds, wartend answers with its own proof over its fingerprint and the `Joined`
+   answer (device id and token). The window checks wartend's proof, so that whoever answered
    knows the code, and keeps the fingerprint it saw and the device as it keeps a pairing today.
    From then on nothing changes: the device connects with its pinned fingerprint and its token.
-5. If the window's proof doesn't hold, edualcd spends the code, says the code was wrong, and
-   hangs up. edualcd sends its proof only after the window's holds, so a wrong guess teaches
+5. If the window's proof doesn't hold, wartend spends the code, says the code was wrong, and
+   hangs up. wartend sends its proof only after the window's holds, so a wrong guess teaches
    nothing to test other codes against.
 
 We bind to the certificate rather than to the TLS session (RFC 5705's exporter): a native window
-reaches edualcd over the network as a WebSocket behind axum, where the exporter isn't at hand,
+reaches wartend over the network as a WebSocket behind axum, where the exporter isn't at hand,
 and the certificate is what the window pins from then on anyway.
 
 The code is a number for the slot and two words from the EFF's large diceware list, as
@@ -97,9 +97,9 @@ through `about.hbs`. Codes keep today's limits: 5 minutes, single use, at most 8
 invitation holds both codes, the long one an address carries and the short one, and either
 spends both.
 
-Failed attempts block. After 3 failed attempts in a row, edualcd voids the codes waiting and
-hands out no new ones for 15 minutes. A window on edualcd's machine, `edualcd --pair` and
-`edualcd tui` say so, and until when. A successful pairing resets the count.
+Failed attempts block. After 3 failed attempts in a row, wartend voids the codes waiting and
+hands out no new ones for 15 minutes. A window on wartend's machine, `wartend --pair` and
+`wartend tui` say so, and until when. A successful pairing resets the count.
 
 The PAKE is SPAKE2 from RustCrypto's `spake2`, behind one small module of ours, so that another
 PAKE can replace it with a `PROTOCOL` bump. See "Which PAKE" below.
@@ -128,7 +128,7 @@ RustCrypto's PAKEs repository and used by Magic Wormhole's Rust implementation. 
 with the final RFC. Its README says it "has never received an independent third party audit".
 
 We take RustCrypto's `spake2`: it comes from the people behind the rest of the Rust crypto
-crates edualc builds on, rather than from a one-person crate or a company's fork. Since both
+crates Warte builds on, rather than from a one-person crate or a company's fork. Since both
 ends of the line are ours, nothing needs to match another implementation, so following draft 10
 costs nothing. Its README warns that SPAKE2 must be bound to the channel it protects, or an
 attacker can take over the channel after the exchange; step 3 of the exchange above does that
@@ -144,21 +144,21 @@ What reading its source found, and what `ipc::pake` does about it:
   any message that isn't torsion-free, or is the identity, before `spake2` sees it.
 - It copies the password into a `Vec` it doesn't clear. Our code and key are `Zeroizing`.
 - `cargo deny` flags `curve25519-dalek` 4.1.3 for RUSTSEC-2026-0620, a wrong result in its
-  AVX-512 backend. 4.x picks that backend only when built on nightly; edualc builds on stable,
+  AVX-512 backend. 4.x picks that backend only when built on nightly; Warte builds on stable,
   which the advisory names as the workaround. No fixed 4.x exists, and `spake2` 0.5, on
   `curve25519-dalek` 5, is a pre-release.
 
 ### 3. Pairing screens
 
-On edualcd's machine, Settings → Devices gets "Pair a device". It asks edualcd for a code
+On wartend's machine, Settings → Devices gets "Pair a device". It asks wartend for a code
 (`Act::Invite`, which today returns the long code) and shows the short code and how long it is
 good for. Beside it are the long address, with Copy, and a QR code of it, which the Android app
-scans. Only a window on edualcd's own machine gets a code, as now. `edualcd --pair` and
-`edualcd tui` show the same.
+scans. Only a window on wartend's own machine gets a code, as now. `wartend --pair` and
+`wartend tui` show the same.
 
-On the other machine, the window gets "Connect to another edualcd". It lists the edualcds it
+On the other machine, the window gets "Connect to another wartend". It lists the wartends it
 found and the ones it is paired with already. You pick one found, type its code, and the window
-pairs and connects. A long address can be pasted there too. Choosing another edualcd restarts the
+pairs and connects. A long address can be pasted there too. Choosing another wartend restarts the
 window connected to it; switching the line under a running window is left for later.
 
 ## What stays as it is
@@ -172,13 +172,13 @@ window connected to it; switching the line under a running window is left for la
 
 ## Order of work
 
-1. The PAKE exchange in edualcd and the window, used from the command line:
-   `edualcd --pair` prints the short code, and `edualc --pair bt://F8:CF:52:45:D5:D4 7-acorn-ember`
+1. The PAKE exchange in wartend and the window, used from the command line:
+   `wartend --pair` prints the short code, and `warten --pair bt://F8:CF:52:45:D5:D4 7-acorn-ember`
    pairs with it. Tests from the contract: a wrong code fails and spends the code, a relayed
    exchange fails, a right code yields a working pairing.
-2. Finding edualcd over Bluetooth, so `edualc --pair 7-acorn-ember` needs no address.
+2. Finding wartend over Bluetooth, so `warten --pair 7-acorn-ember` needs no address.
 3. Pair a device in Settings → Devices, with the QR code.
-4. Connect to another edualcd in the window, with the Bluetooth settings button on Windows.
+4. Connect to another wartend in the window, with the Bluetooth settings button on Windows.
 
 ## Decided
 

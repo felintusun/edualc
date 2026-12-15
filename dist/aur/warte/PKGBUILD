@@ -1,17 +1,17 @@
 # Maintainer: Felin Tusun <16455996+felintusun@users.noreply.github.com>
 
-pkgname=edualc
+pkgname=warte
 pkgver=0.1.1
 pkgrel=1
 pkgdesc='Native desktop window for Claude Code, sandboxed with Landlock'
 arch=(x86_64 aarch64)
-url='https://github.com/felintusun/edualc'
+url='https://github.com/felintusun/warte'
 license=(GPL-3.0-or-later)
 # fontconfig is linked; Wayland, xkbcommon and EGL (libglvnd) are opened at start
 depends=(glibc libgcc fontconfig wayland libxkbcommon libglvnd)
 makedepends=(cargo)
 optdepends=(
-  'claude-code: the Claude Code CLI that edualc runs (or Anthropic installer: claude on the PATH)'
+  'claude-code: the Claude Code CLI that Warte runs (or Anthropic installer: claude on the PATH)'
   'xdg-dbus-proxy: the window'"'"'s filtered D-Bus, for screen readers and the light or dark setting'
   'wl-clipboard: pasting images'
   'ttf-fira-sans: the interface font (otherwise the desktop'"'"'s sans)'
@@ -42,9 +42,9 @@ check() {
 
 package() {
   cd "$pkgname-$pkgver"
-  install -Dm755 target/release/edualc -t "$pkgdir/usr/bin"
-  install -Dm644 assets/edualc.desktop -t "$pkgdir/usr/share/applications"
-  install -Dm644 assets/edualc.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+  install -Dm755 target/release/warten -t "$pkgdir/usr/bin"
+  install -Dm644 assets/warte.desktop -t "$pkgdir/usr/share/applications"
+  install -Dm644 assets/warte.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
   install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname"
   install -Dm644 THIRD_PARTY_LICENSES.md -t "$pkgdir/usr/share/licenses/$pkgname"
 }

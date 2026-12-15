@@ -12,7 +12,7 @@ use clap::Parser;
 use crate::model::{Model, ReadError};
 
 #[derive(Debug, Parser)]
-#[command(about = "Writes edualc's presentation model from ui/types.slint and ui/state.slint")]
+#[command(about = "Writes Warte's presentation model from ui/types.slint and ui/state.slint")]
 struct Args {
     /// Only check that the committed files are what the Slint files say; write nothing.
     #[arg(long)]

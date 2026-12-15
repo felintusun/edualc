@@ -1,4 +1,4 @@
-//! What edualcd takes from a window: anything from a window on its own machine; from a device,
+//! What wartend takes from a window: anything from a window on its own machine; from a device,
 //! the agents' work in the projects its machine has worked in, and nothing else.
 
 use std::collections::BTreeSet;
@@ -10,7 +10,7 @@ use crate::provider::{FolderConfiguration, Launch, Origin};
 use crate::sessions::ClaudeHome;
 use crate::{files, settings, trust};
 
-/// What edualcd's machine offers a window to name.
+/// What wartend's machine offers a window to name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Offered {
     /// To a window on this machine: anything it asks.
@@ -37,7 +37,7 @@ impl Offered {
     }
 }
 
-/// A request edualcd took; only [`admit`] makes one.
+/// A request wartend took; only [`admit`] makes one.
 #[derive(Debug)]
 pub(super) struct Admitted(ToDaemon);
 
@@ -47,7 +47,7 @@ impl Admitted {
     }
 }
 
-/// A request edualcd didn't take, as the window is told.
+/// A request wartend didn't take, as the window is told.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
     /// A session's start, refused as its failure.
@@ -98,7 +98,7 @@ impl<'request> Named<'request> {
     }
 }
 
-/// Reads what edualcd's machine offers a window that reaches `reach` for `request`. Only a
+/// Reads what wartend's machine offers a window that reaches `reach` for `request`. Only a
 /// device's request that names a folder, or reads by a session, reads the disk.
 pub(super) async fn offered_to(
     reach: &Reach,
@@ -152,17 +152,17 @@ async fn looked_up(
     Offered::Projects { worked_in, trusted }
 }
 
-/// Returns whether this machine trusts `folder`: in edualc, or in Claude Code's own dialog.
+/// Returns whether this machine trusts `folder`: in Warte, or in Claude Code's own dialog.
 fn trusted_here(claude: &ClaudeHome, folder: &Path) -> bool {
-    let in_edualc = match settings::load() {
-        Ok(settings) => trust::trusted_in_edualc(folder, &settings),
+    let in_warte = match settings::load() {
+        Ok(settings) => trust::trusted_in_warte(folder, &settings),
         Err(error) => {
             // Read as untrusted: the session starts without the folder's settings.
-            tracing::warn!(%error, "edualc's settings unread for a device's start");
+            tracing::warn!(%error, "Warte's settings unread for a device's start");
             false
         }
     };
-    in_edualc || trust::accepted_in_terminal(claude, folder)
+    in_warte || trust::accepted_in_terminal(claude, folder)
 }
 
 /// Takes `request` if what it asks, and every folder it names, is offered. A device's session

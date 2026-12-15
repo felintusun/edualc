@@ -9,9 +9,9 @@ use crate::ipc::{
     LocalRead, PROTOCOL, Place, Read, Serving, StartFailure, ToDaemon,
 };
 use crate::settings::Settings;
-use edualc_core::demo::script::{Session, Sink};
-use edualc_core::demo::world as demo;
 use tokio::sync::mpsc::Sender;
+use warte_core::demo::script::{Session, Sink};
+use warte_core::demo::world as demo;
 
 /// Answers a window until it hangs up.
 pub async fn run(line: Line) {
@@ -60,7 +60,7 @@ pub async fn run(line: Line) {
             ToDaemon::Read { request, read } => read_for(&outbox, request, read),
             ToDaemon::Local(Local::Act { request, act }) => acted_here(&outbox, request, &act),
             ToDaemon::Local(Local::Read { request, read }) => read_here(&outbox, request, read),
-            // Nothing is kept, and nothing changes on its own; the demo ends with edualcd. It
+            // Nothing is kept, and nothing changes on its own; the demo ends with wartend. It
             // hosts no session apart from the window's.
             ToDaemon::Local(Local::ShutDown | Local::ChangeSettings(_))
             | ToDaemon::EndHosted { .. }
@@ -242,7 +242,7 @@ fn acted(outbox: &Sender<FromDaemon>, request: ActId, act: Act) {
     tell(outbox, message);
 }
 
-/// Answers what only a window on edualcd's machine may ask, as far as the demo can.
+/// Answers what only a window on wartend's machine may ask, as far as the demo can.
 fn acted_here(outbox: &Sender<FromDaemon>, request: ActId, act: &LocalAct) {
     let message = match act {
         LocalAct::TrustForClaudeCode { .. } => FromDaemon::Done {

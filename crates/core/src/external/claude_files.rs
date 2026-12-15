@@ -1,4 +1,4 @@
-//! The files Claude Code keeps that edualc reads, in the fields read.
+//! The files Claude Code keeps that Warte reads, in the fields read.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -12,7 +12,7 @@ use crate::sessions::{LiveKind, LiveStatus};
 
 /// A running session's record, `sessions/<pid>.json` in Claude Code's home, in the fields
 /// other sessions read to find it and message it: written for an ACP agent's session too (see
-/// edualcd's `acp::inbox`). Others are dropped.
+/// wartend's `acp::inbox`). Others are dropped.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionRecord {
@@ -305,7 +305,7 @@ impl InboxMessage {
     }
 }
 
-/// What edualc reads of `~/.claude/settings.json`: the default model and mode.
+/// What Warte reads of `~/.claude/settings.json`: the default model and mode.
 #[derive(Debug, Default, Deserialize)]
 pub struct ClaudeUserSettings {
     #[serde(default)]

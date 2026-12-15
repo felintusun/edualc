@@ -1,5 +1,5 @@
-//! Drives edualc's Android app on an emulator, in testbox/android's image: boots Android,
-//! installs the app, and checks that it joins edualcd with the join code in `EDUALC_JOIN`,
+//! Drives Warte's Android app on an emulator, in testbox/android's image: boots Android,
+//! installs the app, and checks that it joins wartend with the join code in `WARTE_JOIN`,
 //! comes back as the same device once started again, and is refused the code once spent.
 //! `testbox-android host` is the host's side (`host`).
 //!
@@ -19,9 +19,9 @@ use std::time::Duration;
 use devtools::Page;
 
 /// The app, as dx names its package (crates/server/Dioxus.toml) and its activity.
-const PACKAGE: &str = "io.github.felintusun.edualc";
-const ACTIVITY: &str = "io.github.felintusun.edualc/dev.dioxus.main.MainActivity";
-const APK: &str = "/opt/testbox/edualc.apk";
+const PACKAGE: &str = "io.github.felintusun.warte";
+const ACTIVITY: &str = "io.github.felintusun.warte/dev.dioxus.main.MainActivity";
+const APK: &str = "/opt/testbox/warte.apk";
 /// What the emulator prints once Android has booted.
 const BOOTED: &str = "Boot completed";
 const BOOT_PATIENCE: Duration = Duration::from_secs(600);
@@ -31,9 +31,9 @@ const DEVTOOLS_PORT: u16 = 9333;
 /// Why a run failed.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("EDUALC_JOIN holds no address to join edualcd with: {0}")]
+    #[error("WARTE_JOIN holds no address to join wartend with: {0}")]
     NoAddress(#[source] std::env::VarError),
-    #[error("EDUALC_JOIN's address names no port")]
+    #[error("WARTE_JOIN's address names no port")]
     NoPort,
     #[error("couldn't run the emulator: {0}")]
     Emulator(#[source] std::io::Error),
@@ -118,8 +118,8 @@ pub enum Check {
 impl std::fmt::Display for Check {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::Joins => "the app joins edualcd with the join code",
-            Self::ComesBack => "the app, started again, reaches edualcd as the same device",
+            Self::Joins => "the app joins wartend with the join code",
+            Self::ComesBack => "the app, started again, reaches wartend as the same device",
             Self::RefusesSpentCode => "the app, its data cleared, is refused the spent code",
         })
     }
@@ -149,11 +149,11 @@ fn main() -> ExitCode {
 }
 
 fn on_the_device() -> Result<(), Error> {
-    let address = std::env::var("EDUALC_JOIN").map_err(Error::NoAddress)?;
+    let address = std::env::var("WARTE_JOIN").map_err(Error::NoAddress)?;
     let port = port_of(&address).ok_or(Error::NoPort)?;
     let _emulator = boot()?;
     step("Android booted and applied the device's overlay");
-    // The phone's loopback is its own: edualcd's port on it reaches the host's.
+    // The phone's loopback is its own: wartend's port on it reaches the host's.
     let tcp = format!("tcp:{port}");
     adb(&["reverse", &tcp, &tcp])?;
     // Its runtime permissions granted, so that no prompt for them covers the app.
@@ -340,7 +340,7 @@ fn adb(args: &[&str]) -> Result<String, Error> {
     }
 }
 
-/// A page script: resolves to "window" once the window shows, as it does once edualcd is reached
+/// A page script: resolves to "window" once the window shows, as it does once wartend is reached
 /// (`components::Window`), or to the start page's problem once one says why pairing failed.
 const SHOWN: &str = "return await waitFor(() => {
     if (document.querySelector('.layout')) return 'window';

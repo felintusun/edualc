@@ -2,9 +2,9 @@
 //! and runs of calls folded into one line.
 
 use dioxus::prelude::*;
-use edualc_core::app::Action;
-use edualc_core::present::Styled;
-use edualc_core::present::model::{
+use warte_core::app::Action;
+use warte_core::present::Styled;
+use warte_core::present::model::{
     BlockKind, CjkChars, DeliveryState, DiffKind, DiffLine, Entry, EntryKind, GroupRole,
     ImageState, MdBlock, PromptKind, ShownImage, ToolState,
 };
@@ -843,7 +843,7 @@ enum Flight {
     Arriving,
 }
 
-/// edualc's heron, over a new session's empty conversation. It stands there while the
+/// Warte's heron, over a new session's empty conversation. It stands there while the
 /// conversation is empty, flies off when it begins, and flies in when a new one opens. It faces
 /// left, so it leaves to the upper left and comes in from the upper right.
 #[component]

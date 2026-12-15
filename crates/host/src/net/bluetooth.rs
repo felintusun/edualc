@@ -1,4 +1,4 @@
-//! edualcd's Bluetooth Classic RFCOMM side, as each system offers it: BlueZ on Linux, WinRT on
+//! wartend's Bluetooth Classic RFCOMM side, as each system offers it: BlueZ on Linux, WinRT on
 //! Windows.
 
 #[cfg(target_os = "linux")]

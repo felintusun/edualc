@@ -1,4 +1,4 @@
-//! The page's line to edualcd: a WebSocket at `/api/line`, its first frame the page's opening
+//! The page's line to wartend: a WebSocket at `/api/line`, its first frame the page's opening
 //! (its proof as a device, or a join code).
 
 #[cfg(feature = "web")]
@@ -6,16 +6,16 @@ pub use web::{Error, join, open};
 
 #[cfg(feature = "web")]
 mod web {
-    use edualc_core::ipc::{self, Deframer, FromDaemon, Join, Joined, Opening, ToDaemon};
     use futures_util::stream::{SplitSink, SplitStream};
     use futures_util::{SinkExt, StreamExt};
     use gloo_net::websocket::futures::WebSocket;
     use gloo_net::websocket::{Message, WebSocketError};
+    use warte_core::ipc::{self, Deframer, FromDaemon, Join, Joined, Opening, ToDaemon};
 
     /// Why the page's line failed.
     #[derive(Debug, thiserror::Error)]
     pub enum Error {
-        #[error("edualcd refused the join code: it was used or it expired")]
+        #[error("wartend refused the join code: it was used or it expired")]
         Refused,
         #[error("the page has no window")]
         NoWindow,
@@ -27,7 +27,7 @@ mod web {
         Broken(#[from] WebSocketError),
         #[error("the line closed")]
         Closed,
-        #[error("edualcd answered in text")]
+        #[error("wartend answered in text")]
         Text,
         #[error(transparent)]
         Framed(#[from] ipc::Error),
@@ -46,7 +46,7 @@ mod web {
     ///
     /// # Errors
     ///
-    /// [`Error::Refused`] if edualcd didn't take the code, and as the line fails otherwise.
+    /// [`Error::Refused`] if wartend didn't take the code, and as the line fails otherwise.
     pub async fn join(join: Join) -> Result<Joined, Error> {
         let (_sender, mut receiver) = open(&Opening::Join(join)).await?;
         match receiver.stream.next().await {

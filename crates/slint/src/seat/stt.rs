@@ -90,12 +90,12 @@ impl Listener {
     }
 }
 
-/// Upper bound on transcript frame bytes read from `edualc-speech serve-stt`.
+/// Upper bound on transcript frame bytes read from `warte-speech serve-stt`.
 const MAX_TRANSCRIPT_BYTES: usize = 1024 * 1024;
 /// Upper bound on captured raw PCM bytes (~5.5 minutes at 48 kHz stereo 16-bit).
 const MAX_RECORDING_BYTES: usize = 64 * 1024 * 1024;
 
-/// A warm, Landlock-confined `edualc-speech serve-stt` process kept alive between dictations.
+/// A warm, Landlock-confined `warte-speech serve-stt` process kept alive between dictations.
 struct CandleSttWorker {
     child: Child,
     stdin: ChildStdin,
@@ -112,7 +112,7 @@ enum WorkerFailure {
     Lost(String),
 }
 
-/// The first byte of a `serve-stt` answer, as `edualc-speech` writes it.
+/// The first byte of a `serve-stt` answer, as `warte-speech` writes it.
 enum Reply {
     Text,
     Failed,
@@ -140,7 +140,7 @@ impl CandleSttWorker {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let helper = SttEngine::Candle
             .program_on(&path)
-            .ok_or_else(|| "couldn't find edualc-speech helper binary".to_owned())?;
+            .ok_or_else(|| "couldn't find warte-speech helper binary".to_owned())?;
         Self::start(&helper)
     }
 
@@ -156,13 +156,13 @@ impl CandleSttWorker {
         std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
         let mut child = cmd
             .spawn()
-            .map_err(|error| format!("couldn't start edualc-speech: {error}"))?;
+            .map_err(|error| format!("couldn't start warte-speech: {error}"))?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             let _kill = child.kill();
             let _wait = child.wait();
-            return Err("edualc-speech had no stdio pipes".to_owned());
+            return Err("warte-speech had no stdio pipes".to_owned());
         };
         let (said, last_words) = mpsc::channel();
         std::thread::spawn(move || pass_on_stderr(stderr, &said));
@@ -199,33 +199,31 @@ impl CandleSttWorker {
             .and_then(|()| self.stdin.write_all(&wav_len.to_le_bytes()))
             .and_then(|()| self.stdin.write_all(wav_bytes))
             .and_then(|()| self.stdin.flush())
-            .map_err(|error| {
-                self.lost(&format!("couldn't send audio to edualc-speech: {error}"))
-            })?;
+            .map_err(|error| self.lost(&format!("couldn't send audio to warte-speech: {error}")))?;
 
         let mut header = [0u8; 5];
         self.stdout.read_exact(&mut header).map_err(|error| {
             self.lost(&format!(
-                "couldn't read transcript from edualc-speech: {error}"
+                "couldn't read transcript from warte-speech: {error}"
             ))
         })?;
         let [reply, len @ ..] = header;
         let Some(reply) = Reply::read(reply) else {
-            return Err(self.lost(&format!("edualc-speech answered with {reply}")));
+            return Err(self.lost(&format!("warte-speech answered with {reply}")));
         };
         let text_len = usize::try_from(u32::from_le_bytes(len))
             .ok()
             .filter(|text_len| *text_len <= MAX_TRANSCRIPT_BYTES)
-            .ok_or_else(|| self.lost("edualc-speech returned an oversized transcript frame"))?;
+            .ok_or_else(|| self.lost("warte-speech returned an oversized transcript frame"))?;
         let mut buf = vec![0u8; text_len];
         self.stdout.read_exact(&mut buf).map_err(|error| {
             self.lost(&format!(
-                "couldn't read transcript from edualc-speech: {error}"
+                "couldn't read transcript from warte-speech: {error}"
             ))
         })?;
         let text = String::from_utf8(buf).map_err(|error| {
             self.lost(&format!(
-                "edualc-speech answered with something other than text: {error}"
+                "warte-speech answered with something other than text: {error}"
             ))
         })?;
         match reply {
@@ -262,12 +260,12 @@ fn pass_on_stderr(stderr: ChildStderr, said: &mpsc::Sender<String>) {
             Ok(_) => {
                 let text = String::from_utf8_lossy(&line).trim().to_owned();
                 if !text.is_empty() {
-                    tracing::warn!(%text, "edualc-speech");
+                    tracing::warn!(%text, "warte-speech");
                     last = Some(text);
                 }
             }
             Err(error) => {
-                tracing::debug!(%error, "couldn't read edualc-speech's stderr");
+                tracing::debug!(%error, "couldn't read warte-speech's stderr");
                 break;
             }
         }
@@ -379,7 +377,7 @@ fn start_recording(
             .to_owned()
     })?;
 
-    // Capture native 48 kHz stereo on PipeWire/PulseAudio for Candle so `edualc-speech` can run
+    // Capture native 48 kHz stereo on PipeWire/PulseAudio for Candle so `warte-speech` can run
     // its 2-mic center-focus spatial filter and native 48 kHz RNNoise without upsampling.
     let stereo_48k = engine == SttEngine::Candle
         && matches!(found.recorder, Recorder::PwRecord | Recorder::Parecord);
@@ -681,7 +679,7 @@ fn transcribe(
             Err(WorkerFailure::Refused(reason)) => Err(reason),
             // A worker kept warm may have died since; we try a fresh one once.
             Err(WorkerFailure::Lost(reason)) => {
-                tracing::debug!(%reason, "warm edualc-speech was lost; starting another");
+                tracing::debug!(%reason, "warm warte-speech was lost; starting another");
                 if let Some(stale) = warm_candle.take() {
                     stale.stop();
                 }
@@ -716,7 +714,7 @@ impl PrivateTempDir {
             .map(std::path::PathBuf::from)
             .filter(|dir| dir.is_dir())
             .unwrap_or_else(std::env::temp_dir);
-        let path = base.join(format!("edualc-stt-{}-{id}-{nonce:x}", std::process::id()));
+        let path = base.join(format!("warte-stt-{}-{id}-{nonce:x}", std::process::id()));
         #[cfg(unix)]
         let builder = {
             let mut builder = std::fs::DirBuilder::new();
@@ -742,7 +740,7 @@ impl Drop for PrivateTempDir {
 
 fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     #[cfg(windows)]
-    let opened = edualc_core::private::create_new_file(path);
+    let opened = warte_core::private::create_new_file(path);
     #[cfg(not(windows))]
     let opened = {
         let mut opts = std::fs::OpenOptions::new();
@@ -785,16 +783,16 @@ fn transcribe_file(
                 cmd.args(["-c", custom]);
                 cmd
             };
-            command.env("EDUALC_STT_AUDIO", audio_path);
+            command.env("WARTE_STT_AUDIO", audio_path);
             if let Some(lang) = language.iso_code() {
-                command.env("EDUALC_STT_LANG", lang);
+                command.env("WARTE_STT_LANG", lang);
             } else {
-                command.env_remove("EDUALC_STT_LANG");
+                command.env_remove("WARTE_STT_LANG");
             }
             if let Some(prompt) = prompt {
-                command.env("EDUALC_STT_PROMPT", prompt);
+                command.env("WARTE_STT_PROMPT", prompt);
             } else {
-                command.env_remove("EDUALC_STT_PROMPT");
+                command.env_remove("WARTE_STT_PROMPT");
             }
             run_capture(&mut command, engine.name())
         }
@@ -865,7 +863,7 @@ mod tests {
     use super::*;
 
     fn stand_in(name: &str, script: &str) -> std::path::PathBuf {
-        let folder = std::env::temp_dir().join(format!("edualc-stt-worker-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("warte-stt-worker-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a scratch folder");
         let program = folder.join(name);
         std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).expect("a stand-in");
@@ -899,13 +897,13 @@ mod tests {
     fn a_worker_that_ends_is_lost_with_its_last_words() {
         let program = stand_in(
             "ends",
-            "echo starting >&2; echo 'edualc-speech: Whisper weights not found' >&2; exit 1",
+            "echo starting >&2; echo 'warte-speech: Whisper weights not found' >&2; exit 1",
         );
         let mut worker = CandleSttWorker::start(&program).expect("a worker");
 
         assert!(matches!(
             worker.transcribe(b"RIFF", None, None),
-            Err(WorkerFailure::Lost(reason)) if reason == "edualc-speech: Whisper weights not found"
+            Err(WorkerFailure::Lost(reason)) if reason == "warte-speech: Whisper weights not found"
         ));
     }
 }

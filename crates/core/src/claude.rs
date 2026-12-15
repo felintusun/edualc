@@ -55,7 +55,7 @@ mod on_windows {
 
         #[test]
         fn npms_shim_is_seen_through_to_its_program() {
-            let folder = std::env::temp_dir().join(format!("edualc-claude-{}", std::process::id()));
+            let folder = std::env::temp_dir().join(format!("warte-claude-{}", std::process::id()));
             let packaged = folder.join(NPM_PACKAGE_PROGRAM);
             std::fs::create_dir_all(packaged.parent().expect("a folder")).expect("a package");
             assert_eq!(claude_in(&folder), None, "nothing there yet");

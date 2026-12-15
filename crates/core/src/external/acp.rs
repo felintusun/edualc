@@ -1,4 +1,4 @@
-//! The Agent Client Protocol as edualc's adapter reads ([`Incoming`]) and writes it
+//! The Agent Client Protocol as Warte's adapter reads ([`Incoming`]) and writes it
 //! ([`ToAgent`]).
 
 use std::path::PathBuf;
@@ -377,7 +377,7 @@ pub struct AgyArguments {
     #[serde(default)]
     pub includes: Vec<String>,
     pub url: Option<String>,
-    /// edualc's messaging and session-starting tools', by their own names.
+    /// Warte's messaging and session-starting tools', by their own names.
     #[serde(rename = "to")]
     pub to: Option<String>,
     #[serde(rename = "message")]
@@ -420,7 +420,7 @@ pub struct AgyReplacementChunk {
     pub replacement_content: String,
 }
 
-/// What agy's `swarm` tool does, as far as edualc shows it.
+/// What agy's `swarm` tool does, as far as Warte shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SwarmAction {
@@ -440,7 +440,7 @@ pub struct AgyQuestion {
     pub is_multi_select: bool,
 }
 
-/// A project's `opencode.json` / `opencode.jsonc`, in the fields edualc inspects before
+/// A project's `opencode.json` / `opencode.jsonc`, in the fields Warte inspects before
 /// trusting a folder.
 #[derive(Debug, Default, Deserialize)]
 pub struct OpencodeProjectConfig {
@@ -525,7 +525,7 @@ pub enum OpencodeQuestionOption {
     Plain(String),
 }
 
-/// A tool call's arguments under the names agents commonly give them, read for a tool edualc
+/// A tool call's arguments under the names agents commonly give them, read for a tool Warte
 /// knows only by its kind or name.
 #[derive(Debug, Default, Deserialize)]
 pub struct GenericArguments {
@@ -779,7 +779,7 @@ pub enum JsonRpc {
     TwoPointZero,
 }
 
-/// A request edualc makes of the agent, by its method and parameters.
+/// A request Warte makes of the agent, by its method and parameters.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "method", content = "params")]
 pub enum ClientCall {
@@ -813,7 +813,7 @@ pub struct InitializeParams {
     pub client_info: ClientInfo,
 }
 
-/// What edualc lets the agent ask of it: forms, and none of the file and terminal requests.
+/// What Warte lets the agent ask of it: forms, and none of the file and terminal requests.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientCapabilities {
@@ -822,7 +822,7 @@ pub struct ClientCapabilities {
     pub elicitation: ElicitationCapabilities,
 }
 
-/// The kinds of elicitation edualc answers: forms.
+/// The kinds of elicitation Warte answers: forms.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ElicitationCapabilities {
     pub form: FormCapabilities,
@@ -1008,7 +1008,7 @@ pub struct RpcErrorBody {
     pub message: String,
 }
 
-/// A request edualc makes; the agent answers with the same `id`.
+/// A request Warte makes; the agent answers with the same `id`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Request {
     pub jsonrpc: JsonRpc,
@@ -1017,7 +1017,7 @@ pub struct Request {
     pub call: ClientCall,
 }
 
-/// What edualc reads of `~/.gemini/antigravity-cli/settings.json`: the default model and mode.
+/// What Warte reads of `~/.gemini/antigravity-cli/settings.json`: the default model and mode.
 #[derive(Debug, Default, Deserialize)]
 pub struct AgyUserSettings {
     #[serde(default)]
@@ -1026,7 +1026,7 @@ pub struct AgyUserSettings {
     pub agent_mode: Option<String>,
 }
 
-/// What edualc reads of `~/.config/opencode/opencode.json` or `.jsonc`: the default model and
+/// What Warte reads of `~/.config/opencode/opencode.json` or `.jsonc`: the default model and
 /// agent.
 #[derive(Debug, Default, Deserialize)]
 pub struct OpencodeUserSettings {
@@ -1036,7 +1036,7 @@ pub struct OpencodeUserSettings {
     pub default_agent: Option<String>,
 }
 
-/// What edualc reads of Cursor's CLI `cli-config.json`: the default model, an object Cursor CLI
+/// What Warte reads of Cursor's CLI `cli-config.json`: the default model, an object Cursor CLI
 /// 2026.12.10 writes itself (`model.modelId` beside its names and `hasChangedDefaultModel`).
 #[derive(Debug, Default, Deserialize)]
 pub struct CursorCliConfig {
@@ -1066,7 +1066,7 @@ pub struct OpencodeAgentInfo {
     pub hidden: bool,
 }
 
-/// A message edualc sends that asks for no answer.
+/// A message Warte sends that asks for no answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Notice {
     pub jsonrpc: JsonRpc,
@@ -1083,7 +1083,7 @@ pub struct Answer<T> {
     pub reply: Reply<T>,
 }
 
-/// What edualc writes to the agent, one line each.
+/// What Warte writes to the agent, one line each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToAgent {
     Request(Request),

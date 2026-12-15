@@ -112,7 +112,7 @@ fn probe_folder(backend: Backend) -> Result<std::path::PathBuf, ProbeError> {
 /// program is asked for the choices it offers.
 trait ProgramSettings: 'static {
     const BACKEND: Backend;
-    /// Whether edualc writes the defaults you pick to the file; a program that keeps them in a
+    /// Whether Warte writes the defaults you pick to the file; a program that keeps them in a
     /// form of its own only has them shown.
     const WRITABLE: bool = true;
     /// Where the default model is in the file, key by key.
@@ -716,7 +716,7 @@ async fn probe_claude_models() -> Result<Vec<DefaultOption>, ProbeError> {
     }
 }
 
-/// Runs `backend`'s program, as edualcd found it, with `args`, and returns what it printed.
+/// Runs `backend`'s program, as wartend found it, with `args`, and returns what it printed.
 async fn run_cli(backend: Backend, args: &[&str]) -> Result<String, ProbeError> {
     let Some(program) = crate::usage::program_path(backend) else {
         return Err(ProbeError::Start {
@@ -872,7 +872,7 @@ mod tests {
 
     fn scratch(label: &str) -> PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("edualc-defaults-{label}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("warte-defaults-{label}-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).expect("clean old scratch");
         }
@@ -1144,7 +1144,7 @@ mod tests {
         );
     }
 
-    /// Cursor's CLI writes its default model as an object; edualc reads its id and writes
+    /// Cursor's CLI writes its default model as an object; Warte reads its id and writes
     /// nothing.
     #[test]
     fn cursor_s_default_model_is_read_and_left_as_it_is() {

@@ -13,8 +13,8 @@ use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 use crate::ipc::pairing::{BluetoothAddress, RFCOMM_UUID};
 use crate::net::line::Access;
 
-/// D-Bus object path where edualcd exports its `org.bluez.Profile1` handler.
-const PROFILE_PATH: &str = "/org/edualc/bluetooth/profile";
+/// D-Bus object path where wartend exports its `org.bluez.Profile1` handler.
+const PROFILE_PATH: &str = "/org/warte/bluetooth/profile";
 /// Incoming RFCOMM socket queue between the D-Bus callback and the accept loop.
 const PENDING_CONNECTIONS: usize = 32;
 
@@ -28,7 +28,7 @@ pub enum Error {
     PoweredOff(String),
     #[error("BlueZ gave an invalid adapter address: {0}")]
     BadAddress(#[from] crate::ipc::pairing::NotABluetoothAddress),
-    #[error("couldn't register edualcd's Bluetooth RFCOMM profile with BlueZ: {0}")]
+    #[error("couldn't register wartend's Bluetooth RFCOMM profile with BlueZ: {0}")]
     Register(#[source] zbus::Error),
     #[error("no runtime to ask BlueZ with: {0}")]
     Runtime(#[source] std::io::Error),
@@ -77,7 +77,7 @@ pub async fn local_address() -> Result<BluetoothAddress, Error> {
     Ok(address.parse()?)
 }
 
-/// edualcd's RFCOMM profile, registered with BlueZ, with the connections BlueZ hands it.
+/// wartend's RFCOMM profile, registered with BlueZ, with the connections BlueZ hands it.
 pub struct Offered {
     // BlueZ reaches the profile over this connection; it is unregistered as it closes.
     _connection: zbus::Connection,
@@ -100,7 +100,7 @@ impl Offered {
     }
 }
 
-/// Registers edualcd's RFCOMM profile with BlueZ; BlueZ hands it connections from here on,
+/// Registers wartend's RFCOMM profile with BlueZ; BlueZ hands it connections from here on,
 /// which [`Offered::serve`] serves.
 ///
 /// # Errors
@@ -123,7 +123,7 @@ pub async fn offer() -> Result<Offered, Error> {
     )
     .await?;
     let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
-    options.insert("Name", Variant::from("edualcd"));
+    options.insert("Name", Variant::from("wartend"));
     options.insert("Role", Variant::from("server"));
     options.insert("RequireAuthentication", Variant::from(true));
     options.insert("RequireAuthorization", Variant::from(false));
@@ -154,7 +154,7 @@ struct Profile {
 #[zbus::interface(name = "org.bluez.Profile1")]
 impl Profile {
     async fn release(&self) {
-        tracing::info!("BlueZ released edualcd's Bluetooth RFCOMM profile");
+        tracing::info!("BlueZ released wartend's Bluetooth RFCOMM profile");
     }
 
     async fn new_connection(

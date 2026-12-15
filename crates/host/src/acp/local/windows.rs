@@ -29,7 +29,7 @@ pub(in crate::acp) type ToolWrite = WriteHalf<NamedPipeServer>;
 /// Random bytes in the tool's pipe's name, so that no other program guesses it first.
 const NAME_BYTES: usize = 16;
 
-/// The name of the tool's pipe: `\\.\pipe\LOCAL\edualc-<agent>-<pid>-<32 hex>`. `LOCAL\` is
+/// The name of the tool's pipe: `\\.\pipe\LOCAL\warte-<agent>-<pid>-<32 hex>`. `LOCAL\` is
 /// where a process in an app container must name its pipes (CreateNamedPipeW's documentation);
 /// outside one it is part of the name, and what keeps others out is the pipe's rights.
 #[derive(Debug)]
@@ -43,7 +43,7 @@ impl Own {
         getrandom::fill(&mut random).map_err(Error::Random)?;
         let hex: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
         let tool = PathBuf::from(format!(
-            r"\\.\pipe\LOCAL\edualc-{agent}-{}-{hex}",
+            r"\\.\pipe\LOCAL\warte-{agent}-{}-{hex}",
             std::process::id()
         ));
         Ok(Self { tool })
@@ -289,7 +289,7 @@ mod tests {
 
     use super::*;
 
-    const CHILD: &str = "EDUALC_CONTAINED_CHILD";
+    const CHILD: &str = "WARTE_CONTAINED_CHILD";
     const TEST: &str =
         "acp::local::windows::tests::what_the_agent_starts_ends_with_the_adapter_unless_released";
 

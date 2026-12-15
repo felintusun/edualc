@@ -1,11 +1,11 @@
-//! The devices paired with edualcd, each with a token of its own.
+//! The devices paired with wartend, each with a token of its own.
 
 use web_time::SystemTime;
 
 use super::code::ShortCode;
 use super::token::JoinCode;
 
-/// edualcd's id for a device paired with it.
+/// wartend's id for a device paired with it.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug,
@@ -78,7 +78,7 @@ impl DeviceName {
         &self.0
     }
 
-    /// Returns the name this machine joins edualcd by: its host name, if it has one that is a
+    /// Returns the name this machine joins wartend by: its host name, if it has one that is a
     /// device's name. Android's host name is `localhost` on every phone: a phone joins as
     /// "Android".
     #[cfg(not(target_arch = "wasm32"))]
@@ -114,7 +114,7 @@ impl From<DeviceName> for String {
     }
 }
 
-/// A device paired with edualcd, as this machine's windows list it.
+/// A device paired with wartend, as this machine's windows list it.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -127,7 +127,7 @@ pub struct Device {
     pub lines: u32,
 }
 
-/// The codes edualcd made for a device to join with, and when it stops taking them: the join
+/// The codes wartend made for a device to join with, and when it stops taking them: the join
 /// code that an address carries, and the short code you type. Either is taken, once.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -140,25 +140,25 @@ pub struct Invited {
     pub until: SystemTime,
 }
 
-/// Why edualcd didn't list, invite or forget devices.
+/// Why wartend didn't list, invite or forget devices.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error)]
 #[serde(deny_unknown_fields)]
 pub enum DevicesRefused {
-    #[error("this edualcd runs inside the window: no device joins it")]
+    #[error("this wartend runs inside the window: no device joins it")]
     Within,
-    #[error("edualcd serves neither the network nor Bluetooth, so no device can join")]
+    #[error("wartend serves neither the network nor Bluetooth, so no device can join")]
     NotServing,
-    #[error("edualcd's keeper of devices has stopped")]
+    #[error("wartend's keeper of devices has stopped")]
     Stopped,
-    #[error("the system gave edualcd no random numbers for a join code")]
+    #[error("the system gave wartend no random numbers for a join code")]
     NoRandom,
-    #[error("edualcd makes no codes for now, after wrong ones in a row")]
+    #[error("wartend makes no codes for now, after wrong ones in a row")]
     Blocked {
         #[cfg_attr(test, generator(super::generate::system_time()))]
         until: SystemTime,
     },
-    #[error("couldn't keep edualcd's devices: {0}")]
+    #[error("couldn't keep wartend's devices: {0}")]
     Unkept(super::Unkept),
 }
 

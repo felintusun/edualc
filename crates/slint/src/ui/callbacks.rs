@@ -126,7 +126,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     composer.on_edit_queued({
         let actions = actions.clone();
         move |id| {
-            if let Ok(prompt) = id.parse::<edualc_core::ids::PromptId>() {
+            if let Ok(prompt) = id.parse::<warte_core::ids::PromptId>() {
                 actions.send(Action::EditQueuedPrompt(prompt));
             }
         }
@@ -135,7 +135,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     composer.on_save_queued({
         let actions = actions.clone();
         move |id, text| {
-            if let Ok(prompt) = id.parse::<edualc_core::ids::PromptId>() {
+            if let Ok(prompt) = id.parse::<warte_core::ids::PromptId>() {
                 actions.send(Action::SaveQueuedPrompt(prompt, String::from(text)));
             }
         }
@@ -144,7 +144,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     composer.on_cancel_queued({
         let actions = actions.clone();
         move |id| {
-            if let Ok(prompt) = id.parse::<edualc_core::ids::PromptId>() {
+            if let Ok(prompt) = id.parse::<warte_core::ids::PromptId>() {
                 actions.send(Action::CancelQueuedPrompt(prompt));
             }
         }
@@ -152,7 +152,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     composer.on_restore_queued({
         let actions = actions.clone();
         move |id| {
-            if let Ok(prompt) = id.parse::<edualc_core::ids::PromptId>() {
+            if let Ok(prompt) = id.parse::<warte_core::ids::PromptId>() {
                 actions.send(Action::RestoreQueuedPrompt(prompt));
             }
         }
@@ -162,7 +162,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     session.on_interrupt(actions.on(|| Action::Interrupt));
     session.on_stop_task({
         let actions = actions.clone();
-        move |task| match edualc_core::external::wire::TaskId::try_from(task.to_string()) {
+        move |task| match warte_core::external::wire::TaskId::try_from(task.to_string()) {
             Ok(task) => actions.send(Action::StopTask(task)),
             Err(error) => tracing::warn!(%error, %task, "an unknown task to stop"),
         }
@@ -375,7 +375,7 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     let peek = window.global::<Peek>();
     peek.on_follow({
         let actions = actions.clone();
-        move |task| match edualc_core::external::wire::TaskId::try_from(task.to_string()) {
+        move |task| match warte_core::external::wire::TaskId::try_from(task.to_string()) {
             Ok(task) => actions.send(Action::OpenPeek(task)),
             Err(error) => tracing::warn!(%error, %task, "an unknown task to follow"),
         }
@@ -665,9 +665,9 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
         let actions = actions.clone();
         move |layout| {
             let layout = match layout {
-                PreviewLayout::Popout => edualc_core::present::model::PreviewLayout::Popout,
-                PreviewLayout::Docked => edualc_core::present::model::PreviewLayout::Docked,
-                PreviewLayout::Full => edualc_core::present::model::PreviewLayout::Full,
+                PreviewLayout::Popout => warte_core::present::model::PreviewLayout::Popout,
+                PreviewLayout::Docked => warte_core::present::model::PreviewLayout::Docked,
+                PreviewLayout::Full => warte_core::present::model::PreviewLayout::Full,
             };
             actions.send(Action::SetPreviewLayout(layout));
         }
@@ -676,9 +676,9 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
         let actions = actions.clone();
         move |mode| {
             let mode = match mode {
-                PreviewMode::Rendered => edualc_core::present::model::PreviewMode::Rendered,
-                PreviewMode::Source => edualc_core::present::model::PreviewMode::Source,
-                PreviewMode::Diff => edualc_core::present::model::PreviewMode::Diff,
+                PreviewMode::Rendered => warte_core::present::model::PreviewMode::Rendered,
+                PreviewMode::Source => warte_core::present::model::PreviewMode::Source,
+                PreviewMode::Diff => warte_core::present::model::PreviewMode::Diff,
             };
             actions.send(Action::SetPreviewMode(mode));
         }
@@ -856,12 +856,12 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
     });
 }
 
-fn annotation_kind_from_slint(kind: PreviewAnnotationKind) -> edualc_core::plan::AnnotationKind {
+fn annotation_kind_from_slint(kind: PreviewAnnotationKind) -> warte_core::plan::AnnotationKind {
     match kind {
-        PreviewAnnotationKind::Comment => edualc_core::plan::AnnotationKind::Comment,
-        PreviewAnnotationKind::Replace => edualc_core::plan::AnnotationKind::Replace,
-        PreviewAnnotationKind::Remove => edualc_core::plan::AnnotationKind::Remove,
-        PreviewAnnotationKind::Keep => edualc_core::plan::AnnotationKind::Keep,
+        PreviewAnnotationKind::Comment => warte_core::plan::AnnotationKind::Comment,
+        PreviewAnnotationKind::Replace => warte_core::plan::AnnotationKind::Replace,
+        PreviewAnnotationKind::Remove => warte_core::plan::AnnotationKind::Remove,
+        PreviewAnnotationKind::Keep => warte_core::plan::AnnotationKind::Keep,
     }
 }
 

@@ -9,11 +9,11 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::call::AcpCall;
-use crate::edualc_tool::EdualcTool;
 use crate::external::tool_input::{
     BashInput, EditInput, MultiEditInput, NotebookEditInput, ReadInput, WriteInput,
 };
 use crate::external::wire::{ContentBlock, ToolName, UserContent};
+use crate::warte_tool::WarteTool;
 
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -95,10 +95,10 @@ pub fn describe(name: &ToolName, input: &Value, cwd: &Path, depth: Depth) -> Too
         ToolName::AskUserQuestion => cards::question,
         ToolName::ExitPlanMode => cards::plan,
         ToolName::SendMessage => cards::message,
-        ToolName::Edualc(EdualcTool::SendMessage) => cards::edualc_message,
-        ToolName::Edualc(EdualcTool::IncomingMessage) => cards::incoming_message,
-        ToolName::Edualc(EdualcTool::ListSessions) => cards::list_sessions,
-        ToolName::Edualc(EdualcTool::StartSession) => cards::start_session,
+        ToolName::Warte(WarteTool::SendMessage) => cards::warte_message,
+        ToolName::Warte(WarteTool::IncomingMessage) => cards::incoming_message,
+        ToolName::Warte(WarteTool::ListSessions) => cards::list_sessions,
+        ToolName::Warte(WarteTool::StartSession) => cards::start_session,
         ToolName::Other(tool) if tool.starts_with("mcp__") => cards::mcp,
         ToolName::BashOutput
         | ToolName::KillShell
@@ -199,7 +199,7 @@ pub fn file_of(name: &ToolName, input: &Value) -> Option<PathBuf> {
         | ToolName::AskUserQuestion
         | ToolName::ExitPlanMode
         | ToolName::SendMessage
-        | ToolName::Edualc(_)
+        | ToolName::Warte(_)
         | ToolName::Other(_) => None,
     }
 }
@@ -566,7 +566,7 @@ mod tests {
     #[test]
     fn start_session_card_names_the_program_and_folder() {
         let view = describe(
-            &ToolName::Edualc(EdualcTool::StartSession),
+            &ToolName::Warte(WarteTool::StartSession),
             &json!({
                 "backend": "opencode",
                 "cwd": "/work/sub",

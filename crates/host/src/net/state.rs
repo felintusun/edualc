@@ -1,6 +1,6 @@
-//! What edualcd keeps between starts in a folder of the user's alone: its certificate, its key,
+//! What wartend keeps between starts in a folder of the user's alone: its certificate, its key,
 //! and the devices that joined it with their tokens, read from there only so that no program
-//! edualcd runs inherits them.
+//! wartend runs inherits them.
 
 #[cfg(unix)]
 use std::fs::DirBuilder;
@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 
 use crate::ipc::pairing::Fingerprint;
 
-const FOLDER: &str = "edualcd";
+const FOLDER: &str = "wartend";
 const CERTIFICATE: &str = "certificate.der";
 const KEY: &str = "key.der";
 const LISTENING: &str = "listening.json";
@@ -25,7 +25,7 @@ const DEVICES: &str = "devices.json";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("there is no home folder to keep edualcd's certificate and devices in")]
+    #[error("there is no home folder to keep wartend's certificate and devices in")]
     NoHome,
     #[error("{path}: {source}")]
     Io {
@@ -35,7 +35,7 @@ pub enum Error {
     },
     #[error("{0} isn't the user's alone (it must be a folder they own, closed to others)")]
     NotPrivate(PathBuf),
-    #[error("couldn't make edualcd's certificate: {0}")]
+    #[error("couldn't make wartend's certificate: {0}")]
     Certificate(#[from] rcgen::Error),
     #[error("{path} doesn't read: {source}")]
     Unreadable {
@@ -45,8 +45,8 @@ pub enum Error {
     },
 }
 
-/// Where edualcd serving the network listens, and the name it is reached by: kept as it starts,
-/// so that `edualcd --pair` prints the address of the edualcd that runs (a service's, with an
+/// Where wartend serving the network listens, and the name it is reached by: kept as it starts,
+/// so that `wartend --pair` prints the address of the wartend that runs (a service's, with an
 /// address of its own), not that of a default.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,7 +57,7 @@ pub struct Listening {
 }
 
 impl Listening {
-    /// Reads where an edualcd serving the network listened last; `None` if none has yet.
+    /// Reads where a wartend serving the network listened last; `None` if none has yet.
     pub fn kept() -> Result<Option<Self>, Error> {
         let path = folder()?.join(LISTENING);
         read(&path)?
@@ -67,7 +67,7 @@ impl Listening {
             .transpose()
     }
 
-    /// Kept, for `edualcd --pair`.
+    /// Kept, for `wartend --pair`.
     pub fn keep(&self) -> Result<(), Error> {
         let path = folder()?.join(LISTENING);
         let bytes = serde_json::to_vec(self).map_err(|source| Error::Unreadable {
@@ -78,7 +78,7 @@ impl Listening {
     }
 }
 
-/// Returns where the devices that joined edualcd are kept.
+/// Returns where the devices that joined wartend are kept.
 ///
 /// # Errors
 ///
@@ -87,7 +87,7 @@ pub fn devices() -> Result<PathBuf, Error> {
     Ok(folder()?.join(DEVICES))
 }
 
-/// edualcd's certificate and key.
+/// wartend's certificate and key.
 pub struct State {
     /// DER.
     pub certificate: Vec<u8>,
@@ -106,7 +106,7 @@ impl std::fmt::Debug for State {
 
 impl State {
     /// Reads what was kept, or makes it where nothing was: the certificate for `names`, the
-    /// names and addresses windows may reach edualcd by. A pinned certificate is trusted
+    /// names and addresses windows may reach wartend by. A pinned certificate is trusted
     /// whatever it names, but a browser shows them.
     pub fn load(names: &[String]) -> Result<Self, Error> {
         let folder = folder()?;
@@ -121,7 +121,7 @@ impl State {
                 let key = Zeroizing::new(made.signing_key.serialize_der());
                 write(&key_path, &key)?;
                 write(&certificate_path, &certificate)?;
-                tracing::info!(folder = %folder.display(), "made edualcd's certificate");
+                tracing::info!(folder = %folder.display(), "made wartend's certificate");
                 (certificate, key)
             }
         };
@@ -137,7 +137,7 @@ impl State {
 /// looser permissions is closed to others first.
 #[cfg(unix)]
 fn folder() -> Result<PathBuf, Error> {
-    // macOS has no state folder: its local data folder, as for edualc's state.
+    // macOS has no state folder: its local data folder, as for Warte's state.
     let state = dirs::state_dir()
         .or_else(dirs::data_local_dir)
         .ok_or(Error::NoHome)?;
@@ -213,7 +213,7 @@ pub(super) fn read(path: &Path) -> Result<Option<Vec<u8>>, Error> {
 
 /// Writes a file the user alone reads, atomically in place of whatever was there.
 fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    edualc_core::replace::replace(path, bytes, 0o600).map_err(|source| Error::Io {
+    warte_core::replace::replace(path, bytes, 0o600).map_err(|source| Error::Io {
         path: path.to_owned(),
         source,
     })

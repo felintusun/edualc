@@ -527,7 +527,7 @@ impl Connection {
         self
     }
 
-    /// Returns what a request edualcd took comes to.
+    /// Returns what a request wartend took comes to.
     pub(super) fn handle(&mut self, request: Admitted) -> Vec<Effect> {
         match request.into_request() {
             ToDaemon::Start { key, .. } | ToDaemon::Attach { key, .. }

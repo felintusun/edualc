@@ -31,7 +31,7 @@ pub struct Capabilities {
     pub fixed_modes: bool,
     /// Applies a mode picked during a turn from the next prompt on.
     pub deferred_mode_switch: bool,
-    /// Holds prompts sent while busy in edualc's own queue, so they can be edited or cancelled
+    /// Holds prompts sent while busy in Warte's own queue, so they can be edited or cancelled
     /// before the agent picks them up (ACP agents).
     pub editable_queue: bool,
     /// Deletes a single saved session cleanly through its own CLI or protocol, without leaving
@@ -44,7 +44,7 @@ pub struct Capabilities {
 }
 
 /// The program a session runs: Claude Code, Google's Antigravity CLI, opencode, or Cursor's
-/// CLI. edualcd's ACP adapter runs the last three.
+/// CLI. wartend's ACP adapter runs the last three.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug,
@@ -71,7 +71,7 @@ pub enum Backend {
 }
 
 impl Backend {
-    /// Every program edualc runs, in tab order.
+    /// Every program Warte runs, in tab order.
     pub const ALL: [Self; 4] = [Self::Claude, Self::Agy, Self::Opencode, Self::Cursor];
 
     /// Returns who answers and asks, as the window names it.
@@ -103,7 +103,7 @@ impl Backend {
         }
     }
 
-    /// Returns whether edualcd's ACP adapter runs it.
+    /// Returns whether wartend's ACP adapter runs it.
     pub fn is_acp(self) -> bool {
         match self {
             Self::Claude => false,

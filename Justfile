@@ -1,4 +1,4 @@
-# edualc's tasks: `just` lists the common ones, `just --list --unsorted` or `Justfile` shows
+# Warte's tasks: `just` lists the common ones, `just --list --unsorted` or `Justfile` shows
 # the packaging and CI recipes too.
 
 default:
@@ -11,7 +11,7 @@ with_standard_streams_only := if os_family() == "unix" { "python3 -c 'import os,
 
 # --- Run & install ---
 
-[doc('Build and start edualc from this checkout.')]
+[doc('Build and start Warte from this checkout.')]
 [group('run')]
 [positional-arguments]
 run *args:
@@ -24,7 +24,7 @@ run-release *args:
     #!/usr/bin/env nu
     def --wrapped main [...args] { nu dev/run.nu window --release ...$args }
 
-[doc('Start edualc apart from your running daemon and settings (under target/apart).')]
+[doc('Start Warte apart from your running daemon and settings (under target/apart).')]
 [group('run')]
 [positional-arguments]
 try *args:
@@ -38,7 +38,7 @@ log *args:
     #!/usr/bin/env nu
     def --wrapped main [...args] { nu dev/run.nu log ...$args }
 
-[doc('Install edualc and edualc-speech from this checkout into ~/.cargo/bin.')]
+[doc('Install warten and warte-speech from this checkout into ~/.cargo/bin.')]
 [group('run')]
 install:
     cargo install --locked --path crates/slint
@@ -48,7 +48,7 @@ install:
 
 [doc('Fast single-crate loop: fmt, ast-grep, clippy, tests.')]
 [group('check')]
-[arg('package', pattern='edualc-core|edualc-host|edualc', help='the package')]
+[arg('package', pattern='warte-core|warte-host|warten', help='the package')]
 feedback package filter="":
     cargo fmt
     ast-grep scan --report-style short
@@ -67,26 +67,26 @@ lint: fmt-check && doc
     ast-grep scan
     cargo clippy --locked --all-targets -- -D warnings
     cargo run --locked --quiet -p present-gen -- --check
-    cargo clippy --locked -p edualc-server --features server --all-targets -- -D warnings
-    cargo clippy --locked -p edualc-speech --all-targets -- -D warnings
+    cargo clippy --locked -p warte-server --features server --all-targets -- -D warnings
+    cargo clippy --locked -p warte-speech --all-targets -- -D warnings
 
 [doc('Clippy on the wasm32 browser builds.')]
 [group('check')]
 lint-wasm:
-    cargo clippy --locked -p edualc-core -p edualc --target wasm32-unknown-unknown -- -D warnings -A dead_code
-    cargo clippy --locked -p edualc-server --features web --target wasm32-unknown-unknown -- -D warnings -A dead_code
+    cargo clippy --locked -p warte-core -p warten --target wasm32-unknown-unknown -- -D warnings -A dead_code
+    cargo clippy --locked -p warte-server --features web --target wasm32-unknown-unknown -- -D warnings -A dead_code
 
 [doc('Run workspace, server and speech tests.')]
 [group('check')]
 test:
     {{with_standard_streams_only}} cargo test --locked --quiet
-    cargo test --locked --quiet -p edualc-server --features server
-    cargo test --locked --quiet -p edualc-speech
+    cargo test --locked --quiet -p warte-server --features server
+    cargo test --locked --quiet -p warte-speech
 
-[doc('Run the Android app on an emulator against an edualcd of its own (Podman, /dev/kvm).')]
+[doc('Run the Android app on an emulator against a wartend of its own (Podman, /dev/kvm).')]
 [group('check')]
 android-testbox:
-    cargo build --locked -p edualc-server --features server
+    cargo build --locked -p warte-server --features server
     cargo run --locked --quiet -p testbox-android -- host
 
 [doc('Run every CI check locally.')]
@@ -106,7 +106,7 @@ fmt:
 present:
     cargo run --locked --quiet -p present-gen
 
-[doc('Regenerate assets/edualc.1 from the CLI definition.')]
+[doc('Regenerate assets/warten.1 from the CLI definition.')]
 [group('write')]
 manual:
     cargo test --locked write_the_manual -- --ignored
@@ -147,7 +147,7 @@ images-check:
 
 [private]
 licences:
-    cargo about generate --workspace --features edualc-server/server about.hbs > THIRD_PARTY_LICENSES.md
+    cargo about generate --workspace --features warte-server/server about.hbs > THIRD_PARTY_LICENSES.md
     cargo test --locked add_the_grammars_licenses_to_the_report -- --ignored
 
 [private]
@@ -161,7 +161,7 @@ kept:
 [private]
 release-checksum:
     nu dist/build.nu release-checksum
-    git diff -- dist/releases.json dist/aur/edualc/PKGBUILD
+    git diff -- dist/releases.json dist/aur/warte/PKGBUILD
 
 [private]
 [arg('format', pattern='deb|rpm|tarball', help='which package')]
@@ -180,10 +180,10 @@ in-image image +recipe:
 release-build:
     #!/usr/bin/env nu
     cargo build --release --locked
-    dx bundle --locked -p edualc-server --fullstack @client --platform web --profile web @server --platform server --release
-    cp target/dx/edualcd/release/web/server target/release/edualcd
+    dx bundle --locked -p warte-server --fullstack @client --platform web --profile web @server --platform server --release
+    cp target/dx/wartend/release/web/server target/release/wartend
     rm -rf target/release/public
-    cp -r target/dx/edualcd/release/web/public target/release/public
+    cp -r target/dx/wartend/release/web/public target/release/public
 
 [private]
 demo site="target/site":
@@ -193,7 +193,7 @@ demo site="target/site":
     if $locked != $installed {
         error make { msg: $"wasm-bindgen ($installed) installed, ($locked) locked: cargo install --locked wasm-bindgen-cli --version ($locked)" }
     }
-    cargo build --locked -p edualc --profile web --target wasm32-unknown-unknown
-    wasm-bindgen --target web --no-typescript --remove-name-section --out-dir {{site}} --out-name edualc target/wasm32-unknown-unknown/web/edualc.wasm
+    cargo build --locked -p warten --profile web --target wasm32-unknown-unknown
+    wasm-bindgen --target web --no-typescript --remove-name-section --out-dir {{site}} --out-name warte target/wasm32-unknown-unknown/web/warten.wasm
     cp web/index.html ...(glob web/fonts/*-OFL.txt) {{site}}
-    cp assets/io.github.felintusun.edualc.svg $"{{site}}/edualc.svg"
+    cp assets/io.github.felintusun.warte.svg $"{{site}}/warte.svg"

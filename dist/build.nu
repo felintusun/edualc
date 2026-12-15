@@ -5,16 +5,16 @@ const packaging = "target/packaging"
 # Generated files kept in the tree: path in the tree → path in `generate`'s folder. The release's
 # PKGBUILD builds the last tag's tree, so `write-release` writes it, in that tree.
 const kept = {
-    "assets/io.github.felintusun.edualc.desktop": "desktop"
-    "assets/io.github.felintusun.edualc.metainfo.xml": "metainfo.xml"
-    "dist/aur/edualc-git/PKGBUILD": "arch/edualc-git/PKGBUILD"
+    "assets/io.github.felintusun.warte.desktop": "desktop"
+    "assets/io.github.felintusun.warte.metainfo.xml": "metainfo.xml"
+    "dist/aur/warte-git/PKGBUILD": "arch/warte-git/PKGBUILD"
 }
 
-# Packages edualc with each format's own tools, from dist/package.ncl through dist/formats.ncl.
+# Packages Warte with each format's own tools, from dist/package.ncl through dist/formats.ncl.
 #
 # Commands that build write into a new folder under target/packaging and print its path; the
 # tools' own output goes to stderr. The packages' dates are the newest release's day in
-# dist/releases.json, or SOURCE_DATE_EPOCH. deb, rpm and tarball package target/release/edualc and edualcd, and the page edualcd serves
+# dist/releases.json, or SOURCE_DATE_EPOCH. deb, rpm and tarball package target/release/warten and wartend, and the page wartend serves
 # (target/release/public).
 def main []: nothing -> nothing {
     help main
@@ -79,14 +79,14 @@ def "main generate" []: nothing -> path {
     let generated = fresh generated
     let formats = ^nickel export --format json dist/formats.ncl | from json
     $formats | to json | save $"($generated)/formats.json"
-    mkdir $"($generated)/debian" $"($generated)/fedora" $"($generated)/arch/edualc" $"($generated)/arch/edualc-git"
+    mkdir $"($generated)/debian" $"($generated)/fedora" $"($generated)/arch/warte" $"($generated)/arch/warte-git"
     for part in [control changelog copyright] {
         $formats.debian | get $part | save $"($generated)/debian/($part)"
     }
     $formats.fedora.spec | save $"($generated)/fedora/package.spec"
-    $formats.arch.git | save $"($generated)/arch/edualc-git/PKGBUILD"
+    $formats.arch.git | save $"($generated)/arch/warte-git/PKGBUILD"
     if $formats.arch.tagged != null {
-        $formats.arch.tagged | save $"($generated)/arch/edualc/PKGBUILD"
+        $formats.arch.tagged | save $"($generated)/arch/warte/PKGBUILD"
     }
     $formats.desktop | save $"($generated)/desktop"
     [
@@ -114,7 +114,7 @@ def "main write-kept" []: nothing -> nothing {
 # then writes the release's PKGBUILD.
 def "main release-checksum" []: nothing -> nothing {
     at-root
-    let package = open Cargo.toml | get workspace.package | insert name "edualc"
+    let package = open Cargo.toml | get workspace.package | insert name "warte"
     let releases = open dist/releases.json
     if ($releases | first | get version) != $package.version {
         error make { msg: $"dist/releases.json doesn't start with ($package.version)" }
@@ -140,11 +140,11 @@ def "main release-checksum" []: nothing -> nothing {
 def "main write-release" []: nothing -> nothing {
     at-root
     let generated = main generate
-    let written = $"($generated)/arch/edualc/PKGBUILD"
+    let written = $"($generated)/arch/warte/PKGBUILD"
     if not ($written | path exists) {
         error make { msg: "no checksum for the newest release in dist/releases.json: see `release-checksum`" }
     }
-    cp $written dist/aur/edualc/PKGBUILD
+    cp $written dist/aur/warte/PKGBUILD
 }
 
 # Checks that every v* tag in HEAD's history is in dist/releases.json, with the tag's day.
@@ -182,14 +182,14 @@ def "main check" []: nothing -> nothing {
     # makepkg sets srcdir and pkgdir, and reads the arrays itself.
     (^shellcheck --shell=bash --exclude=SC2034,SC2154,SC2164
         ...(glob $"($generated)/arch/*/PKGBUILD") ...(glob dist/aur/*/PKGBUILD))
-    ^desktop-file-validate assets/io.github.felintusun.edualc.desktop
-    ^appstreamcli validate --no-net --pedantic assets/io.github.felintusun.edualc.metainfo.xml
+    ^desktop-file-validate assets/io.github.felintusun.warte.desktop
+    ^appstreamcli validate --no-net --pedantic assets/io.github.felintusun.warte.metainfo.xml
 }
 
 # Checks that each of `programs` links only the libraries dist/package.ncl lists under `linked`.
 def "main check-linked" [...programs: path]: nothing -> nothing {
     at-root
-    let programs = if ($programs | is-empty) { ["target/release/edualc", "target/release/edualcd"] } else { $programs }
+    let programs = if ($programs | is-empty) { ["target/release/warten", "target/release/wartend"] } else { $programs }
     let linked = (main generate | path join formats.json | open $in | get linked)
     for program in $programs {
         let needed = ^readelf -d $program | lines | parse --regex '\(NEEDED\)\s+Shared library: \[(?<soname>[^\]]+)\]' | get soname
@@ -234,7 +234,7 @@ def "main pkgbuild-local" []: nothing -> path {
     at-root
     let generated = main generate
     let work = fresh pkgbuild
-    let written = open --raw $"($generated)/arch/edualc-git/PKGBUILD"
+    let written = open --raw $"($generated)/arch/warte-git/PKGBUILD"
     let local = $written | str replace 'source=("git+$url.git")' ('source=("$_name::git+file://' + $root + '")')
     if $local == $written {
         error make { msg: "the -git PKGBUILD has no source=(\"git+$url.git\") line to replace" }
@@ -243,7 +243,7 @@ def "main pkgbuild-local" []: nothing -> path {
     $work
 }
 
-# Builds the .deb from target/release/edualc.
+# Builds the .deb from target/release/warten.
 def "main deb" []: nothing -> path {
     at-root
     let generated = main generate
@@ -283,7 +283,7 @@ def "main deb" []: nothing -> path {
     $out
 }
 
-# Builds the .rpm from target/release/edualc, in a subfolder named after the architecture.
+# Builds the .rpm from target/release/warten, in a subfolder named after the architecture.
 def "main rpm" []: nothing -> path {
     at-root
     let generated = main generate
@@ -303,7 +303,7 @@ def "main rpm" []: nothing -> path {
     $"($work)/out"
 }
 
-# Builds the tarball from target/release/edualc: one folder, named after the machine.
+# Builds the tarball from target/release/warten: one folder, named after the machine.
 def "main tarball" []: nothing -> path {
     at-root
     let generated = main generate

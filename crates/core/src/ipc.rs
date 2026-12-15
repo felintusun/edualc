@@ -166,7 +166,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 80;
+pub const PROTOCOL: u32 = 81;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -291,13 +291,13 @@ pub enum ToDaemon {
         request: ActId,
         act: Act,
     },
-    /// Reads the programs' or edualc's files, which a page can't read itself; answered by
+    /// Reads the programs' or Warte's files, which a page can't read itself; answered by
     /// `Answer` with the same `request`, after a transcript's `Lines`.
     Read {
         request: ActId,
         read: Read,
     },
-    /// What only a window on edualcd's own machine may ask.
+    /// What only a window on wartend's own machine may ask.
     Local(Local),
     /// Tells the window, as `Changed`, when what `target` names changes, until `Unwatch`.
     Watch {
@@ -314,23 +314,23 @@ pub enum ToDaemon {
     },
 }
 
-/// What only a window on edualcd's own machine may ask. edualcd refuses all of it from a device,
-/// as [`FromDaemon::Refused`]: a device drives the agents, and changes nothing else on edualcd's
+/// What only a window on wartend's own machine may ask. wartend refuses all of it from a device,
+/// as [`FromDaemon::Refused`]: a device drives the agents, and changes nothing else on wartend's
 /// machine.
 #[cfg_attr(test, derive(PartialEq, Eq, bolero::TypeGenerator))]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Local {
     /// Ends every session the daemon runs, in every window, and then the daemon, so that the
-    /// next window starts the edualc installed now.
+    /// next window starts the Warte installed now.
     ShutDown,
-    /// Makes one change to the config (`~/.config/edualc/config.toml`) or state
-    /// (`~/.local/state/edualc/state.json`) as they are on disk now; answered by
+    /// Makes one change to the config (`~/.config/warte/config.toml`) or state
+    /// (`~/.local/state/warte/state.json`) as they are on disk now; answered by
     /// `SettingsNotKept` only if it couldn't be kept.
     ChangeSettings(crate::settings::Change),
-    /// Acts on edualcd's machine; answered with the same `request`.
+    /// Acts on wartend's machine; answered with the same `request`.
     Act { request: ActId, act: LocalAct },
-    /// Reads on edualcd's machine; answered by `Answer` with the same `request`.
+    /// Reads on wartend's machine; answered by `Answer` with the same `request`.
     Read { request: ActId, read: LocalRead },
 }
 
@@ -468,7 +468,7 @@ pub enum Read {
     /// Where a session's transcript is kept, and the folder it was started in: `Answer::Saved`.
     /// The Android app asks this to open a session before it knows the folder.
     Saved(SessionId),
-    /// What edualcd finds on its machine, for Settings' Doctor: `Answer::Doctor`.
+    /// What wartend finds on its machine, for Settings' Doctor: `Answer::Doctor`.
     Doctor,
     /// Reads a Markdown file (`.md` / `.markdown`) for the review workbench:
     /// `Answer::MarkdownFile`.
@@ -478,11 +478,11 @@ pub enum Read {
         #[cfg_attr(test, generator(crate::ipc::generate::path()))]
         path: PathBuf,
     },
-    /// What edualcd serves besides the windows on its machine: `Answer::Serving`.
+    /// What wartend serves besides the windows on its machine: `Answer::Serving`.
     Serving,
 }
 
-/// What only a window on edualcd's own machine reads.
+/// What only a window on wartend's own machine reads.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -490,27 +490,27 @@ pub enum LocalRead {
     /// The folder a typed path names, resolved, with a leading `~` as the home folder:
     /// `Answer::Folder`.
     TypedFolder(String),
-    /// The devices that joined edualcd: `Answer::Devices`.
+    /// The devices that joined wartend: `Answer::Devices`.
     Devices,
 }
 
-/// What edualcd finds on its machine: itself, the programs, and where the settings are kept.
+/// What wartend finds on its machine: itself, the programs, and where the settings are kept.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Doctor {
-    /// Each program, and whether edualcd finds it.
+    /// Each program, and whether wartend finds it.
     pub programs: Vec<FoundProgram>,
-    /// Where edualcd and its files are: told only to a window on edualcd's machine.
+    /// Where wartend and its files are: told only to a window on wartend's machine.
     pub files: Option<DaemonFiles>,
 }
 
-/// Where edualcd and its files are on its machine.
+/// Where wartend and its files are on its machine.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DaemonFiles {
-    /// The edualcd that runs, or why it can't tell.
+    /// The wartend that runs, or why it can't tell.
     #[cfg_attr(test, generator(crate::ipc::generate::path_result()))]
     pub daemon: Result<PathBuf, String>,
     /// `config.toml`, or why there is no folder for it.
@@ -521,7 +521,7 @@ pub struct DaemonFiles {
     pub state: Result<PathBuf, String>,
 }
 
-/// A program and what edualcd found of it.
+/// A program and what wartend found of it.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -530,7 +530,7 @@ pub struct FoundProgram {
     pub found: ProgramFound,
 }
 
-/// Whether edualcd found a program.
+/// Whether wartend found a program.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -619,7 +619,7 @@ pub enum Answer {
     Serving(Serving),
 }
 
-/// What edualcd was started to serve besides the windows on its machine.
+/// What wartend was started to serve besides the windows on its machine.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -651,7 +651,7 @@ pub struct DefaultOption {
 pub struct ProgramDefaults {
     pub backend: crate::provider::Backend,
     pub available: bool,
-    /// Whether edualc writes the defaults you pick to the program's file; a program that keeps
+    /// Whether Warte writes the defaults you pick to the program's file; a program that keeps
     /// them in a form of its own (Cursor's CLI) is shown, not changed.
     pub writable: bool,
     pub model: Option<String>,
@@ -962,7 +962,7 @@ impl ApprovalDigest {
         }
 
         let mut hasher = Sha256::new();
-        hasher.update(b"edualc.approval.v1\0");
+        hasher.update(b"warte.approval.v1\0");
         hasher.update(hosted.0.to_le_bytes());
         feed(&mut hasher, draft.request_id.as_str().as_bytes());
         feed(&mut hasher, draft.title.as_bytes());
@@ -1352,21 +1352,21 @@ pub enum Asked {
     Watch(Watched),
 }
 
-/// Why edualcd refused a device.
+/// Why wartend refused a device.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(deny_unknown_fields)]
 pub enum Refused {
-    #[error("only a window on edualcd's own machine can do that")]
+    #[error("only a window on wartend's own machine can do that")]
     NotThisMachine,
-    #[error("edualcd offers a device only the projects its machine has worked in")]
+    #[error("wartend offers a device only the projects its machine has worked in")]
     FolderNotOffered,
-    #[error("edualcd couldn't list the projects its machine has worked in")]
+    #[error("wartend couldn't list the projects its machine has worked in")]
     ProjectsUnlisted,
     #[error("a device names a transcript by its session, not by its path")]
     TranscriptByPath,
     #[error(
-        "edualcd's machine doesn't trust this folder, and this program reads its settings \
+        "wartend's machine doesn't trust this folder, and this program reads its settings \
          whatever it is told"
     )]
     FolderNotTrusted,
@@ -1475,7 +1475,7 @@ pub enum Act {
     },
 }
 
-/// What only a window on edualcd's own machine asks it to do there.
+/// What only a window on wartend's own machine asks it to do there.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1501,7 +1501,7 @@ pub enum LocalAct {
         change: ProgramDefaultChange,
     },
     /// Deletes a saved session through its program's own clean deletion path (agy CLI or
-    /// opencode ACP `session/delete`) and removes edualc's change snapshots for it; answered by
+    /// opencode ACP `session/delete`) and removes Warte's change snapshots for it; answered by
     /// `Done`.
     DeleteSession {
         backend: crate::provider::Backend,

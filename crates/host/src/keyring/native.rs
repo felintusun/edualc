@@ -3,7 +3,7 @@
 use crate::ipc::ApiKey;
 
 /// The credential store's name for the key.
-const SERVICE: &str = "edualc";
+const SERVICE: &str = "warte";
 const USER: &str = "anthropic-api-key";
 
 #[derive(Debug, thiserror::Error)]

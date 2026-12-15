@@ -171,10 +171,10 @@ let text_element = fun tag text => element tag {} [text] in
     m%"
       [Desktop Entry]
       Type=Application
-      Name=%{p.name}
+      Name=%{p.title}
       GenericName=%{p.generic_name}
       Comment=%{p.summary}
-      Exec=%{p.name} %f
+      Exec=%{p.program} %f
       Icon=%{p.app_id}
       Terminal=false
       Categories=%{std.string.join ";" p.categories};
@@ -192,7 +192,7 @@ let text_element = fun tag text => element tag {} [text] in
         text_element "id" p.app_id,
         text_element "metadata_license" "CC0-1.0",
         text_element "project_license" p.license,
-        text_element "name" p.name,
+        text_element "name" p.title,
         text_element "summary" p.summary,
         element "developer" { id = "io.github.felintusun" } [text_element "name" p.maintainer.name],
         element "description" {} [text_element "p" p.description],
@@ -201,7 +201,7 @@ let text_element = fun tag text => element tag {} [text] in
         element "url" { type = "bugtracker" } ["%{p.homepage}/issues"],
         element "url" { type = "vcs-browser" } [p.homepage],
         element "content_rating" { type = "oars-1.1" } [],
-        element "provides" {} [text_element "binary" p.name],
+        element "provides" {} [text_element "binary" p.program],
         element "releases" {} (std.array.map (fun release => element "release" { version = release.version, date = release.date } []) p.releases),
       ],
 
@@ -342,19 +342,19 @@ let text_element = fun tag text => element tag {} [text] in
           export RUSTUP_TOOLCHAIN=stable
           export CARGO_TARGET_DIR=target
           cargo build --frozen --release
-          # edualcd with its page: the server (release, stripped), and the public/ folder it serves
+          # wartend with its page: the server (release, stripped), and the public/ folder it serves
           # (the page's wasm, with the `web` profile wasm-bindgen can read)
-          dx bundle --frozen -p edualc-server --fullstack @client --platform web --profile web @server --platform server --release
-          cp target/dx/edualcd/release/web/server target/release/edualcd
+          dx bundle --frozen -p warte-server --fullstack @client --platform web --profile web @server --platform server --release
+          cp target/dx/wartend/release/web/server target/release/wartend
           rm -rf target/release/public
-          cp -R target/dx/edualcd/release/web/public target/release/public
+          cp -R target/dx/wartend/release/web/public target/release/public
         }
 
         check() {
           cd "%{dir}"
           export RUSTUP_TOOLCHAIN=stable
           cargo test --frozen
-          cargo test --frozen -p edualc-server --features server
+          cargo test --frozen -p warte-server --features server
         }
 
         package() {

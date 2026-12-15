@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written from dist/package.ncl by dist/formats.ncl and dist/build.nu: change those, not this. -->
 <component type="desktop-application">
-  <id>io.github.felintusun.edualc</id>
+  <id>io.github.felintusun.warte</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <name>edualc</name>
+  <name>Warte</name>
   <summary>Native desktop window for coding agents: Claude Code, agy and opencode</summary>
   <developer id="io.github.felintusun">
     <name>Felin Tusun</name>
@@ -12,13 +12,13 @@
   <description>
     <p>A native desktop window for coding agents: Claude Code, agy (Google's Antigravity CLI) and opencode. Conversations, permission prompts, plans to comment on, and sessions across projects, without a terminal UI. It runs the programs you have installed, with their own sign-in and settings.</p>
   </description>
-  <launchable type="desktop-id">io.github.felintusun.edualc.desktop</launchable>
-  <url type="homepage">https://github.com/felintusun/edualc</url>
-  <url type="bugtracker">https://github.com/felintusun/edualc/issues</url>
-  <url type="vcs-browser">https://github.com/felintusun/edualc</url>
+  <launchable type="desktop-id">io.github.felintusun.warte.desktop</launchable>
+  <url type="homepage">https://github.com/felintusun/warte</url>
+  <url type="bugtracker">https://github.com/felintusun/warte/issues</url>
+  <url type="vcs-browser">https://github.com/felintusun/warte</url>
   <content_rating type="oars-1.1"/>
   <provides>
-    <binary>edualc</binary>
+    <binary>warten</binary>
   </provides>
   <releases>
     <release date="2026-11-13" version="0.1.0"/>

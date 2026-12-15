@@ -60,7 +60,7 @@ pub(super) async fn act_for(
                 tracing::error!(%error, "reading the folder's trust failed");
                 ipc::FolderTrust::Untrusted(vec![ipc::Runs::Unreadable {
                     file: "its settings".to_owned(),
-                    reason: format!("the edualc daemon failed reading them: {error}"),
+                    reason: format!("the Warte daemon failed reading them: {error}"),
                 }])
             });
             tell(&outbox, FromDaemon::Trusted { request, trust }).await;

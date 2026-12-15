@@ -64,11 +64,11 @@ impl Windows {
 /// Where a further window's line to the daemon comes from.
 #[derive(Debug, Clone)]
 pub(crate) enum Lines {
-    /// `edualcd`, connected to as the first window was.
+    /// `wartend`, connected to as the first window was.
     Daemon,
     /// The daemon on a thread of this process.
-    Within(tokio::sync::mpsc::Sender<edualc_host::Line>),
-    /// A remote `edualcd`, over HTTPS or Bluetooth RFCOMM, paired with as `name`.
+    Within(tokio::sync::mpsc::Sender<warte_host::Line>),
+    /// A remote `wartend`, over HTTPS or Bluetooth RFCOMM, paired with as `name`.
     Remote {
         name: app::MachineName,
         server: Server,
@@ -267,7 +267,7 @@ fn open(
     let window = generated::AppWindow::new()?;
     ui::wire(&window, &events);
     // A window on another machine takes its own keys from this machine's `config.toml`, and
-    // watches it. One on edualcd's machine has them from edualcd, which watches the same file.
+    // watches it. One on wartend's machine has them from wartend, which watches the same file.
     let watching = paired.then(|| watch_config(events.clone())).flatten();
     let here = paired.then(|| crate::settings::load().map_err(|error| error.to_string()));
     let settings = match (greeting.settings, here) {
@@ -359,7 +359,7 @@ async fn follow_config(
     mut ended: tokio::sync::oneshot::Receiver<()>,
 ) {
     let (changed, mut told) = tokio::sync::mpsc::channel(1);
-    let mut watch = std::pin::pin!(edualc_host::watch_file(file, changed));
+    let mut watch = std::pin::pin!(warte_host::watch_file(file, changed));
     loop {
         tokio::select! {
             () = &mut watch => return,

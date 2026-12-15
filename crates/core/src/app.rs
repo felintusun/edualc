@@ -231,7 +231,7 @@ pub enum Event {
     },
     /// A change to the settings wasn't kept, and why.
     SettingsNotKept(String),
-    /// edualcd read its settings anew, or couldn't.
+    /// wartend read its settings anew, or couldn't.
     DaemonSettingsRead(Result<Settings, String>),
     /// The window's machine's settings were read anew after `config.toml` changed, or couldn't
     /// be.
@@ -243,20 +243,20 @@ pub enum Event {
     },
     /// A program's own default model and mode and runtime choices, for Settings.
     ProgramDefaultsRead(ipc::ProgramDefaults),
-    /// What edualcd finds, for Settings' Doctor.
+    /// What wartend finds, for Settings' Doctor.
     DoctorRead(ipc::Doctor),
-    /// The devices paired with edualcd, or why edualcd doesn't list them.
+    /// The devices paired with wartend, or why wartend doesn't list them.
     DevicesRead(Result<Vec<ipc::Device>, ipc::DevicesRefused>),
-    /// A Markdown file read from edualcd for the Markdown review workbench.
+    /// A Markdown file read from wartend for the Markdown review workbench.
     MarkdownFileRead {
         display_path: String,
         fallback: Option<String>,
         result: Result<String, String>,
     },
-    /// The network line to edualcd was lost and is being reached again. What was asked on it
+    /// The network line to wartend was lost and is being reached again. What was asked on it
     /// goes unanswered; the sessions it ran for this window run on there.
     LineLost,
-    /// The line to edualcd is back, with the sessions it runs and those running now.
+    /// The line to wartend is back, with the sessions it runs and those running now.
     Reconnected {
         hosted: Vec<Hosted>,
         live: Vec<LiveSession>,
@@ -332,7 +332,7 @@ enum Acting {
     ProgramDefault(provider::Backend),
     /// Deleting a saved session through its program.
     DeleteSession(SessionId),
-    /// Forgetting a device paired with edualcd.
+    /// Forgetting a device paired with wartend.
     ForgetDevice,
 }
 
@@ -395,7 +395,7 @@ pub enum Action {
     OpenSessionInEditor(SessionId),
     /// Opens the folder the session shown works in, its worktree if it has one, in your editor.
     OpenInEditor,
-    /// Ends a session edualc's daemon runs, here or in another window.
+    /// Ends a session Warte's daemon runs, here or in another window.
     EndSession(SessionId),
     /// Takes a session off the open ones on the start page.
     CloseSession(SessionId),
@@ -607,7 +607,7 @@ pub enum Action {
     ChooseLook(settings::Look),
     /// Gives a window on a paired machine the colours of every other window again.
     UseUsualLook,
-    /// Takes away what edualcd refused, shown a moment.
+    /// Takes away what wartend refused, shown a moment.
     DismissNotice,
     /// Sets whether dark/light follows the desktop or stays dark or light.
     ChooseAppearance(settings::Appearance),
@@ -644,17 +644,17 @@ pub enum Action {
     SetSttProjectTopic(String),
     /// Sets the speech-to-text engine dictation uses, by its place among those offered.
     ChooseSttEngine(usize),
-    /// Sets the custom speech-to-text command (`EDUALC_STT_AUDIO`, `EDUALC_STT_LANG`).
+    /// Sets the custom speech-to-text command (`WARTE_STT_AUDIO`, `WARTE_STT_LANG`).
     SetSttCommand(String),
     /// Explicitly downloads built-in speech model weights.
     DownloadSpeechModel(crate::present::SpeechModel),
     /// Removes locally downloaded built-in speech model weights.
     RemoveSpeechModel(crate::present::SpeechModel),
-    /// Asks edualcd what it finds, for Settings' Doctor.
+    /// Asks wartend what it finds, for Settings' Doctor.
     LoadDoctor,
     /// Opens `config.toml` in the editor chosen.
     OpenConfig,
-    /// Asks edualcd which devices are paired with it, for Settings.
+    /// Asks wartend which devices are paired with it, for Settings.
     LoadDevices,
     /// Forgets the device at this place among those shown.
     ForgetDevice(usize),
@@ -1217,9 +1217,9 @@ enum Reading {
     ProviderUsage { backend: provider::Backend },
     /// A program's own default model and mode, for Settings.
     ProgramDefaults,
-    /// What edualcd finds, for Settings' Doctor.
+    /// What wartend finds, for Settings' Doctor.
     Doctor,
-    /// The devices paired with edualcd, for Settings.
+    /// The devices paired with wartend, for Settings.
     Devices,
     /// A Markdown file read for the Markdown review workbench.
     MarkdownFile {
@@ -1713,7 +1713,7 @@ impl<F: Frontend> App<F> {
         self.sync_stt_project_topic();
     }
 
-    /// Takes the settings edualcd read anew. A window on another machine keeps its own keys as
+    /// Takes the settings wartend read anew. A window on another machine keeps its own keys as
     /// it has them.
     fn daemon_settings_read(&mut self, read: Result<Settings, String>) {
         match read {
@@ -1962,7 +1962,7 @@ impl<F: Frontend> App<F> {
                 self.forget_process();
                 match self.daemon {
                     Daemon::Running => {
-                        self.fail("Lost the edualc daemon. Restart edualc to go on.");
+                        self.fail("Lost the Warte daemon. Restart Warte to go on.");
                     }
                     // Said as it began.
                     Daemon::ShuttingDown => {}
@@ -1977,13 +1977,13 @@ impl<F: Frontend> App<F> {
                 self.answers.clear();
                 self.acting.clear();
                 self.listing_live = Refresh::Idle;
-                self.fail("Lost the connection to edualcd. Reconnecting…");
+                self.fail("Lost the connection to wartend. Reconnecting…");
             }
             Event::Reconnected { hosted, live } => self.reconnected(hosted, live),
             Event::DaemonShuttingDown => {
                 self.daemon = Daemon::ShuttingDown;
                 self.chat
-                    .info("edualc is shutting down. Every session ends.");
+                    .info("Warte is shutting down. Every session ends.");
             }
             Event::Refused { asked, why } => self.refused(asked, why),
             Event::Hosted(hosted) => {
@@ -2068,7 +2068,7 @@ impl<F: Frontend> App<F> {
                 if let Some(hosted) = self.hosted.iter().find(|hosted| hosted.session == id)
                     && link::send(&self.link, ToDaemon::EndHosted { hosted: hosted.id }).is_err()
                 {
-                    self.fail("Lost the edualc daemon.");
+                    self.fail("Lost the Warte daemon.");
                 }
             }
             Action::CloseSession(id) => self.close_session(id),
@@ -2107,7 +2107,7 @@ impl<F: Frontend> App<F> {
                 )
                 .is_err()
                 {
-                    self.fail("Lost the edualc daemon.");
+                    self.fail("Lost the Warte daemon.");
                 }
             }
             Action::Back => self.back(),
@@ -2226,7 +2226,7 @@ impl<F: Frontend> App<F> {
             Action::OpenPeekedSession => self.open_peeked_session(),
             Action::EndHosted(hosted) => {
                 if link::send(&self.link, ToDaemon::EndHosted { hosted }).is_err() {
-                    self.fail("Lost the edualc daemon.");
+                    self.fail("Lost the Warte daemon.");
                 }
             }
             Action::ClosePeek => self.close_peek(),
@@ -2403,7 +2403,7 @@ impl<F: Frontend> App<F> {
             Action::ToggleShell => self.toggle_shell(),
             Action::ShutDown => {
                 if link::send(&self.link, ToDaemon::Local(Local::ShutDown)).is_err() {
-                    self.fail("Lost the edualc daemon.");
+                    self.fail("Lost the Warte daemon.");
                 }
             }
             Action::Quit => {
@@ -2688,7 +2688,7 @@ impl<F: Frontend> App<F> {
         self.read_with(|request| ToDaemon::Read { request, read }, reading);
     }
 
-    /// Reads what only a window on edualcd's own machine may; a device is refused.
+    /// Reads what only a window on wartend's own machine may; a device is refused.
     fn read_here(&mut self, read: LocalRead, reading: Reading) {
         self.read_with(
             |request| ToDaemon::Local(Local::Read { request, read }),
@@ -2743,7 +2743,7 @@ impl<F: Frontend> App<F> {
         if change.belongs_to_window() {
             self.view.seat(Seat::KeepSetting(change));
         } else if link::send(&self.link, ToDaemon::Local(Local::ChangeSettings(change))).is_err() {
-            self.fail("A change to your settings wasn't kept: the edualc daemon is gone.");
+            self.fail("A change to your settings wasn't kept: the Warte daemon is gone.");
         }
     }
 
@@ -2752,7 +2752,7 @@ impl<F: Frontend> App<F> {
         self.ask_daemon_with(|request| ToDaemon::Act { request, act }, acting);
     }
 
-    /// Asks what only a window on edualcd's own machine may; a device is refused.
+    /// Asks what only a window on wartend's own machine may; a device is refused.
     fn ask_daemon_here(&mut self, act: LocalAct, acting: Acting) {
         self.ask_daemon_with(
             |request| ToDaemon::Local(Local::Act { request, act }),
@@ -2764,7 +2764,7 @@ impl<F: Frontend> App<F> {
         self.last_act = self.last_act.next();
         let request = self.last_act;
         if link::send(&self.link, asking(request)).is_err() {
-            self.fail("Lost the edualc daemon.");
+            self.fail("Lost the Warte daemon.");
             return;
         }
         self.acting.insert(request, acting);
@@ -2803,7 +2803,7 @@ impl<F: Frontend> App<F> {
         }
     }
 
-    /// Lets go of what waited for a request edualcd refused, and says why: where it was asked,
+    /// Lets go of what waited for a request wartend refused, and says why: where it was asked,
     /// or else a moment in the top bar.
     fn refused(&mut self, asked: ipc::Asked, why: ipc::Refused) {
         if let ipc::Asked::Request(request) = asked {
@@ -2827,7 +2827,7 @@ impl<F: Frontend> App<F> {
         }
     }
 
-    /// Returns Claude Code's folder, where this window shares edualcd's machine and can read it.
+    /// Returns Claude Code's folder, where this window shares wartend's machine and can read it.
     fn claude_home(&self) -> Option<&ClaudeHome> {
         match &self.reached {
             Reached::ThisMachine(home) => home.as_ref(),
@@ -3023,7 +3023,7 @@ pub struct SpeechTools {
     pub recorder: Option<stt::FoundRecorder>,
 }
 
-/// The machine whose edualcd a window reaches.
+/// The machine whose wartend a window reaches.
 #[derive(Debug, Clone)]
 pub enum Reached {
     /// The window's own, with Claude Code's folder where the window can read it.
@@ -3032,7 +3032,7 @@ pub enum Reached {
     Paired(MachineName),
 }
 
-/// The name a window paired with another machine's edualcd as.
+/// The name a window paired with another machine's wartend as.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(
     Debug,
@@ -3214,7 +3214,7 @@ mod tests {
             let (shown_commands, commands) = std::sync::mpsc::channel();
             let (link, sent) = async_channel::bounded(link::QUEUE);
             let (events, _unread) = async_channel::unbounded();
-            let cwd = PathBuf::from("/nowhere/edualc-app-test");
+            let cwd = PathBuf::from("/nowhere/warte-app-test");
             let app = App::new(
                 Recorder {
                     sessions: shown_sessions,
@@ -4356,7 +4356,7 @@ mod tests {
         driven.take(Event::Agent {
             generation,
             output: crate::claude::output_of_line(
-                r#"{"type":"control_request","request_id":"m1","request":{"subtype":"can_use_tool","tool_name":"edualc_incoming_message","input":{"from":"tidy-otter","message":"Hi"}}}"#
+                r#"{"type":"control_request","request_id":"m1","request":{"subtype":"can_use_tool","tool_name":"warte_incoming_message","input":{"from":"tidy-otter","message":"Hi"}}}"#
                     .to_owned(),
             ),
         });
@@ -6189,7 +6189,7 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn a_window_on_a_paired_machine_keeps_its_own_keys_as_edualcds_settings_change() {
+    fn a_window_on_a_paired_machine_keeps_its_own_keys_as_wartends_settings_change() {
         let mut test = TestApp::start_on(
             None,
             Settings::default(),
@@ -6261,7 +6261,7 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn a_window_on_edualcds_machine_takes_all_that_edualcd_read() {
+    fn a_window_on_wartends_machine_takes_all_that_wartend_read() {
         let mut test = TestApp::start(None, Settings::default());
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
         let mut read = Settings::default();
@@ -6314,7 +6314,7 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn the_doctor_shows_what_edualcd_and_the_window_find() {
+    fn the_doctor_shows_what_wartend_and_the_window_find() {
         let mut test = TestApp::start_with_editors(None, Settings::default(), vec![Editor::Zed]);
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
         test.drain_daemon();
@@ -6328,7 +6328,7 @@ mod tests {
         )));
         assert!(test.latest_preferences().doctor_loading);
 
-        let config = PathBuf::from("/home/me/.config/edualc/config.toml");
+        let config = PathBuf::from("/home/me/.config/warte/config.toml");
         let doctor = ipc::Doctor {
             programs: vec![
                 ipc::FoundProgram {
@@ -6345,9 +6345,9 @@ mod tests {
                 },
             ],
             files: Some(ipc::DaemonFiles {
-                daemon: Ok(PathBuf::from("/usr/bin/edualcd")),
+                daemon: Ok(PathBuf::from("/usr/bin/wartend")),
                 config: Ok(config.clone()),
-                state: Err("no state folder to keep edualc's state in".to_owned()),
+                state: Err("no state folder to keep Warte's state in".to_owned()),
             }),
         };
         let row = |row: &present::model::DoctorRow| (row.label.clone(), row.found);
@@ -6356,7 +6356,7 @@ mod tests {
         assert!(!preferences.doctor_loading);
         assert_eq!(
             preferences.doctor_daemon,
-            PathBuf::from("/usr/bin/edualcd").display().to_string()
+            PathBuf::from("/usr/bin/wartend").display().to_string()
         );
         assert_eq!(
             preferences
@@ -6396,7 +6396,7 @@ mod tests {
                 ("state.json".to_owned(), false)
             ]
         );
-        // This window has no Claude Code folder of edualcd's machine: it may be another one.
+        // This window has no Claude Code folder of wartend's machine: it may be another one.
         assert!(!preferences.can_open_config);
         test.drain_seats();
         test.send(Event::Action(Action::OpenConfig));
@@ -6600,7 +6600,7 @@ mod tests {
         test.send(refused());
         assert_eq!(
             test.latest_nav().notice,
-            "edualcd offers a device only the projects its machine has worked in"
+            "wartend offers a device only the projects its machine has worked in"
         );
         assert_eq!(test.app.chat.entries.len(), entries);
         test.send(refused());

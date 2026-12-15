@@ -8,7 +8,7 @@ use crate::claude;
 use crate::external::wire::{self, Reply, ResultKind, TurnResult};
 use crate::provider::Backend;
 
-/// How `edualcd` speaks to a running backend process over its stdio pipes.
+/// How `wartend` speaks to a running backend process over its stdio pipes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Driver {
     #[default]
@@ -75,7 +75,7 @@ impl Driver {
                         is_error: true,
                         result: None,
                         errors: vec![serde_json::Value::String(format!(
-                            "Claude Code ended the turn with a line edualc can't read: {error}"
+                            "Claude Code ended the turn with a line Warte can't read: {error}"
                         ))],
                         total_cost_usd: None,
                         model_usage: HashMap::new(),
@@ -97,7 +97,7 @@ impl Driver {
                     let refusal = Command::ControlResponse {
                         response: Reply::Error {
                             request_id,
-                            error: "edualc can't read this request".to_owned(),
+                            error: "Warte can't read this request".to_owned(),
                         },
                     };
                     let reply_to_process = self
@@ -108,7 +108,7 @@ impl Driver {
                     Decoded::UnreadableRequest {
                         reply_to_process,
                         notice: format!(
-                            "Claude Code asked something edualc can't read, and was told so: {error}"
+                            "Claude Code asked something Warte can't read, and was told so: {error}"
                         ),
                     }
                 }

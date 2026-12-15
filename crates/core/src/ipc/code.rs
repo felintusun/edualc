@@ -1,4 +1,4 @@
-//! The short code a device pairs with: the number of a code edualcd keeps waiting, and two words
+//! The short code a device pairs with: the number of a code wartend keeps waiting, and two words
 //! from the EFF's large word list, as `7-acorn-ember`.
 
 use std::fmt;
@@ -30,7 +30,7 @@ impl Word {
     }
 }
 
-/// The number of a code edualcd keeps waiting, which tells it which code a device tries. It is
+/// The number of a code wartend keeps waiting, which tells it which code a device tries. It is
 /// no secret; the words are.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(

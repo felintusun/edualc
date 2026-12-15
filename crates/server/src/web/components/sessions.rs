@@ -1,10 +1,10 @@
 //! The sessions as rows (`ui/project.slint`), and the composer's marks of what a session runs.
 
 use dioxus::prelude::*;
-use edualc_core::app::Action;
-use edualc_core::external::wire::TaskId;
-use edualc_core::ids::SessionId;
-use edualc_core::present::model::{
+use warte_core::app::Action;
+use warte_core::external::wire::TaskId;
+use warte_core::ids::SessionId;
+use warte_core::present::model::{
     LiveState, ProjectItem, SessionRow, SessionRowKind, TaskItem, TaskKind,
 };
 

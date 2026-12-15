@@ -1,53 +1,53 @@
-//! The line to the edualcd that runs on this machine, by its socket, for `edualcd --pair` and
-//! `edualcd tui`.
+//! The line to the wartend that runs on this machine, by its socket, for `wartend --pair` and
+//! `wartend tui`.
 
 use std::net::IpAddr;
 
-use edualc_core::ipc::pairing::{Endpoint, Invitation};
-use edualc_core::ipc::{
+use warte_core::ipc::pairing::{Endpoint, Invitation};
+use warte_core::ipc::{
     self, ActId, Answer, Channel, Deframer, FromDaemon, LocalAct, LocalRead, PROTOCOL, Read,
     ShortCode, ToDaemon,
 };
-use edualc_host::net::{
+use warte_host::net::{
     self,
     state::{Listening, State},
 };
 
-/// Why edualcd wasn't reached or didn't answer.
+/// Why wartend wasn't reached or didn't answer.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    // Linux and Windows serve over Bluetooth; only Linux has edualcd's systemd user service.
+    // Linux and Windows serve over Bluetooth; only Linux has wartend's systemd user service.
     #[cfg_attr(
         target_os = "linux",
         error(
-            "no edualcd runs here: start it with --listen or --bluetooth (systemctl --user start \
-             edualcd): {0}"
+            "no wartend runs here: start it with --listen or --bluetooth (systemctl --user start \
+             wartend): {0}"
         )
     )]
     #[cfg_attr(
         windows,
-        error("no edualcd runs here: start it with --listen or --bluetooth: {0}")
+        error("no wartend runs here: start it with --listen or --bluetooth: {0}")
     )]
     #[cfg_attr(
         not(any(target_os = "linux", windows)),
-        error("no edualcd runs here: start it with --listen: {0}")
+        error("no wartend runs here: start it with --listen: {0}")
     )]
     NotRunning(#[source] ipc::Error),
-    #[error("the line to edualcd broke: {0}")]
+    #[error("the line to wartend broke: {0}")]
     Line(#[source] ipc::Error),
     #[cfg_attr(
         target_os = "linux",
         error(
-            "the edualcd that runs is another version: restart it (systemctl --user restart \
-             edualcd)"
+            "the wartend that runs is another version: restart it (systemctl --user restart \
+             wartend)"
         )
     )]
     #[cfg_attr(
         not(target_os = "linux"),
-        error("the edualcd that runs is another version: restart it")
+        error("the wartend that runs is another version: restart it")
     )]
     Version,
-    #[error("edualcd answered another question than the one asked")]
+    #[error("wartend answered another question than the one asked")]
     Misanswered,
     #[error(transparent)]
     Refused(#[from] ipc::DevicesRefused),
@@ -58,7 +58,7 @@ pub enum Error {
     Bluetooth(#[from] net::bluetooth::Error),
 }
 
-/// A line to the edualcd that runs, greeted.
+/// A line to the wartend that runs, greeted.
 pub struct Local {
     channel: Channel,
     deframer: Deframer<FromDaemon>,
@@ -66,7 +66,7 @@ pub struct Local {
 }
 
 impl Local {
-    /// Reaches the edualcd that runs and greets it.
+    /// Reaches the wartend that runs and greets it.
     ///
     /// # Errors
     ///
@@ -90,7 +90,7 @@ impl Local {
         }
     }
 
-    /// Asks edualcd to read `read`, and returns its answer.
+    /// Asks wartend to read `read`, and returns its answer.
     ///
     /// # Errors
     ///
@@ -99,7 +99,7 @@ impl Local {
         self.answer(|request| ToDaemon::Read { request, read })
     }
 
-    /// Asks edualcd to read what only a window on its machine may, and returns its answer.
+    /// Asks wartend to read what only a window on its machine may, and returns its answer.
     ///
     /// # Errors
     ///
@@ -123,11 +123,11 @@ impl Local {
         }
     }
 
-    /// Asks edualcd for a join code.
+    /// Asks wartend for a join code.
     ///
     /// # Errors
     ///
-    /// Fails if the line breaks, or edualcd refuses: it lets no device join.
+    /// Fails if the line breaks, or wartend refuses: it lets no device join.
     pub fn invite(&mut self) -> Result<ipc::Invited, Error> {
         let request = self.next();
         self.channel
@@ -158,7 +158,7 @@ impl Local {
     }
 }
 
-/// Returns what the edualcd that runs serves besides its own machine's windows.
+/// Returns what the wartend that runs serves besides its own machine's windows.
 ///
 /// # Errors
 ///
@@ -170,7 +170,7 @@ pub fn serving(local: &mut Local) -> Result<ipc::Serving, Error> {
     Ok(serving)
 }
 
-/// What a device joins edualcd with: an address for each way edualcd serves, each holding the
+/// What a device joins wartend with: an address for each way wartend serves, each holding the
 /// join code, and the short code to type with any of their places; either code is taken once.
 #[derive(Debug)]
 pub struct Invitations {
@@ -179,15 +179,15 @@ pub struct Invitations {
     pub until: std::time::SystemTime,
 }
 
-/// Asks edualcd for a join code, and returns the addresses that hold it, one for each way it
-/// serves, with the short code and when they expire. A network address names edualcd by
+/// Asks wartend for a join code, and returns the addresses that hold it, one for each way it
+/// serves, with the short code and when they expire. A network address names wartend by
 /// `name`, else by the name it was started with, else by the address it listens at.
 /// Everything else the addresses hold is read first: a code is asked for only once they can be
 /// made.
 ///
 /// # Errors
 ///
-/// Fails if edualcd isn't reached, serves neither the network nor Bluetooth or refuses, its
+/// Fails if wartend isn't reached, serves neither the network nor Bluetooth or refuses, its
 /// certificate isn't read, or Bluetooth has no adapter.
 pub fn invitations(local: &mut Local, name: Option<String>) -> Result<Invitations, Error> {
     let served = serving(local)?;
@@ -244,7 +244,7 @@ pub fn invitations(local: &mut Local, name: Option<String>) -> Result<Invitation
 /// or Windows' Bluetooth service can't be asked. [`net::bluetooth::Error`] says which.
 #[cfg(any(target_os = "linux", windows))]
 pub fn bluetooth_address()
--> Result<edualc_core::ipc::pairing::BluetoothAddress, net::bluetooth::Error> {
+-> Result<warte_core::ipc::pairing::BluetoothAddress, net::bluetooth::Error> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -252,7 +252,7 @@ pub fn bluetooth_address()
     runtime.block_on(net::bluetooth::local_address())
 }
 
-/// Returns the host windows are told to reach edualcd at: the address it listens at, or this
+/// Returns the host windows are told to reach wartend at: the address it listens at, or this
 /// machine's name where it listens on all.
 pub fn host_of(ip: IpAddr) -> String {
     if ip.is_unspecified() {

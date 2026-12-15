@@ -5,25 +5,25 @@ This page describes everything the window does.
 ## The programs it runs
 
 A session runs Claude Code, agy (Google's Antigravity CLI), opencode or Cursor's CLI
-(`cursor-agent`); **New session** asks which. edualc offers only those on your PATH (Claude Code also where `CLAUDE_BIN` names it), as
+(`cursor-agent`); **New session** asks which. Warte offers only those on your PATH (Claude Code also where `CLAUDE_BIN` names it), as
 its daemon finds them when the window connects: the others don't show in **New session**, **Clean
 up sessions**, the usage panel or settings. Settings → Doctor shows where each was found.
 Each is the same program you run in a terminal, with your rights, your sign-in and your
-settings (`~/.claude`, `~/.gemini`, opencode's own). edualc adds no sandbox of its own, and
+settings (`~/.claude`, `~/.gemini`, opencode's own). Warte adds no sandbox of its own, and
 Claude Code's sandbox for its commands (bubblewrap) and Remote Control work as they do in a
 terminal. Some features need what only one program offers; [agy, opencode and Cursor's
 CLI](#agy-opencode-and-cursors-cli) lists what differs.
 
 Claude in Chrome is on in a Claude Code session here when you turned it on by default
-(`claudeInChromeDefaultEnabled` in `.claude.json`), as in the terminal: edualc passes `--chrome`,
-since Claude Code doesn't follow that default in the mode edualc runs it in.
+(`claudeInChromeDefaultEnabled` in `.claude.json`), as in the terminal: Warte passes `--chrome`,
+since Claude Code doesn't follow that default in the mode Warte runs it in.
 
-edualc keeps its own parts private. Only you can read its daemon's socket and its state files,
+Warte keeps its own parts private. Only you can read its daemon's socket and its state files,
 and it listens on the network only if you ask it to ([remote.md](remote.md)). Images are decoded
 in a separate process, locked down on Linux (see [Images](#images)).
 
 Earlier versions ran Claude Code in a sandbox, and those sessions kept their memory, plans, todos
-and file history in `~/.local/state/edualc/claude/<project>/`. edualc doesn't touch that folder,
+and file history in `~/.local/state/warte/claude/<project>/`. Warte doesn't touch that folder,
 so you can copy what you still need from it. Their transcripts are in `~/.claude` already.
 
 ## Trust before anything runs
@@ -48,7 +48,7 @@ It lists what the folder's `.claude/settings.json`, `.claude/settings.local.json
 - environment variables, by name;
 - permission rules that let tools run without asking, other folders the session may work in,
   and the permission mode it starts in;
-- every other setting, by name, since Claude Code has more settings than edualc reads.
+- every other setting, by name, since Claude Code has more settings than Warte reads.
 
 A long list says how many entries it leaves out. The files are read without following links.
 If a file can't be read, the window says so rather than leaving it out.
@@ -114,7 +114,7 @@ corner gives back its own size.
 
 ![The changes view showing what the last turn edited, with per-line diffs and review marks](screenshots/changes.webp)
 
-Before and after each turn, edualc's daemon looks at the session's folder, or at the worktree the
+Before and after each turn, Warte's daemon looks at the session's folder, or at the worktree the
 session works in. So it can show what the turn changed, whoever changed it. A line under each
 turn says its number, how long it took and the tokens it sent and got, then what it changed
 ("2 files · +5 −0"). That, or **Changes** in the top bar, opens the view over the conversation:
@@ -133,29 +133,29 @@ turn says its number, how long it took and the tokens it sent and got, then what
   its file, its line's number and the line.
 
 Files `.gitignore` names, `.git`, repositories and worktrees inside the folder, binary files and
-files over 1 MiB are left out, and the view says how many. Only sessions edualc runs are looked
+files over 1 MiB are left out, and the view says how many. Only sessions Warte runs are looked
 at, not those in a terminal. A turn the session starts by itself, for another session's message,
 counts as a turn from Claude's first words. The snapshots are kept in
-`~/.local/state/edualc/changes/`, and those of a session nobody looked at for 30 days are deleted.
+`~/.local/state/warte/changes/`, and those of a session nobody looked at for 30 days are deleted.
 
 ## Start page
 
 ![The start page with a pinned project, recent projects and a session waiting for you](screenshots/start.webp)
 
-Opening `edualc` without a folder opens the start page:
+Opening `warten` without a folder opens the start page:
 
 - **Needs you:** any running session across your projects waiting for permission, an answer, or
   a plan review sits at the top, so you can jump straight to it.
 - **Open:** the sessions you have open, across projects, in the order you opened them. A session
   is open from the first prompt or `!` command you send in it until you close it with its **×**,
-  which also ends its process if edualc runs it and no window shows it. It stays open when its
+  which also ends its process if Warte runs it and no window shows it. It stays open when its
   process ends, after an hour idle or a restart: it then rests, running nothing, and opening it
   continues it.
 - **Projects:** each project folder shows its name, path, active state, recent sessions, and the
   last sentence Claude wrote. Click a project to see all of its sessions, or click a recent
   session on the card to open it directly.
 - **Pin, hide, remove:** a card's buttons pin it to the top, hide it until you show hidden
-  projects, or remove it from edualc. Removing keeps the folder and its transcripts; it comes
+  projects, or remove it from Warte. Removing keeps the folder and its transcripts; it comes
   back when you open the folder again.
 - **Filter:** type in the filter box, or press **Ctrl+K**, to narrow projects by name, path, or
   recent output.
@@ -186,7 +186,7 @@ appears beside it.
 - **Opening an earlier session** shows its transcript and continues it.
 - **A cut-off title** shows in full when you hover over it.
 - **A row's menu** (its **⋯** button, or a right click) copies the session's name, opens its folder
-  or worktree in your file manager, and ends a session edualc runs. A session running in a
+  or worktree in your file manager, and ends a session Warte runs. A session running in a
   terminal is ended there. For saved agy and opencode sessions, the menu also offers **Delete
   session…**, which asks for confirmation and removes the conversation through that program's own
   deletion path (`agy conversations clean` or opencode's ACP `session/delete`).
@@ -211,8 +211,8 @@ appears beside it.
 ### Sessions running elsewhere
 
 You get a desktop notification when any session on the machine starts waiting for you. On Windows
-it is a toast; for Windows to show it as edualc's, edualc registers its name for you under
-`HKCU\Software\Classes\AppUserModelId\io.github.felintusun.edualc`, which you can delete. A window
+it is a toast; for Windows to show it as Warte's, Warte registers its name for you under
+`HKCU\Software\Classes\AppUserModelId\io.github.felintusun.warte`, which you can delete. A window
 whose own session asks you something or finishes a turn while you are in another program asks for
 your attention: Windows flashes its taskbar button, X11 and Wayland mark it urgent. Opening a
 session that runs elsewhere, such as in a terminal, follows it live without touching it. From
@@ -229,13 +229,13 @@ session or close the window, and so does one that is working or waiting for you.
 again, from the list or with `--resume`, you see where it is: its transcript, then anything it
 asked meanwhile, asked again. A session you only opened to read ends when you leave it, since its
 transcript can continue it anyway. A session that isn't open in any window ends after an hour
-without activity, or when you shut down edualc's daemon; it stays under **Open** on the start page
+without activity, or when you shut down Warte's daemon; it stays under **Open** on the start page
 until you close it.
 
 ### Open in your editor
 
 **Open in** in a session's top bar, or in a session's menu, opens the folder it works in, its
-worktree if it has one, in your editor or IDE. edualc looks for VS Code (`code`), Cursor, Zed,
+worktree if it has one, in your editor or IDE. Warte looks for VS Code (`code`), Cursor, Zed,
 Sublime Text (`subl`), IntelliJ IDEA and RustRover on PATH as the window opens, and Settings →
 Sessions lists those it found; it uses the first until you choose one. Another program can be named
 in `config.toml`, by its path or its name on PATH:
@@ -255,20 +255,20 @@ sessions messaging it all know it by that name. `/rename SP-2727 pinning` names 
 ### Pop out
 
 **Pop out** in a session's top bar moves the session to a window of its own, and the window you
-were in goes to the session's project page. A session edualc runs is handed over as it is: the
+were in goes to the session's project page. A session Warte runs is handed over as it is: the
 new window takes it over where it was, with what it is doing. One running elsewhere is followed
 there. The windows share one process, as they do with `--standalone`, where the sessions end with
-the last window. Closing a popped-out window lets its session run on, listed under **Open**; edualc ends when its
+the last window. Closing a popped-out window lets its session run on, listed under **Open**; Warte ends when its
 last window closes.
 
 ### A name that stays the same
 
 Other Claude Code sessions message a session by its name. Claude Code makes that name from the
-process ID, so it changes every time the session restarts. edualc gives each session it starts a
+process ID, so it changes every time the session restarts. Warte gives each session it starts a
 name made from the session's ID and its folder instead, for example
 `proud-moth-claude-but-sane-27`: an adjective and a noun from the `petname` word lists, the
 folder's name, and two digits. Since the ID picks the words and digits, the name stays the same
-however often the session restarts. edualc picks a new session's ID itself (`--session-id`), so
+however often the session restarts. Warte picks a new session's ID itself (`--session-id`), so
 the name holds from the first start.
 
 ### Messages that wait to be let in
@@ -290,7 +290,7 @@ read-only peek panel without leaving the parent session.
 
 Messages to a Claude Code session follow Claude Code's own `crossSessionInbound` setting. By
 default Claude Code holds a message from a session that bypasses permissions when yours asks, or
-the other way round. A session edualc runs can't let a held message in, so the conversation says
+the other way round. A session Warte runs can't let a held message in, so the conversation says
 that one is held, and why, and then that it expired.
 
 ## What runs beside the turn
@@ -339,7 +339,7 @@ prompt, as in the terminal.
   such as a file it read or a screenshot, show in that tool's card, so you see what Claude saw. An
   image that can't be shown says why.
 - **Decoding:** on Linux the window never decodes an image itself. A separate process does
-  (`edualc --decode-image` for pasting, `edualc --show-image` for showing). Before it reads a byte,
+  (`warten --decode-image` for pasting, `warten --show-image` for showing). Before it reads a byte,
   that process locks itself down: it can reach no file, socket or other process, it can't run new
   code, and its memory and time are limited. A crafted image can take over only that process.
   On Windows that process isn't locked down yet, and the window reads a pasted image's pixels
@@ -392,7 +392,7 @@ The top bar's usage chip shows your plan limits. Click it to see the usage detai
 (Claude Code's `/usage` and `/context`) over the workspace; account details live in Settings. The
 limits are asked for again when one resets, so they don't wait for your next prompt.
 
-When a turn stops because you've hit a usage limit, edualc continues it once the limit resets,
+When a turn stops because you've hit a usage limit, Warte continues it once the limit resets,
 as Claude Code does in a terminal: it sends Claude Code's own "the limit has reset, continue"
 prompt, 30 seconds after the reset. Until then the status bar says when. Esc or Stop cancels the
 wait, and a prompt you send yourself replaces it. The wait is the daemon's, so the turn goes on
@@ -402,7 +402,7 @@ reset, the turn goes on within a minute of it waking.
 
 ## Signing in
 
-Claude Code's `/login` doesn't work in the mode edualc runs it in, although Claude Code suggests
+Claude Code's `/login` doesn't work in the mode Warte runs it in, although Claude Code suggests
 it. When a turn fails because you aren't signed in, or when you type `/login`, the window shows
 `claude auth login` to run in a terminal. "Try again" restarts Claude Code and sends the failed
 message again.
@@ -411,14 +411,14 @@ When Google's API refuses an agy session's sign-in, the window offers the same. 
 sign-in by itself, so "Try again" often works straight away. If it keeps failing, run `agy` in a
 terminal and sign in when it asks.
 
-**An Anthropic API key.** Paste a key from the Anthropic Console in Settings, and edualc keeps it
+**An Anthropic API key.** Paste a key from the Anthropic Console in Settings, and Warte keeps it
 in your desktop's keyring (the Secret Service, or Windows' Credential Manager), not in a file. The New session menu then offers
 "Claude Code with the API key…", which opens a dialog that says what it costs and lets you pick
 the model before it starts. That session signs in with the key, billed by the token, and your
 other sessions keep your own sign-in. Its top bar shows no plan limits, as it isn't on your
-plan. Only edualc's daemon reads the key back, as it starts
+plan. Only Warte's daemon reads the key back, as it starts
 such a session, and hands it to that one Claude Code process (`ANTHROPIC_API_KEY`). When you
-continue a Claude Code session while a key is kept, edualc asks which of the two to use.
+continue a Claude Code session while a key is kept, Warte asks which of the two to use.
 
 ## The keyboard
 
@@ -443,15 +443,15 @@ continue a Claude Code session while a key is kept, edualc asks which of the two
 The gear in the top bar, or Ctrl+,, opens the settings over the workspace. Drag their corner to
 make them larger, or let them fill the window with the button beside Close; the size stays while
 the window runs. Each change takes
-effect at once and is kept in `~/.config/edualc/config.toml`, which you can also edit by hand:
-edualc changes only the key you changed and keeps your comments. The file holds only what differs
-from the defaults: a key set back to its default leaves it. What edualc keeps for itself
+effect at once and is kept in `~/.config/warte/config.toml`, which you can also edit by hand:
+Warte changes only the key you changed and keeps your comments. The file holds only what differs
+from the defaults: a key set back to its default leaves it. What Warte keeps for itself
 (folders opened, pinned, hidden or trusted, the composer's height) is in
-`~/.local/state/edualc/state.json`.
+`~/.local/state/warte/state.json`.
 
 How the window looks and behaves is kept on the machine the window runs on, also when it reaches
-another machine's edualcd: text size, colours, dark or light, the send key, Han text,
-notifications, speech, the editor and how projects are sorted. The rest is kept by the edualcd
+another machine's wartend: text size, colours, dark or light, the send key, Han text,
+notifications, speech, the editor and how projects are sorted. The rest is kept by the wartend
 it reaches. The page in a browser keeps them in that browser. A change, also one you make by hand in `config.toml`, reaches every open window at
 once.
 
@@ -474,7 +474,7 @@ The settings are in six tabs:
 - **Programs:** each program's own default model and mode, read from and written to its own
   settings file (`~/.claude/settings.json`, `~/.gemini/antigravity-cli/settings.json`, or
   `~/.config/opencode/opencode.json`), with the available models and modes asked from each program
-  at runtime. edualc changes only the key you changed and keeps the rest of the file as you wrote
+  at runtime. Warte changes only the key you changed and keeps the rest of the file as you wrote
   it, comments too. Terminal sessions use the same defaults.
 - **Sessions:** whether desktop notifications fire when another session starts waiting for you,
   whether messages from other sessions come in at once or wait until you let each
@@ -483,17 +483,17 @@ The settings are in six tabs:
   **New project…** makes new projects in.
 - **Account:** your Claude Code sign-in details, and an Anthropic API key to store in your
   keyring or remove.
-- **Daemon:** shut down edualc's daemon. It runs the sessions of every window, and a newly
-  installed edualc takes over only after it shuts down. Shutting it down ends every session in
+- **Daemon:** shut down Warte's daemon. It runs the sessions of every window, and a newly
+  installed Warte takes over only after it shuts down. Shutting it down ends every session in
   every window; you can continue them from their project in the next window you open.
-- **Doctor:** what edualc finds, looked for again each time you open the tab: the edualcd that
+- **Doctor:** what Warte finds, looked for again each time you open the tab: the wartend that
   runs, where its daemon finds Claude Code, agy and opencode, where this window found each
   editor, and where `config.toml` and `state.json` are. **Open config.toml** opens it in your
   editor, from a window on the daemon's machine.
 
 ## agy, opencode and Cursor's CLI
 
-`edualc --backend agy DIR`, `--backend opencode` or `--backend cursor` runs that program instead
+`warten --backend agy DIR`, `--backend opencode` or `--backend cursor` runs that program instead
 of Claude Code. In the window, **New session here**,
 **New session**, or **Ctrl+N** inside a project or session asks whether to start Claude Code, agy,
 opencode or Cursor's CLI (on the start page, **Ctrl+N** opens New project). The window shows their sessions
@@ -512,7 +512,7 @@ program: a new session with another program starts with that program's default.
 - **Messaging:** Claude Code sessions can message an agy session by its name. An agy session can
   message other sessions too; agy itself asks your permission before it sends.
 - **Continuing:** agy sessions are listed on their project page, as agy lists them, and continue
-  like Claude Code's. edualc reads their history from agy's own records and keeps no copy.
+  like Claude Code's. Warte reads their history from agy's own records and keeps no copy.
 - **Modes:** the mode menu lists agy's own modes, by agy's names, with the one agy is in ticked.
   agy takes a mode as a turn starts. Switch during a turn, and the window says that agy uses the
   new mode from your next prompt. `--permission-mode` takes Claude Code's modes, so agy refuses it.
@@ -520,13 +520,13 @@ program: a new session with another program starts with that program's default.
   your own words. Your answers go back as the form agy asked them in.
 - **Subagents and swarms:** the subagents an agy session starts, and its swarm's workers, show
   among the session's background tasks, with the swarm's board as one more. Click one to follow
-  it in the side panel, as you follow a Claude Code subagent. edualc reads them from agy's own
+  it in the side panel, as you follow a Claude Code subagent. Warte reads them from agy's own
   records in `~/.gemini/antigravity-cli/brain/`. The list is brought up to date as agy's tool
   calls and turns end. A post to the board shows as a message to the board, and a member joining
   as an agent with its brief.
 - **Usage:** the top bar's usage chip shows agy's own quotas, apart from Claude Code's limits.
   agy shares them among groups of models, and the chip shows those of the group your model is
-  in. The usage details list every group's. edualc asks `agy -p /usage` when a session opens and
+  in. The usage details list every group's. Warte asks `agy -p /usage` when a session opens and
   as each turn ends.
 - **Context:** how full the model's context is, as agy and opencode tell it, shows as it does for
   Claude Code.
@@ -536,24 +536,24 @@ program: a new session with another program starts with that program's default.
 
 ### opencode
 
-edualc runs `opencode acp` in the project. Its sessions list, continue and fork like Claude
+Warte runs `opencode acp` in the project. Its sessions list, continue and fork like Claude
 Code's, with the models and modes opencode offers. A session's history is shown as opencode
-replays it when the session opens; edualc keeps no copy. opencode doesn't report usage limits, and
+replays it when the session opens; Warte keeps no copy. opencode doesn't report usage limits, and
 it has no shell commands (`!`) or side questions (`/btw`).
 
 On Windows a killed session ends every process its program started, Node behind opencode's and
-Cursor's launchers included; one that ends by itself, also when edualc ends an idle session,
+Cursor's launchers included; one that ends by itself, also when Warte ends an idle session,
 leaves what the program started on purpose, such as a dev server, running.
 
 ### Cursor's CLI
 
-edualc runs `cursor-agent acp` in the project, as you signed in with `cursor-agent login`. Its
+Warte runs `cursor-agent acp` in the project, as you signed in with `cursor-agent login`. Its
 sessions list and continue like opencode's, with the models and modes it offers; a session's
-history is shown as Cursor replays it, and edualc keeps no copy. Cursor keeps its default model in
+history is shown as Cursor replays it, and Warte keeps no copy. Cursor keeps its default model in
 its own `cli-config.json`, so Settings shows it without changing it. Its CLI deletes no chat:
 **Clean up sessions** has it list and remove them, after you approve. It doesn't report usage
 limits, can't fork a session, and has no shell commands (`!`) or side questions (`/btw`). Its own
-questions and plans (`cursor/ask_question`, `cursor/create_plan`) aren't shown yet: edualc
+questions and plans (`cursor/ask_question`, `cursor/create_plan`) aren't shown yet: Warte
 answers that it doesn't serve them.
 
 ## Look
@@ -577,16 +577,16 @@ scaling, or KDE's), scaled for the screen.
 
 Speech input and speech output are off by default. Turn either on in Settings → Speech.
 
-- **Built-in sandboxed models (`edualc-speech`):** On Linux, the local helper runs Kokoro-82M (Apache-2.0, text-to-speech in English, Japanese, Chinese, Spanish, French, Hindi, Italian, and Portuguese) and Whisper (MIT, speech-to-text across 99 languages, with 48 kHz stereo center-focus filtering, RNNoise denoising, and 30 s window chunking) inside a Landlock + seccomp sandbox with read-only access to the model folder and no network or socket access. Models are never downloaded implicitly when you speak or dictate: download or remove them explicitly from Settings → Speech (or via `edualc-speech download` / `edualc-speech remove`), where each file is fetched from `huggingface.co` and SHA-256 verified. To forbid model downloads altogether, set `allow_model_downloads = false` in `config.toml`.
+- **Built-in sandboxed models (`warte-speech`):** On Linux, the local helper runs Kokoro-82M (Apache-2.0, text-to-speech in English, Japanese, Chinese, Spanish, French, Hindi, Italian, and Portuguese) and Whisper (MIT, speech-to-text across 99 languages, with 48 kHz stereo center-focus filtering, RNNoise denoising, and 30 s window chunking) inside a Landlock + seccomp sandbox with read-only access to the model folder and no network or socket access. Models are never downloaded implicitly when you speak or dictate: download or remove them explicitly from Settings → Speech (or via `warte-speech download` / `warte-speech remove`), where each file is fetched from `huggingface.co` and SHA-256 verified. To forbid model downloads altogether, set `allow_model_downloads = false` in `config.toml`.
 - **Your own local setup:** Settings detects installed tools (`spd-say`, `espeak-ng`, `espeak`, macOS `say`, Windows Speech, `whisper-cli`, `whisper-cpp`, `whisper`) and always offers **Custom command** so you can plug in an existing local speech pipeline.
 - **Dictation and topic priming:** Click the microphone button in the composer to record with a live waveform meter; transcribed text is appended to your draft and never sent on its own. You can pick a domain preset (such as Programming, Law, Medicine, or Finance) and set per-project lingo hints to improve recognition of specialized terms.
 - **Agent replies in speech language:** Inside Speech output, turning on **Agent replies in this language** asks the model to answer in your chosen speech output language regardless of input language while keeping code, identifiers, file paths, and command output in their original form.
 
 ## The heron
 
-edualc's mascot is a heron (`assets/heron.svg`). It stands beside a new session and greets it. It
+Warte's mascot is a heron (`assets/heron.svg`). It stands beside a new session and greets it. It
 flies off when the conversation begins, and flies in when you open a new session (`ui/heron.slint`,
 with the wing beats in `assets/heron-wings-*.svg`). About once a minute it looks over its shoulder,
 preens or flaps its wings, for a second or so (`assets/heron-looking-back.svg`,
 `heron-preening-*.svg`, `heron-flapping-*.svg`). It's also the app's icon
-(`assets/io.github.felintusun.edualc.svg`, on Gruvbox's light background).
+(`assets/io.github.felintusun.warte.svg`, on Gruvbox's light background).

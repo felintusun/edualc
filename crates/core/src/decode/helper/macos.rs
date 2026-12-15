@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn a_sandboxed_helper_reaches_no_file() {
-        const CHILD: &str = "EDUALC_CONFINED_CHILD";
+        const CHILD: &str = "WARTE_CONFINED_CHILD";
         if std::env::var_os(CHILD).is_some() {
             let confined = confine().inspect_err(|error| eprintln!("{error}")).is_ok();
             let home = std::env::var_os("HOME").unwrap_or_default();

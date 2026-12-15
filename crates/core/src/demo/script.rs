@@ -33,7 +33,7 @@ pub const PID: u32 = 4242;
 pub enum Sink {
     /// To the window's app as its events: the browser demo, whose daemon is in the page.
     Events(Sender<Event>),
-    /// To a line's window as the daemon's messages: edualcd's demo.
+    /// To a line's window as the daemon's messages: wartend's demo.
     #[cfg(not(target_arch = "wasm32"))]
     Line(tokio::sync::mpsc::Sender<FromDaemon>),
 }
@@ -201,7 +201,7 @@ pub struct Session {
     turns: u32,
     /// The turn under way, to tell what the window says to it.
     turn: Option<Sender<Said>>,
-    /// A line coming in pieces, up to `ipc::MAX_LINE`: `edualcd --demo` takes them from anyone.
+    /// A line coming in pieces, up to `ipc::MAX_LINE`: `wartend --demo` takes them from anyone.
     pieces: crate::ipc::Assembler<()>,
 }
 

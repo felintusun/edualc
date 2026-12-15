@@ -106,7 +106,7 @@ impl<F: Frontend> App<F> {
         self.refresh_overview();
     }
 
-    /// Takes session `id` off the open ones. Its process ends if edualc runs it and no window
+    /// Takes session `id` off the open ones. Its process ends if Warte runs it and no window
     /// shows it; one shown runs on there.
     pub(super) fn close_session(&mut self, id: SessionId) {
         if let Some(hosted) = self
@@ -115,7 +115,7 @@ impl<F: Frontend> App<F> {
             .find(|hosted| hosted.session == id && !hosted.attached)
             && link::send(&self.link, ToDaemon::EndHosted { hosted: hosted.id }).is_err()
         {
-            self.fail("Lost the edualc daemon.");
+            self.fail("Lost the Warte daemon.");
         }
         self.change_settings(Change::Close(id));
         self.refresh_overview();

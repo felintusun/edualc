@@ -1,4 +1,4 @@
-//! edualcd's network line end to end, as far as the daemon's side of it.
+//! wartend's network line end to end, as far as the daemon's side of it.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -15,7 +15,7 @@ use crate::net::devices::Scratch;
 
 type Client = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>;
 
-/// An edualcd's network side, listening.
+/// A wartend's network side, listening.
 struct Served {
     port: u16,
     fingerprint: Fingerprint,

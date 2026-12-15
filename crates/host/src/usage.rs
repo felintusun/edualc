@@ -18,7 +18,7 @@ use crate::provider::Backend;
 /// How long a standalone `claude` usage probe gets to answer.
 const CLAUDE_USAGE_WAIT: Duration = Duration::from_secs(15);
 
-/// Lists the programs on PATH, or named by `CLAUDE_BIN`, that edualcd can run here.
+/// Lists the programs on PATH, or named by `CLAUDE_BIN`, that wartend can run here.
 pub(crate) fn available_backends() -> Vec<Backend> {
     Backend::ALL
         .into_iter()
@@ -67,7 +67,7 @@ pub(crate) async fn query(backend: Backend, cwd: Option<PathBuf>) -> ProviderUsa
         Backend::Agy => query_agy(dir).await,
         Backend::Opencode => ProviderUsage::noted("opencode doesn't report usage or plan limits."),
         Backend::Cursor => {
-            ProviderUsage::noted("Cursor's CLI doesn't report usage or plan limits to edualc.")
+            ProviderUsage::noted("Cursor's CLI doesn't report usage or plan limits to Warte.")
         }
     }
 }

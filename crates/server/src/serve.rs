@@ -1,24 +1,24 @@
-//! edualcd's command line and what each mode of it runs.
+//! wartend's command line and what each mode of it runs.
 
 use std::net::{IpAddr, SocketAddr};
 
 use clap::Parser as _;
-use edualc_core::ipc;
-use edualc_core::ipc::pairing::Place;
-use edualc_host::net::{self, state::Listening, state::State};
+use warte_core::ipc;
+use warte_core::ipc::pairing::Place;
+use warte_host::net::{self, state::Listening, state::State};
 
 use crate::local::{self, Local, certificate_names, host_of};
 
-/// Where windows are to reach edualcd unless told otherwise: this machine alone.
+/// Where windows are to reach wartend unless told otherwise: this machine alone.
 const DEFAULT_LISTEN: &str = "127.0.0.1:7878";
 
 /// The command line: the daemon, its network side, the address to pair a window with, or the
-/// view of the edualcd that runs.
+/// view of the wartend that runs.
 #[derive(Debug, clap::Parser)]
 #[command(
-    name = "edualcd",
+    name = "wartend",
     version,
-    about = "edualc's daemon: runs Claude Code for edualc's windows, and serves its page",
+    about = "Warte's daemon: runs Claude Code for Warte's windows, and serves its page",
     after_help = AFTER_HELP,
     args_conflicts_with_subcommands = true
 )]
@@ -27,15 +27,15 @@ struct Args {
     command: Option<Command>,
     /// Also serve windows that aren't on this machine (a page, an app) and the page itself at
     /// this address, over TLS, once they joined. Without it, only windows on this machine are
-    /// served, by its socket (a named pipe on Windows), and edualcd ends a few seconds after the
+    /// served, by its socket (a named pipe on Windows), and wartend ends a few seconds after the
     /// last of them and its sessions.
     #[arg(long, value_name = "ADDRESS")]
     listen: Option<SocketAddr>,
-    /// The name windows reach edualcd by, in the address it prints: the listening address, or
-    /// this machine's name if it listens on all. With `--pair`, in place of the edualcd's.
+    /// The name windows reach wartend by, in the address it prints: the listening address, or
+    /// this machine's name if it listens on all. With `--pair`, in place of the wartend's.
     #[arg(long, value_name = "HOST")]
     name: Option<String>,
-    /// Ask the edualcd that runs for a join code, print an address a window pairs with for each
+    /// Ask the wartend that runs for a join code, print an address a window pairs with for each
     /// way it serves (`https://` over the network, `bt://` over Bluetooth), which holds the code,
     /// and end. The code is good for one window, within minutes.
     #[arg(long, conflicts_with_all = ["demo", "listen"])]
@@ -54,38 +54,38 @@ struct Args {
 
 #[derive(Debug, clap::Subcommand)]
 enum Command {
-    /// Show in this terminal what the edualcd that runs serves, the devices that joined it, and
+    /// Show in this terminal what the wartend that runs serves, the devices that joined it, and
     /// an address to pair one more with. It changes nothing but the join codes it asks for.
     #[command(visible_alias = "rat")]
     Tui,
 }
 
-const AFTER_HELP: &str = "edualcd makes its certificate on its first start and keeps it in \
-$XDG_STATE_HOME/edualcd (~/.local/state/edualcd), with the devices that joined it, each with a \
-token of its own. A device joins with the join code in the address `edualcd --pair` prints, once; \
-forget it in the Settings of edualc's window on this machine. Remove the folder to make the \
+const AFTER_HELP: &str = "wartend makes its certificate on its first start and keeps it in \
+$XDG_STATE_HOME/wartend (~/.local/state/wartend), with the devices that joined it, each with a \
+token of its own. A device joins with the join code in the address `wartend --pair` prints, once; \
+forget it in the Settings of Warte's window on this machine. Remove the folder to make the \
 certificate anew: every device pairs again then.";
 
 pub fn main() -> std::process::ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "edualc=info,edualc_host=info,edualc_core=info".into()),
+                .unwrap_or_else(|_| "warten=info,warte_host=info,warte_core=info".into()),
         )
         .with_writer(std::io::stderr)
         .init();
     // An ACP session's adapter, which the daemon starts in place of claude, and the messaging
     // tool it gives the agent (see `acp`).
     match std::env::args().nth(1).as_deref() {
-        Some(edualc_host::ADAPTER_FLAG) => return edualc_host::run_adapter(),
-        Some(edualc_host::TOOL_FLAG) => return edualc_host::run_tool(),
+        Some(warte_host::ADAPTER_FLAG) => return warte_host::run_adapter(),
+        Some(warte_host::TOOL_FLAG) => return warte_host::run_tool(),
         Some(_) | None => {}
     }
     if let Some(job) = std::env::args()
         .nth(1)
-        .and_then(|argument| argument.parse::<edualc_core::decode::Job>().ok())
+        .and_then(|argument| argument.parse::<warte_core::decode::Job>().ok())
     {
-        return edualc_core::decode::run(job);
+        return warte_core::decode::run(job);
     }
     let Args {
         command,
@@ -114,31 +114,31 @@ pub fn main() -> std::process::ExitCode {
                 for invitation in &addresses {
                     println!("{}", invitation.url());
                 }
-                eprintln!("edualcd: or, on the other machine:");
+                eprintln!("wartend: or, on the other machine:");
                 for invitation in &addresses {
-                    eprintln!("  edualc --pair {} {short}", invitation.endpoint);
+                    eprintln!("  warten --pair {} {short}", invitation.endpoint);
                 }
                 let minutes = until
                     .duration_since(std::time::SystemTime::now())
                     .unwrap_or_default()
                     .as_secs()
                     .div_ceil(60);
-                eprintln!("edualcd: either pairs one window, within {minutes} minutes");
+                eprintln!("wartend: either pairs one window, within {minutes} minutes");
                 std::process::ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("edualcd: {error}");
+                eprintln!("wartend: {error}");
                 std::process::ExitCode::FAILURE
             }
         };
     }
     if listen.is_none() && !bluetooth {
-        return edualc_host::run(edualc_host::Options::default());
+        return warte_host::run(warte_host::Options::default());
     }
     match configure(listen.map(|listen| (listen, name)), bluetooth) {
-        Ok(options) => edualc_host::run(options),
+        Ok(options) => warte_host::run(options),
         Err(message) => {
-            eprintln!("edualcd: {message}");
+            eprintln!("wartend: {message}");
             std::process::ExitCode::FAILURE
         }
     }
@@ -154,14 +154,14 @@ fn default_listen() -> SocketAddr {
 fn configure(
     listen: Option<(SocketAddr, Option<String>)>,
     bluetooth: bool,
-) -> Result<edualc_host::Options, String> {
+) -> Result<warte_host::Options, String> {
     let cert_names = match &listen {
         Some((addr, name)) => certificate_names(addr.ip(), name.clone()),
         None => certificate_names(IpAddr::from([127, 0, 0, 1]), None),
     };
     let state = State::load(&cert_names).map_err(|error| error.to_string())?;
     let fingerprint = state.fingerprint();
-    let mut options = edualc_host::Options::default();
+    let mut options = warte_host::Options::default();
 
     if let Some((addr, name)) = listen {
         page_files()?;
@@ -179,7 +179,7 @@ fn configure(
             port: addr.port(),
         };
         eprintln!(
-            "edualcd: listening at https://{}/, certificate {fingerprint}; `edualcd --pair` \
+            "wartend: listening at https://{}/, certificate {fingerprint}; `wartend --pair` \
              prints an address to pair a window with",
             place.authority(),
         );
@@ -197,8 +197,8 @@ fn configure(
         let tls = ipc::tls::server(&state.certificate, &state.key)
             .map_err(|error| format!("its certificate doesn't serve: {error}"))?;
         eprintln!(
-            "edualcd: listening over Bluetooth at {address}, certificate {fingerprint}; \
-             `edualcd --pair` prints an address to pair a window with"
+            "wartend: listening over Bluetooth at {address}, certificate {fingerprint}; \
+             `wartend --pair` prints an address to pair a window with"
         );
         options.bluetooth = Some(net::BluetoothConfig { tls, fingerprint });
     }
@@ -234,7 +234,7 @@ fn page_files() -> Result<(), String> {
 /// Serves the demo over plain HTTP, as it runs nothing and holds no secret.
 fn serve_demo(listen: SocketAddr) -> std::process::ExitCode {
     if let Err(message) = page_files() {
-        eprintln!("edualcd: {message}");
+        eprintln!("wartend: {message}");
         return std::process::ExitCode::FAILURE;
     }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
@@ -243,16 +243,16 @@ fn serve_demo(listen: SocketAddr) -> std::process::ExitCode {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("edualcd: no runtime: {error}");
+            eprintln!("wartend: no runtime: {error}");
             return std::process::ExitCode::FAILURE;
         }
     };
-    eprintln!("edualcd: edualc's demo is at http://{listen}/");
+    eprintln!("wartend: Warte's demo is at http://{listen}/");
     let served = runtime.block_on(async move {
         let (lines, mut taken) = tokio::sync::mpsc::channel(8);
         tokio::spawn(async move {
             while let Some(line) = taken.recv().await {
-                tokio::spawn(edualc_host::demo::run(line));
+                tokio::spawn(warte_host::demo::run(line));
             }
         });
         let app =
@@ -262,7 +262,7 @@ fn serve_demo(listen: SocketAddr) -> std::process::ExitCode {
     match served {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("edualcd: couldn't serve the demo: {error}");
+            eprintln!("wartend: couldn't serve the demo: {error}");
             std::process::ExitCode::FAILURE
         }
     }

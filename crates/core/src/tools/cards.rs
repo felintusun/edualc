@@ -1,4 +1,4 @@
-//! Each tool's card: what Claude Code's tools, edualc's own and MCP tools show of a call.
+//! Each tool's card: what Claude Code's tools, Warte's own and MCP tools show of a call.
 
 use std::path::{Path, PathBuf};
 
@@ -230,8 +230,8 @@ pub(super) fn message(call: &Describing, view: &mut ToolView) {
     }
 }
 
-/// A message sent with edualc's messaging tool.
-pub(super) fn edualc_message(call: &Describing, view: &mut ToolView) {
+/// A message sent with Warte's messaging tool.
+pub(super) fn warte_message(call: &Describing, view: &mut ToolView) {
     view.summary_reads_as = Writing::Prose;
     if let Some(SendMessageInput { to, message }) = call.input() {
         view.title = format!("Message to {to}");
@@ -267,16 +267,16 @@ pub(super) fn mcp(call: &Describing, view: &mut ToolView) {
     }
 }
 
-/// edualc's listing of the sessions, shown as the MCP tool it is, as any other server's.
+/// Warte's listing of the sessions, shown as the MCP tool it is, as any other server's.
 pub(super) fn list_sessions(call: &Describing, view: &mut ToolView) {
     view.title = "list_sessions".to_owned();
-    view.summary = format!("edualc  {}", compact(call.input, 120));
+    view.summary = format!("warte  {}", compact(call.input, 120));
     if call.full {
         view.detail = pretty(call.input);
     }
 }
 
-/// Starting a new session with edualc's tool.
+/// Starting a new session with Warte's tool.
 pub(super) fn start_session(call: &Describing, view: &mut ToolView) {
     view.summary_reads_as = Writing::Prose;
     if let Some(StartSessionInput {

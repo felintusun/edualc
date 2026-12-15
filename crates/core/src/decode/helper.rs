@@ -176,7 +176,7 @@ pub fn run(job: Job) -> ExitCode {
     if let Err(error) = platform::confine() {
         // Nothing is read unconfined; the daemon sees the failure (stderr is for a person
         // running it by hand).
-        eprintln!("edualc {}: couldn't confine itself: {error}", job.as_ref());
+        eprintln!("Warte {}: couldn't confine itself: {error}", job.as_ref());
         return ExitCode::FAILURE;
     }
     let mut bytes = Vec::new();

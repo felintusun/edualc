@@ -214,7 +214,7 @@ export global Sessions {
     callback open-folder(string);
     // A session's folder in your editor, by the session's id.
     callback open-in-editor(string);
-    // Ends a session edualc's daemon runs, by its id.
+    // Ends a session Warte's daemon runs, by its id.
     callback end(string);
     // Unfolds or folds older earlier sessions in the project list.
     callback toggle-older;
@@ -464,12 +464,12 @@ export global Side {
 
 // Where the shell is (Projects / project / session) and the data for the start and project pages.
 export global Nav {
-    // The name the window paired with edualcd's machine as; empty on that machine itself.
+    // The name the window paired with wartend's machine as; empty on that machine itself.
     in property <string> machine;
     // The paired machine has colours of its own, chosen in this window.
     in property <bool> machine-look;
     callback use-usual-look;
-    // What edualcd refused, or what failed with no conversation open, shown a moment in the
+    // What wartend refused, or what failed with no conversation open, shown a moment in the
     // top bar.
     in property <string> notice;
     callback dismiss-notice;
@@ -518,7 +518,7 @@ export global Nav {
     callback toggle-pin-project(string);
     callback toggle-hide-project(string);
     callback remove-project(string);
-    // Takes a session off the open ones by its id, ending its process if edualc runs it.
+    // Takes a session off the open ones by its id, ending its process if Warte runs it.
     callback close-session(string);
     callback set-project-sort(ProjectSort);
     callback toggle-show-hidden-projects;
@@ -604,7 +604,7 @@ export global Preferences {
     // the desktop's, or Japanese).
     in property <HanLanguage> han-language;
     callback choose-han-language(HanLanguage);
-    // The sessions edualc's daemon runs, in every window; a shutdown ends them all.
+    // The sessions Warte's daemon runs, in every window; a shutdown ends them all.
     in property <int> running-sessions;
     callback shut-down;
     // Whether the desktop's keyring keeps an Anthropic API key for Claude Code sessions, and
@@ -617,7 +617,7 @@ export global Preferences {
     in property <string> new-projects-in;
     callback set-new-projects-in(string);
     callback browse-new-projects-in;
-    // Settings' Doctor: what edualcd finds on its machine, and the editors this window finds.
+    // Settings' Doctor: what wartend finds on its machine, and the editors this window finds.
     in property <bool> doctor-loading;
     in property <string> doctor-daemon;
     in property <[DoctorRow]> doctor-programs;
@@ -629,7 +629,7 @@ export global Preferences {
     in property <bool> can-open-config;
     callback load-doctor;
     callback open-config;
-    // The devices paired with edualcd, and why edualcd doesn't list them or didn't forget one.
+    // The devices paired with wartend, and why wartend doesn't list them or didn't forget one.
     in property <bool> devices-loading;
     in property <[DeviceRow]> devices;
     in property <string> devices-note;

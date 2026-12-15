@@ -6,7 +6,6 @@ use std::time::SystemTime;
 
 use crate::agent;
 use crate::call::{self, AcpOption, AcpOptionKind};
-use crate::edualc_tool::EdualcTool;
 use crate::external::wire::{
     self, ContentBlock, DENIED_STOP, IncomingRequest, PermissionResult, PermissionUpdate, Reply,
     TaskId, ToolInput, ToolName, UserContent,
@@ -19,6 +18,7 @@ use crate::ipc::{
 use crate::present::{pending_approval_for_acp, pending_approval_for_control};
 use crate::provider::Backend;
 use crate::tools;
+use crate::warte_tool::WarteTool;
 
 use super::MAX_PENDING;
 
@@ -433,7 +433,7 @@ impl Pending {
                         true,
                     ),
                     ApprovalDecision::Reject => {
-                        let incoming = *tool_name == ToolName::Edualc(EdualcTool::IncomingMessage);
+                        let incoming = *tool_name == ToolName::Warte(WarteTool::IncomingMessage);
                         let (message, interrupt) = if incoming {
                             ("The user turned the message down.".to_owned(), false)
                         } else {
@@ -578,7 +578,7 @@ pub(super) fn request_summary(request: &IncomingRequest, cwd: &Path) -> String {
         | wire::ToolName::TodoWrite
         | wire::ToolName::Skill
         | wire::ToolName::SendMessage
-        | wire::ToolName::Edualc(_)
+        | wire::ToolName::Warte(_)
         | wire::ToolName::Other(_) => {
             if !description.trim().is_empty() {
                 description.clone()

@@ -50,7 +50,7 @@ mod tests {
 
     #[test]
     fn a_file_is_replaced_whole() {
-        let dir = std::env::temp_dir().join(format!("edualc-replace-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-replace-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch folder");
         let path = dir.join("kept.json");
         std::fs::write(&path, "old").expect("written");

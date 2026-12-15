@@ -74,7 +74,7 @@ pub(crate) fn confine_to_model_dir(model_dir: &Path) -> Result<(), Error> {
 }
 
 /// Builds a seccomp BPF denylist blocking socket/network creation (including Unix domain sockets
-/// to D-Bus or `edualcd.sock` and UDP), `execve`/`execveat`, `memfd_create`, `ptrace`, and
+/// to D-Bus or `wartend.sock` and UDP), `execve`/`execveat`, `memfd_create`, `ptrace`, and
 /// `io_uring_setup`, while permitting Candle's thread pool and stdio.
 #[cfg(target_os = "linux")]
 fn network_and_exec_denylist() -> Result<seccompiler::BpfProgram, Error> {

@@ -176,7 +176,7 @@ pub enum Output {
 }
 
 impl Output {
-    /// Decodes a serialized [`Event`] emitted by `edualcd` or the demo driver.
+    /// Decodes a serialized [`Event`] emitted by `wartend` or the demo driver.
     pub fn of_line(line: String) -> Self {
         match serde_json::from_str::<Event>(&line) {
             Ok(event) => Self::Event(event),
@@ -200,7 +200,7 @@ pub enum Lost {
 pub enum Error {
     #[error("couldn't encode a command for the session: {0}")]
     Encode(#[source] serde_json::Error),
-    #[error("lost the edualc daemon")]
+    #[error("lost the Warte daemon")]
     Lost,
 }
 

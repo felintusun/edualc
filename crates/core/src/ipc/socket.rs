@@ -26,9 +26,9 @@ use super::{Deframer, Error, PROTOCOL, frame};
 /// Connections waiting to be taken.
 const BACKLOG: i32 = 8;
 
-const FOLDER: &str = "edualc";
-const SOCKET: &str = "edualcd.sock";
-const LOCK: &str = "edualcd.lock";
+const FOLDER: &str = "warte";
+const SOCKET: &str = "wartend.sock";
+const LOCK: &str = "wartend.lock";
 
 /// Returns the user's private runtime folder (`$XDG_RUNTIME_DIR` on Linux, `$TMPDIR` on macOS).
 pub fn runtime_dir() -> Option<PathBuf> {
@@ -43,17 +43,17 @@ pub struct Folder {
 }
 
 impl Folder {
-    /// Opens `$XDG_RUNTIME_DIR/edualc/protocol-<PROTOCOL>`, made if it isn't there and checked
+    /// Opens `$XDG_RUNTIME_DIR/warte/protocol-<PROTOCOL>`, made if it isn't there and checked
     /// to be yours alone. Each protocol has a folder of its own, so a daemon of an earlier build
     /// runs on beside this build's until its sessions end, instead of keeping its windows out.
     pub fn open() -> Result<Self, Error> {
         let runtime = platform::runtime_dir().ok_or(Error::NoRuntimeDir)?;
         let runtime_fd = open_folder(rustix::fs::CWD, &runtime, &runtime)?;
-        let edualc = runtime.join(FOLDER);
-        let edualc_fd = made_folder(&runtime_fd, FOLDER, &edualc)?;
+        let warte = runtime.join(FOLDER);
+        let warte_fd = made_folder(&runtime_fd, FOLDER, &warte)?;
         let name = format!("protocol-{PROTOCOL}");
-        let path = edualc.join(&name);
-        let fd = made_folder(&edualc_fd, &name, &path)?;
+        let path = warte.join(&name);
+        let fd = made_folder(&warte_fd, &name, &path)?;
         Ok(Self { fd, path })
     }
 
@@ -61,9 +61,9 @@ impl Folder {
     pub fn log_file(&self) -> Result<std::fs::File, Error> {
         let flags =
             OFlags::CREATE | OFlags::TRUNC | OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let fd = rustix::fs::openat(&self.fd, "edualcd.log", flags, Mode::RUSR | Mode::WUSR)
+        let fd = rustix::fs::openat(&self.fd, "wartend.log", flags, Mode::RUSR | Mode::WUSR)
             .map_err(|source| Error::Open {
-                path: self.path.join("edualcd.log"),
+                path: self.path.join("wartend.log"),
                 source,
             })?;
         Ok(std::fs::File::from(fd))
@@ -200,9 +200,9 @@ fn check_window(fd: impl AsFd) -> Result<(), Error> {
     }
 }
 
-/// edualc's programs, by their names, installed side by side. Each is a window to a daemon that
-/// is the other: `edualcd --pair` asks `edualc --daemon` as `edualc` asks `edualcd`.
-const PROGRAMS: &[&str] = &["edualc", "edualcd"];
+/// Warte's programs, by their names, installed side by side. Each is a window to a daemon that
+/// is the other: `wartend --pair` asks `warten --daemon` as `warten` asks `wartend`.
+const PROGRAMS: &[&str] = &["warten", "wartend"];
 
 /// Returns whether `theirs` is a window of the daemon that is `ours`: one of the programs
 /// installed beside it, in a package or a build's `target/`, or the daemon's own. The kernel's
@@ -290,7 +290,7 @@ pub type Reading = tokio::net::unix::OwnedReadHalf;
 pub type Writing = tokio::net::unix::OwnedWriteHalf;
 
 impl AsyncChannel {
-    /// Accepts the next peer of `listener` and checks that it is your edualc.
+    /// Accepts the next peer of `listener` and checks that it is your Warte.
     pub async fn accept(listener: &tokio::net::UnixListener) -> Result<Self, Error> {
         let (stream, _) = listener.accept().await.map_err(Error::Io)?;
         check_window(&stream)?;
@@ -345,9 +345,9 @@ mod tests {
     use super::*;
     use crate::ipc::{FromDaemon, MAX_FRAME, MAX_MESSAGE, ToDaemon};
 
-    /// A private folder of the test's own, standing in for `$XDG_RUNTIME_DIR/edualc`.
+    /// A private folder of the test's own, standing in for `$XDG_RUNTIME_DIR/warte`.
     fn scratch(name: &str) -> Folder {
-        let path = std::env::temp_dir().join(format!("edualc-ipc-{name}-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("warte-ipc-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&path).expect("a scratch folder");
         let fd = open_folder(rustix::fs::CWD, &path, &path).expect("our own folder");
         Folder { fd, path }
@@ -355,10 +355,10 @@ mod tests {
 
     #[test]
     fn a_window_is_the_program_beside_the_daemon() {
-        let daemon = Path::new("/home/someone/edualc/target/release/edualcd");
-        let window = Path::new("/home/someone/edualc/target/release/edualc");
-        let replaced = Path::new("/home/someone/edualc/target/release/edualc (deleted)");
-        let daemon_replaced = Path::new("/home/someone/edualc/target/release/edualcd (deleted)");
+        let daemon = Path::new("/home/someone/warte/target/release/wartend");
+        let window = Path::new("/home/someone/warte/target/release/warten");
+        let replaced = Path::new("/home/someone/warte/target/release/warten (deleted)");
+        let daemon_replaced = Path::new("/home/someone/warte/target/release/wartend (deleted)");
         assert!(is_window_of(window, daemon));
         assert!(is_window_of(replaced, daemon));
         assert!(is_window_of(window, daemon_replaced));
@@ -368,16 +368,16 @@ mod tests {
         );
         assert!(
             is_window_of(daemon, window),
-            "edualcd asks a daemon that runs as `edualc --daemon`"
+            "wartend asks a daemon that runs as `warten --daemon`"
         );
         assert!(!is_window_of(Path::new("/usr/bin/python3"), daemon));
         assert!(!is_window_of(
-            Path::new("/home/someone/edualc/target/debug/edualc"),
+            Path::new("/home/someone/warte/target/debug/warten"),
             daemon
         ));
         assert!(!is_window_of(
-            Path::new("/usr/bin/edualc"),
-            Path::new("/usr/lib/edualc/edualcd")
+            Path::new("/usr/bin/warten"),
+            Path::new("/usr/lib/warte/wartend")
         ));
     }
 
@@ -571,7 +571,7 @@ mod tests {
 
     #[test]
     fn a_folder_open_to_others_is_closed_and_a_link_refused() {
-        let path = std::env::temp_dir().join(format!("edualc-ipc-mode-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("warte-ipc-mode-{}", std::process::id()));
         std::fs::create_dir_all(&path).expect("a folder");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o777)).expect("opened");
         open_folder(rustix::fs::CWD, &path, &path).expect("ours, closed again");

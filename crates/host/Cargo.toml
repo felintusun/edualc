@@ -1,6 +1,6 @@
 [package]
-name = "edualc-host"
-description = "edualc's daemon: runs Claude Code, agy and opencode for the windows, reads their files for them, does what the desktop is asked"
+name = "warte-host"
+description = "Warte's daemon: runs Claude Code, agy and opencode for the windows, reads their files for them, does what the desktop is asked"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-edualc-core = { workspace = true, features = ["demo"] }
+warte-core = { workspace = true, features = ["demo"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -33,7 +33,7 @@ getrandom.workspace = true
 subtle.workspace = true
 # An ACP session's adapter's command line.
 clap.workspace = true
-# The agents edualc runs through ACP, named by their variants.
+# The agents Warte runs through ACP, named by their variants.
 strum = { version = "0.28", features = ["derive"] }
 # A program's own settings file, read with its comments, and changed where a key is and otherwise
 # left as written: its order, formatting and comments.

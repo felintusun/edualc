@@ -280,7 +280,7 @@ impl SpeechLanguage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TtsEngine {
-    /// Built-in sandboxed Candle Kokoro-82M helper (`edualc-speech`), pure Rust (no espeak).
+    /// Built-in sandboxed Candle Kokoro-82M helper (`warte-speech`), pure Rust (no espeak).
     Candle,
     /// Speech Dispatcher (`spd-say`) on Linux.
     SpdSay,
@@ -338,7 +338,7 @@ impl TtsEngine {
     #[cfg(not(target_arch = "wasm32"))]
     fn launchers(self) -> &'static [&'static str] {
         match self {
-            Self::Candle => &["edualc-speech"],
+            Self::Candle => &["warte-speech"],
             Self::SpdSay => &["spd-say"],
             Self::EspeakNg => &["espeak-ng"],
             Self::Espeak => &["espeak"],
@@ -380,19 +380,19 @@ impl TtsEngine {
     }
 }
 
-/// Finds `edualc-speech` beside this executable (preferring a sibling release build during
+/// Finds `warte-speech` beside this executable (preferring a sibling release build during
 /// development) or on `path`.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn find_speech_helper(path: &std::ffi::OsStr) -> Option<PathBuf> {
     let exe_name = if cfg!(windows) {
-        "edualc-speech.exe"
+        "warte-speech.exe"
     } else {
-        "edualc-speech"
+        "warte-speech"
     };
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        // When running `target/debug/edualc`, prefer `target/release/edualc-speech` if built.
+        // When running `target/debug/warten`, prefer `target/release/warte-speech` if built.
         if dir.file_name() == Some(std::ffi::OsStr::new("debug"))
             && let Some(target_dir) = dir.parent()
         {
@@ -406,7 +406,7 @@ pub(crate) fn find_speech_helper(path: &std::ffi::OsStr) -> Option<PathBuf> {
             return Some(sibling);
         }
     }
-    crate::on_path::find_in(path, std::ffi::OsStr::new("edualc-speech"))
+    crate::on_path::find_in(path, std::ffi::OsStr::new("warte-speech"))
 }
 
 /// Strips fenced code blocks and Markdown syntax from `markdown`, returning prose suitable for
@@ -760,7 +760,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn finds_tts_engines_on_path() {
-        let folder = std::env::temp_dir().join(format!("edualc-tts-found-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("warte-tts-found-{}", std::process::id()));
         if folder.exists() {
             std::fs::remove_dir_all(&folder).expect("stale temp folder");
         }

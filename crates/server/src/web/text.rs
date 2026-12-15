@@ -2,9 +2,9 @@
 //! text, never taken as markup.
 
 use dioxus::prelude::*;
-use edualc_core::present::Styled;
-use edualc_core::present::model::{BlockKind, CjkChars, MdBlock};
 use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd};
+use warte_core::present::Styled;
+use warte_core::present::model::{BlockKind, CjkChars, MdBlock};
 
 /// Inline Markdown as HTML, safe to set as a node's inner HTML.
 pub fn markdown_html(source: &str) -> String {
@@ -17,7 +17,7 @@ pub fn markdown_html(source: &str) -> String {
         Event::Start(Tag::Link { dest_url, .. }) => {
             let mut href = String::new();
             // A link that may not open, or whose address didn't escape, shows as text.
-            let opens = edualc_core::desktop::is_web_link(&dest_url)
+            let opens = warte_core::desktop::is_web_link(&dest_url)
                 && pulldown_cmark_escape::escape_href(&mut href, &dest_url).is_ok();
             links_open.push(opens);
             if opens {
@@ -57,7 +57,7 @@ pub fn markdown_html(source: &str) -> String {
 /// Returns the `lang` attribute a text's CJK characters ask for, so that the browser picks
 /// their glyphs.
 pub fn lang(cjk: &CjkChars) -> &'static str {
-    use edualc_core::present::model::Cjk;
+    use warte_core::present::model::Cjk;
     match cjk.language {
         Cjk::None => "",
         Cjk::Japanese => "ja",

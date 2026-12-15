@@ -55,10 +55,10 @@ pub enum Error {
     #[error("the other side hung up")]
     Closed,
     #[cfg(unix)]
-    #[error("a peer that isn't this user's edualc (uid {uid}, pid {pid})")]
+    #[error("a peer that isn't this user's Warte (uid {uid}, pid {pid})")]
     Stranger { uid: u32, pid: i32 },
     #[cfg(windows)]
-    #[error("a peer that isn't this user's edualc (pid {pid})")]
+    #[error("a peer that isn't this user's Warte (pid {pid})")]
     Stranger { pid: u32 },
 }
 

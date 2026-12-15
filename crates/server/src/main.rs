@@ -1,4 +1,4 @@
-//! `edualcd`: edualc's daemon, with `--listen` also the server of the page; built with the
+//! `wartend`: Warte's daemon, with `--listen` also the server of the page; built with the
 //! `mobile` feature, the Android app.
 
 #[cfg(feature = "server")]

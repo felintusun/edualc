@@ -1,9 +1,9 @@
 name: CI images
 # Builds ci/Containerfile's images and pushes them to GitHub's container registry as
-# ghcr.io/<owner>/edualc-ci:<image>, for amd64 and arm64 (Arch: amd64 only). The other workflows
+# ghcr.io/<owner>/warte-ci:<image>, for amd64 and arm64 (Arch: amd64 only). The other workflows
 # use them by digest (`nu ci/images.nu ref <image>`); this run's summary lists the new digests,
 # each with a provenance attestation (`gh attestation verify oci://<image>@<digest> -R
-# felintusun/edualc`). Runs when the Containerfile changes on main (Dependabot updates its base
+# felintusun/warte`). Runs when the Containerfile changes on main (Dependabot updates its base
 # images), and by hand.
 on:
   push:
@@ -45,7 +45,7 @@ jobs:
         run: |
           set -eu
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          repository="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/edualc-ci"
+          repository="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/warte-ci"
           for image in $IMAGES; do
             tag="$repository:$image-$ARCH-$GITHUB_SHA"
             docker build --target "$image" --tag "$tag" \
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -eu
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          repository="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/edualc-ci"
+          repository="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/warte-ci"
           echo "repository=$repository" >> "$GITHUB_OUTPUT"
           for image in debian fedora arch; do
             set -- "$repository:$image-amd64-$GITHUB_SHA"

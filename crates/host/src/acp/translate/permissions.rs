@@ -4,10 +4,10 @@ use serde_json::Value;
 
 use crate::agent::Event;
 use crate::call::{AcpOption, Call, OptionId};
-use crate::edualc_tool::EdualcTool;
 use crate::external::acp::{self, OptionKind, PermissionAsked};
 use crate::external::wire::{self, IncomingRequest, Rule, RuleDestination, Suggestion, ToolName};
 use crate::ids::{RequestId, ToolUseId};
+use crate::warte_tool::WarteTool;
 
 use super::calls::{Entry, drawn, merged};
 use super::{Effect, Translator};
@@ -183,11 +183,11 @@ impl Translator {
                 return effects;
             }
         };
-        // The agent asks before every MCP tool, in every mode. edualc's own go without asking,
+        // The agent asks before every MCP tool, in every mode. Warte's own go without asking,
         // as a Claude Code session's messages do.
         if matches!(
             name,
-            ToolName::Edualc(EdualcTool::SendMessage | EdualcTool::ListSessions)
+            ToolName::Warte(WarteTool::SendMessage | WarteTool::ListSessions)
         ) {
             let outcome = outcome_of(&asked.options, OptionKind::AllowOnce);
             effects.push(Self::answer(
@@ -198,7 +198,7 @@ impl Translator {
         }
         // Starting another session is always approved one at a time, never remembered for the
         // session.
-        let permission_suggestions = (name != ToolName::Edualc(EdualcTool::StartSession)
+        let permission_suggestions = (name != ToolName::Warte(WarteTool::StartSession)
             && asked
                 .options
                 .iter()
@@ -240,7 +240,7 @@ impl Translator {
     }
 }
 
-/// The window's answer to a permission request, as edualc acts on it.
+/// The window's answer to a permission request, as Warte acts on it.
 enum Verdict {
     Allow {
         always: bool,

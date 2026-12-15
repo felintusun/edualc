@@ -139,7 +139,7 @@ impl Inbox {
             messaging_socket_path: socket.clone(),
             started_at: Some(now_ms),
             version: Some(format!(
-                "edualc-{} {}",
+                "warte-{} {}",
                 agent.program(),
                 env!("CARGO_PKG_VERSION")
             )),
@@ -395,7 +395,7 @@ async fn read_posted(
             Ok(InboxLine::User { message }) => message,
             Ok(InboxLine::Auth { .. } | InboxLine::Other) => continue,
             Err(error) => {
-                tracing::warn!(%error, "a posted line edualc can't read: dropped");
+                tracing::warn!(%error, "a posted line Warte can't read: dropped");
                 continue;
             }
         };
@@ -458,7 +458,7 @@ mod tests {
     async fn a_message_posted_by_name_reaches_the_inbox_from_a_verified_sender() {
         use super::super::outbox::{self, Job, Outcome, PermissionClass, Places, SendArguments};
 
-        let scratch = std::env::temp_dir().join(format!("edualc-inbox-{}", std::process::id()));
+        let scratch = std::env::temp_dir().join(format!("warte-inbox-{}", std::process::id()));
         let claude = ClaudeHome::moved_to(scratch.clone());
         let session = |id: &str| SessionId::try_from(id.to_owned()).expect("an id");
         let cwd = Path::new(r"C:\work\project");
@@ -526,7 +526,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn ensure_owned_folder_refuses_symlinks_and_tightens_permissions() {
-        let dir = std::env::temp_dir().join(format!("edualc-inbox-priv-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-inbox-priv-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).expect("old scratch removed");
         }

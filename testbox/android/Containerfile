@@ -1,10 +1,10 @@
-# edualc's Android app on an emulator, driven by testbox/android/driver. The image keeps only
+# Warte's Android app on an emulator, driven by testbox/android/driver. The image keeps only
 # what runs: the emulator, its system image and AVD, adb, the app's APK and the driver. The build
 # context is the repository (.containerignore leaves out its build output):
 #
-#   podman build -t edualc-testbox-android -f testbox/android/Containerfile .
+#   podman build -t warte-testbox-android -f testbox/android/Containerfile .
 #
-# `just android-testbox` builds it and runs it against an edualcd of its own.
+# `just android-testbox` builds it and runs it against a wartend of its own.
 
 # The SDK on Debian's JDK 21, as dx's Gradle project (dioxus-cli 0.7.12: Android Gradle plugin
 # 8.7.0, compile and target SDK 34) and the NDK want them.
@@ -55,16 +55,16 @@ COPY . .
 RUN --mount=type=cache,target=/root/.cargo/registry \
     --mount=type=cache,target=/root/.gradle \
     --mount=type=cache,target=/src/target \
-    dx build --locked --android -p edualc-server --features mobile --target x86_64-linux-android \
+    dx build --locked --android -p warte-server --features mobile --target x86_64-linux-android \
     && mkdir -p /opt/testbox \
-    && find target/dx -name '*.apk' -path '*debug*' -exec cp {} /opt/testbox/edualc.apk \; \
-    && test -f /opt/testbox/edualc.apk
+    && find target/dx -name '*.apk' -path '*debug*' -exec cp {} /opt/testbox/warte.apk \; \
+    && test -f /opt/testbox/warte.apk
 
 FROM rust AS driver
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/root/.cargo/registry \
-    --mount=type=cache,target=/src/target,id=edualc-testbox-driver \
+    --mount=type=cache,target=/src/target,id=warte-testbox-driver \
     cargo build --release --locked -p testbox-android \
     && cp target/release/testbox-android /usr/local/bin/
 
@@ -95,6 +95,6 @@ COPY --from=emulator /opt/android-sdk/emulator /opt/android-sdk/emulator
 COPY --from=emulator /opt/android-sdk/system-images /opt/android-sdk/system-images
 COPY --from=emulator /opt/android-sdk/platform-tools /opt/android-sdk/platform-tools
 COPY --from=emulator /root/.android /root/.android
-COPY --from=app /opt/testbox/edualc.apk /opt/testbox/edualc.apk
+COPY --from=app /opt/testbox/warte.apk /opt/testbox/warte.apk
 COPY --from=driver /usr/local/bin/testbox-android /usr/local/bin/testbox-android
 ENTRYPOINT ["testbox-android"]

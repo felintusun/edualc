@@ -3,7 +3,7 @@ language: Rust
 severity: error
 message: "State shared between tasks or threads (a reference count, a lock, a semaphore, a cell, a lazy or mutable static, a thread-local): give it one owner and send it messages"
 note: "A reference count shares its value as much as a lock does, so Arc, Rc and Weak are matched too. Atomics are not matched: whether one fits is left to judgement. The one exception is an item that carries `#[expect(clippy::disallowed_types, reason = \"…\")]`, the same exception as clippy's, with its reason: where a library asks for the type (rustls takes its configuration behind an Arc), at the item that builds it and nowhere else. `no-shared-state-escape` refuses every other suppression of this rule."
-# edualc's change to the harness's rule: its crates sit one folder down, edualc's at the root.
+# Warte's change to the harness's rule: its crates sit one folder down, Warte's at the root.
 files:
   - "**/src/**"
 utils:

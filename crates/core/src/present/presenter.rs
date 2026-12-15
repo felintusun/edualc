@@ -706,7 +706,7 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.devices_loading = true;
     }
 
-    /// Shows the devices paired with edualcd, or why edualcd doesn't list them.
+    /// Shows the devices paired with wartend, or why wartend doesn't list them.
     pub(crate) fn set_devices(
         &mut self,
         devices: Result<&[crate::ipc::Device], &impl std::fmt::Display>,
@@ -730,12 +730,12 @@ impl<F: Frontend> Presenter<F> {
         }
     }
 
-    /// Shows why edualcd didn't do what was asked of the devices.
+    /// Shows why wartend didn't do what was asked of the devices.
     pub(crate) fn set_devices_note(&mut self, failure: &crate::ipc::ActFailure) {
         self.preferences.devices_note = capitalized(&failure.to_string());
     }
 
-    /// Shows what edualcd finds, and the known editors and speech tools as found on this
+    /// Shows what wartend finds, and the known editors and speech tools as found on this
     /// window's PATH.
     pub(crate) fn set_doctor(
         &mut self,
@@ -811,7 +811,7 @@ impl<F: Frontend> Presenter<F> {
                     return model::DoctorRow {
                         label: engine.name().to_owned(),
                         value: format!(
-                            "{} (missing weights — run `edualc-speech download`)",
+                            "{} (missing weights — run `warte-speech download`)",
                             path.display()
                         ),
                         found: false,
@@ -834,7 +834,7 @@ impl<F: Frontend> Presenter<F> {
                     return model::DoctorRow {
                         label: engine.name().to_owned(),
                         value: format!(
-                            "{} (missing weights — run `edualc-speech download`)",
+                            "{} (missing weights — run `warte-speech download`)",
                             path.display()
                         ),
                         found: false,
@@ -1280,7 +1280,7 @@ impl<F: Frontend> Presenter<F> {
         delete_problem: Option<&str>,
         filtered: bool,
     ) {
-        // Only a window on edualcd's machine deletes sessions: another names the machine.
+        // Only a window on wartend's machine deletes sessions: another names the machine.
         let deletes_here = self.nav.machine.is_empty();
         let items: Vec<SessionRow> = rows
             .iter()
@@ -1330,7 +1330,7 @@ impl<F: Frontend> Presenter<F> {
             .clone_into(&mut sessions.delete_problem);
     }
 
-    /// Names the machine whose edualcd the window reaches; empty for the window's own.
+    /// Names the machine whose wartend the window reaches; empty for the window's own.
     pub(crate) fn set_machine(&mut self, name: &str) {
         name.clone_into(&mut self.nav.machine);
     }
@@ -1437,7 +1437,7 @@ fn session_row(row: &sidebar::Row) -> SessionRow {
             worktree: running.worktree.as_deref().unwrap_or_default().into(),
             agents: index_for_slint(running.agents),
             program: program_shown(running.program),
-            can_end: running.run_by == sidebar::RunBy::Edualc,
+            can_end: running.run_by == sidebar::RunBy::Warte,
             ..SessionRow::default()
         },
         sidebar::Row::Earlier(earlier) => SessionRow {
@@ -1493,8 +1493,8 @@ fn running_detail(running: &sidebar::Running) -> String {
 
 /// Returns an error's text as a line of its own begins: with a capital.
 fn capitalized(text: &str) -> String {
-    // edualc and edualcd are written in lower case, at a sentence's start too.
-    if text.starts_with("edualc") {
+    // warten and wartend are written in lower case, at a sentence's start too.
+    if text.starts_with("warten") {
         return text.to_owned();
     }
     let mut chars = text.chars();
@@ -1581,7 +1581,7 @@ fn row_of(entries: &[Entry], index: usize) -> usize {
 #[cfg(not(target_arch = "wasm32"))]
 fn candle_kokoro_weights_present() -> bool {
     dirs::data_local_dir().is_some_and(|base| {
-        base.join("edualc/models/kokoro-82m/kokoro-v1_0.pth")
+        base.join("warte/models/kokoro-82m/kokoro-v1_0.pth")
             .is_file()
     })
 }
@@ -1594,10 +1594,10 @@ fn candle_kokoro_weights_present() -> bool {
 #[cfg(not(target_arch = "wasm32"))]
 fn candle_whisper_weights_present() -> bool {
     dirs::data_local_dir().is_some_and(|base| {
-        base.join("edualc/models/whisper-small/model.safetensors")
+        base.join("warte/models/whisper-small/model.safetensors")
             .is_file()
             || base
-                .join("edualc/models/whisper-base/model.safetensors")
+                .join("warte/models/whisper-base/model.safetensors")
                 .is_file()
     })
 }
@@ -2119,8 +2119,8 @@ mod tests {
             .expect("session id");
         let built = overview::Built {
             cards: vec![overview::Card {
-                path: std::path::PathBuf::from("/code/edualc"),
-                name: "edualc".to_owned(),
+                path: std::path::PathBuf::from("/code/warte"),
+                name: "warte".to_owned(),
                 modified: None,
                 needs_you: 1,
                 running: 1,
@@ -2139,8 +2139,8 @@ mod tests {
             }],
             waiting: vec![overview::WaitingItem {
                 opens: overview::SessionRef::Session(id.clone()),
-                project_path: std::path::PathBuf::from("/code/edualc"),
-                project_name: "edualc".to_owned(),
+                project_path: std::path::PathBuf::from("/code/warte"),
+                project_name: "warte".to_owned(),
                 session_title: "Fix shell".to_owned(),
                 question: "Run tests?".to_owned(),
                 since: None,
@@ -2151,7 +2151,7 @@ mod tests {
             open: Vec::new(),
         };
 
-        presenter.render_nav(PlaceView::Project, "edualc", "/code/edualc", "", true);
+        presenter.render_nav(PlaceView::Project, "warte", "/code/warte", "", true);
         presenter.render_overview(&built, Some(&id), OverviewView::default());
         presenter.flush();
         presenter.flush();

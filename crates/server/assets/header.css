@@ -46,7 +46,7 @@
     color: var(--warning-text); font-size: var(--small); white-space: nowrap;
 }
 
-/* edualc's heron, in Claude's colour. About once a minute, for a second or so, it looks over its
+/* Warte's heron, in Claude's colour. About once a minute, for a second or so, it looks over its
    shoulder, preens or flaps its wings, in turn: 61 s, 83 s and 47 s apart. */
 .heron-mark {
     width: 24px; height: 24px; flex: none; background: var(--agent);

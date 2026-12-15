@@ -17,7 +17,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# The checks run as `just check` runs them locally, in edualc's Arch CI image (ci/Containerfile,
+# The checks run as `just check` runs them locally, in Warte's Arch CI image (ci/Containerfile,
 # pinned by digest; `just in-image arch <recipe>` runs one there with podman). The Rust toolchain
 # is rust-toolchain.toml's.
 jobs:
@@ -25,7 +25,7 @@ jobs:
     name: Formatting and lints
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/edualc-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
     permissions:
       contents: read
     steps:
@@ -61,16 +61,16 @@ jobs:
       # rust-toolchain.toml's
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # The image decoder's tests confine a helper as edualc starts it, with nothing open but the
+      # The image decoder's tests confine a helper as Warte starts it, with nothing open but the
       # standard streams; it refuses to run with more. A step here inherits one more descriptor,
       # so the tests run with everything past the standard streams closed (as `just test` does).
       - run: >-
           python3 -c 'import os, sys; os.closerange(3, os.sysconf("SC_OPEN_MAX"));
           os.execvp(sys.argv[1], sys.argv[1:])' cargo test --locked
-      # edualc-speech isn't a default member: built alone, for its audio preparation's tests.
-      - run: cargo test --locked -p edualc-speech
+      # warte-speech isn't a default member: built alone, for its audio preparation's tests.
+      - run: cargo test --locked -p warte-speech
 
-  # The window and edualcd as Windows builds them, with MSVC (rustup's default there). The rules
+  # The window and wartend as Windows builds them, with MSVC (rustup's default there). The rules
   # and formatting are the same on every system, so the lint job checks them once.
   windows:
     name: Windows
@@ -85,10 +85,10 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo clippy --locked -p edualc-server --features server --bin edualcd -- -D warnings
+      - run: cargo clippy --locked -p warte-server --features server --bin wartend -- -D warnings
       - run: cargo test --locked
 
-  # The window and edualcd as macOS builds them.
+  # The window and wartend as macOS builds them.
   macos:
     name: macOS
     runs-on: macos-15
@@ -102,12 +102,12 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo clippy --locked -p edualc-server --features server --bin edualcd -- -D warnings
+      - run: cargo clippy --locked -p warte-server --features server --bin wartend -- -D warnings
       - run: >-
           python3 -c 'import os, sys; os.closerange(3, os.sysconf("SC_OPEN_MAX"));
           os.execvp(sys.argv[1], sys.argv[1:])' cargo test --locked
 
-  # The page, bundled as a package holds it. dx isn't in edualc's CI images, so it is installed
+  # The page, bundled as a package holds it. dx isn't in Warte's CI images, so it is installed
   # here (at the version Cargo.lock's dioxus is).
   page:
     name: The page
@@ -122,10 +122,10 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo install --locked dioxus-cli@0.7.10
-      - run: dx bundle --locked -p edualc-server --fullstack @client --platform web --profile web @server --platform server --release
-      - run: test -s target/dx/edualcd/release/web/public/index.html
+      - run: dx bundle --locked -p warte-server --fullstack @client --platform web --profile web @server --platform server --release
+      - run: test -s target/dx/wartend/release/web/public/index.html
 
-  # The Android app (edualc-server's `mobile` feature), as phones run it (aarch64). The runner's
+  # The Android app (warte-server's `mobile` feature), as phones run it (aarch64). The runner's
   # NDK compiles what is C in it (ring). Built with dx and tried in an emulator by hand (README).
   android:
     name: The Android app
@@ -145,14 +145,14 @@ jobs:
           ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android="$ndk/aarch64-linux-android26-clang"
           export AR_aarch64_linux_android="$ndk/llvm-ar"
-          cargo clippy --locked --target aarch64-linux-android -p edualc-core -p edualc-server \
-            --features edualc-server/mobile -- -D warnings
+          cargo clippy --locked --target aarch64-linux-android -p warte-core -p warte-server \
+            --features warte-server/mobile -- -D warnings
 
   deny:
     name: cargo deny
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/edualc-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
     permissions:
       contents: read
     steps:
@@ -166,7 +166,7 @@ jobs:
     name: cargo audit
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/edualc-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
     permissions:
       contents: read
     steps:
@@ -181,7 +181,7 @@ jobs:
     name: Workflow security (zizmor)
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/edualc-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:156a70bc1b8f5ef2b5f9d9e25be1d0620a9d79eab78693c156f23a2d0e615b43
     permissions:
       contents: read
     steps:

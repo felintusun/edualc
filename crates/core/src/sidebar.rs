@@ -31,7 +31,7 @@ pub struct Listing<'a> {
     pub own: Option<Own<'a>>,
     /// What other Claude Code processes run, in any folder.
     pub live: &'a [LiveSession],
-    /// What edualc's daemon runs: it alone knows what each signed in with. Claude Code and
+    /// What Warte's daemon runs: it alone knows what each signed in with. Claude Code and
     /// agy's adapter write a record of each, so these are among `live` too, once it is written.
     pub hosted: &'a [Hosted],
     /// The project's saved sessions, the newest first.
@@ -66,7 +66,7 @@ pub enum Row {
     },
 }
 
-/// A session some process runs now: this window's, another window's, a terminal's, or edualc's
+/// A session some process runs now: this window's, another window's, a terminal's, or Warte's
 /// daemon's with no window showing it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Running {
@@ -82,11 +82,11 @@ pub struct Running {
     pub run_by: RunBy,
 }
 
-/// What runs a session, and so whether edualc can end it.
+/// What runs a session, and so whether Warte can end it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunBy {
-    /// edualc's daemon, for this window or another.
-    Edualc,
+    /// Warte's daemon, for this window or another.
+    Warte,
     /// A terminal, an editor or another program.
     Elsewhere,
 }
@@ -180,7 +180,7 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
             agents: own.agents,
             shown: listing.shown == Some(own.id),
             program: own.program,
-            run_by: RunBy::Edualc,
+            run_by: RunBy::Warte,
         })
         .collect();
     running.extend(
@@ -193,7 +193,7 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
                     .hosted
                     .iter()
                     .find(|hosted| hosted.session == session.id);
-                // What edualc's daemon hosts has live state and backend straight from the process;
+                // What Warte's daemon hosts has live state and backend straight from the process;
                 // a session record on disk lags or defaults to Claude when there is no Claude
                 // transcript (agy, opencode).
                 let state = hosted.map_or(session.status, |hosted| match hosted.state {
@@ -222,7 +222,7 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
                         hosted.map_or(SignInWith::Account, |hosted| hosted.sign_in),
                     ),
                     run_by: if hosted.is_some() {
-                        RunBy::Edualc
+                        RunBy::Warte
                     } else {
                         RunBy::Elsewhere
                     },
@@ -257,7 +257,7 @@ pub fn rows(listing: &Listing<'_>) -> Vec<Row> {
                 agents: 0,
                 shown: listing.shown == Some(id),
                 program: Program::of(hosted.backend, hosted.sign_in),
-                run_by: RunBy::Edualc,
+                run_by: RunBy::Warte,
             }
         })
         .collect();
@@ -626,7 +626,7 @@ mod tests {
             })
             .collect();
         assert!(programs.contains(&(id(1), Program::Agy, RunBy::Elsewhere)));
-        assert!(programs.contains(&(id(2), Program::ClaudeApiKey, RunBy::Edualc)));
+        assert!(programs.contains(&(id(2), Program::ClaudeApiKey, RunBy::Warte)));
         assert!(programs.contains(&(id(3), Program::Claude, RunBy::Elsewhere)));
     }
 

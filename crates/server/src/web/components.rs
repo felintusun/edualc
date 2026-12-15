@@ -1,8 +1,8 @@
 //! The window's parts, laid out as the native window's (`ui/app.slint`'s `AppWindow`).
 
 use dioxus::prelude::*;
-use edualc_core::app::Action;
-use edualc_core::present::model::{PlaceView, PromptKind, SideView};
+use warte_core::app::Action;
+use warte_core::present::model::{PlaceView, PromptKind, SideView};
 
 use super::View;
 
@@ -83,10 +83,10 @@ fn go_to(view: View, area: Area) {
 }
 
 /// Listens for the shortcuts on the whole page, and tells each; in place of the last window's
-/// listener, if one was made before (the app reaching an edualcd again).
-const SHORTCUTS: &str = r#"window.edualcShortcuts?.abort();
+/// listener, if one was made before (the app reaching a wartend again).
+const SHORTCUTS: &str = r#"window.warteShortcuts?.abort();
 const listening = new AbortController();
-window.edualcShortcuts = listening;
+window.warteShortcuts = listening;
 // On Apple's keyboards Option+Left and Option+Up move the caret in a text field: there they
 // stay the field's.
 const apple = /Mac|iPhone|iPad|iPod/.test(navigator.platform);

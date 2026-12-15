@@ -1,9 +1,9 @@
 //! The bar across the top (`ui/topbar.slint`).
 
 use dioxus::prelude::*;
-use edualc_core::app::Action;
-use edualc_core::present::model::{PlaceView, SideView};
-use edualc_core::present::{Appearance, Look};
+use warte_core::app::Action;
+use warte_core::present::model::{PlaceView, SideView};
+use warte_core::present::{Appearance, Look};
 
 use crate::web::View;
 use crate::web::widgets::{Icon, IconButton, Lucide, level, percent};
@@ -102,7 +102,7 @@ pub fn Header() -> Element {
                     onclick: move |_| view.act(Action::Back),
                 }
             }
-            // edualc's heron, at the size of the grid it is drawn on.
+            // Warte's heron, at the size of the grid it is drawn on.
             span { class: "heron-mark", "aria-hidden": "true", style: heron }
             // Where the window is, each place before it a way back; narrow, only the place.
             nav { class: "crumbs", "aria-label": "Where the window is",

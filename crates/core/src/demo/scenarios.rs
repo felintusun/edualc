@@ -41,7 +41,7 @@ pub async fn play(turn: Turn, prompt: String) {
 }
 
 const GUIDE: &str =
-    "This is **edualc's demo**. The window is the real one; Claude is played by a script, so \
+    "This is **Warte's demo**. The window is the real one; Claude is played by a script, so \
 what you type runs nothing and isn't kept.
 
 Things to try:

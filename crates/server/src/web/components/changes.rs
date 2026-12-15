@@ -1,9 +1,9 @@
 //! What the session changed in its folder, in place of the conversation (`ui/changes.slint`).
 
 use dioxus::prelude::*;
-use edualc_core::app::Action;
-use edualc_core::changes::{Layout, Scope};
-use edualc_core::present::model::{
+use warte_core::app::Action;
+use warte_core::changes::{Layout, Scope};
+use warte_core::present::model::{
     ChangeKind, ChangeLayout, ChangeReview, ChangeScope, ChangeWho, ChangedFile, DiffRow,
     DiffRowKind,
 };

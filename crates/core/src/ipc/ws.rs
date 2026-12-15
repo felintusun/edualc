@@ -1,4 +1,4 @@
-//! A native window's WebSocket to edualcd's `/api/line`, over TLS, its first frame the device's
+//! A native window's WebSocket to wartend's `/api/line`, over TLS, its first frame the device's
 //! proof or a join code.
 
 use std::io;
@@ -20,39 +20,39 @@ use super::{
     Deframer, DeviceName, Join, Joined, MAX_FRAME, OPENING_REFUSED as REFUSED, Opening, ShortCode,
 };
 
-/// How long reaching edualcd may take: the connection, TLS and the WebSocket's handshake.
+/// How long reaching wartend may take: the connection, TLS and the WebSocket's handshake.
 const REACH: Duration = Duration::from_secs(10);
 
-/// A window's line to edualcd, its handshakes done: over TLS, or, to a demo, over the
+/// A window's line to wartend, its handshakes done: over TLS, or, to a demo, over the
 /// connection itself.
 pub type Line = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("couldn't reach edualcd at {address}: {source}")]
+    #[error("couldn't reach wartend at {address}: {source}")]
     Unreachable {
         address: String,
         #[source]
         source: std::io::Error,
     },
-    #[error("edualcd at {0} didn't answer in time")]
+    #[error("wartend at {0} didn't answer in time")]
     Slow(String),
     #[error(
-        "edualcd at {0} shows another certificate than the one paired with: if it was made anew, \
-         pair again with the address `edualcd --pair` prints; if not, something stands between"
+        "wartend at {0} shows another certificate than the one paired with: if it was made anew, \
+         pair again with the address `wartend --pair` prints; if not, something stands between"
     )]
     Certificate(String),
-    #[error("edualcd doesn't know this device any more: pair again")]
+    #[error("wartend doesn't know this device any more: pair again")]
     Token,
-    #[error("edualcd refused the join code: it was used or it expired; pair with a new one")]
+    #[error("wartend refused the join code: it was used or it expired; pair with a new one")]
     CodeRefused,
     #[error(transparent)]
     Pairing(#[from] PairFailed),
-    #[error("edualcd runs another version of edualc ({0})")]
+    #[error("wartend runs another version of Warte ({0})")]
     Version(String),
-    /// Something other than edualcd's line answered (a proxy in front of it, say, while it
+    /// Something other than wartend's line answered (a proxy in front of it, say, while it
     /// restarts): reached again, as the network's doing, not given up on as another version.
-    #[error("{address} answered {status} in place of edualcd's line: {said}")]
+    #[error("{address} answered {status} in place of wartend's line: {said}")]
     Answered {
         address: String,
         status: StatusCode,
@@ -119,12 +119,12 @@ pub async fn connect(server: &Server, addresses: &[SocketAddr]) -> Result<Line, 
         .map_err(|_elapsed| Error::Slow(authority))?
 }
 
-/// Joins the edualcd at `host:port`, whose certificate is `fingerprint`, as a new device: shows
+/// Joins the wartend at `host:port`, whose certificate is `fingerprint`, as a new device: shows
 /// it `join` and returns the device's id and token.
 ///
 /// # Errors
 ///
-/// [`Error::CodeRefused`] if edualcd didn't take the code, and as [`connect`] fails otherwise.
+/// [`Error::CodeRefused`] if wartend didn't take the code, and as [`connect`] fails otherwise.
 pub async fn join(
     host: &str,
     port: u16,
@@ -154,12 +154,12 @@ pub async fn join(
         .map_err(|_elapsed| Error::Slow(authority))?
 }
 
-/// Pairs with the edualcd at `host:port` as a new device, with the short code `code`, by the
+/// Pairs with the wartend at `host:port` as a new device, with the short code `code`, by the
 /// name `name`: returns the device's id and token, and the certificate to pin from then on.
 ///
 /// # Errors
 ///
-/// [`Error::Pairing`] if edualcd didn't take the code or doesn't know it, and as [`connect`]
+/// [`Error::Pairing`] if wartend didn't take the code or doesn't know it, and as [`connect`]
 /// fails otherwise.
 pub async fn pair(
     host: &str,
@@ -190,7 +190,7 @@ pub async fn pair(
         .map_err(|_elapsed| Error::Slow(authority))?
 }
 
-/// Returns the TLS of a line to the edualcd whose certificate is `pinned`, or, to a demo, none.
+/// Returns the TLS of a line to the wartend whose certificate is `pinned`, or, to a demo, none.
 fn pinned_to(pinned: Option<Fingerprint>) -> Connector {
     match pinned {
         Some(fingerprint) => Connector::Rustls(super::tls::client(fingerprint).into()),
@@ -231,7 +231,7 @@ async fn open(
                 .body()
                 .as_deref()
                 .map_or_default(|body| String::from_utf8_lossy(body).into_owned());
-            // Only edualcd's own refusal of another version is that; whatever else answers may
+            // Only wartend's own refusal of another version is that; whatever else answers may
             // answer otherwise as the line is tried again.
             return Err(match response.status() {
                 StatusCode::CONFLICT => Error::Version(said),
@@ -337,7 +337,7 @@ mod tests {
     use super::*;
     use crate::ipc::{Auth, DeviceId, FromDaemon, PROTOCOL, ToDaemon, Token};
 
-    /// The other end of a line, its handshake done: the tests' edualcd.
+    /// The other end of a line, its handshake done: the tests' wartend.
     async fn accept<S>(stream: S) -> WebSocketStream<S>
     where
         S: AsyncRead + AsyncWrite + Unpin,
@@ -355,7 +355,7 @@ mod tests {
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
-        tokio_tungstenite::client_async_with_config("ws://edualcd/", stream, Some(config()))
+        tokio_tungstenite::client_async_with_config("ws://wartend/", stream, Some(config()))
             .await
             .expect("handshake")
             .0

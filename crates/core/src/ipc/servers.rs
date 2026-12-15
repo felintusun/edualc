@@ -1,4 +1,4 @@
-//! The edualcds the Android app is paired with, in a file of the user's alone: a token lets
+//! The wartends the Android app is paired with, in a file of the user's alone: a token lets
 //! whoever holds it run the agents as the user on that machine.
 
 use std::collections::BTreeMap;
@@ -23,14 +23,14 @@ pub enum Error {
         source: serde_json::Error,
     },
     #[error(
-        "no edualcd is paired yet. Start one (systemctl --user enable --now edualcd), then pair \
-         with the address `edualcd --pair` prints"
+        "no wartend is paired yet. Start one (systemctl --user enable --now wartend), then pair \
+         with the address `wartend --pair` prints"
     )]
     Unpaired,
-    #[error("no edualcd is paired as {0:?}; paired: {1}")]
+    #[error("no wartend is paired as {0:?}; paired: {1}")]
     Unknown(String, String),
     #[error(
-        "{0:?} is the name of another edualcd already: choose another, or forget that one first"
+        "{0:?} is the name of another wartend already: choose another, or forget that one first"
     )]
     Taken(String),
 }
@@ -59,13 +59,13 @@ impl Servers {
         }
     }
 
-    /// Checks that the edualcd at `place` may be paired as `name`. A name belongs to one
-    /// edualcd, and pairing over it would silently lose that one's token; what is reached the
+    /// Checks that the wartend at `place` may be paired as `name`. A name belongs to one
+    /// wartend, and pairing over it would silently lose that one's token; what is reached the
     /// same way may take its own name again, with a new token.
     ///
     /// # Errors
     ///
-    /// Fails if another edualcd is paired as `name`.
+    /// Fails if another wartend is paired as `name`.
     pub fn free(&self, name: &str, place: &Place) -> Result<(), Error> {
         match self.servers.get(name) {
             Some(paired) if paired.place() != *place => Err(Error::Taken(name.to_owned())),
@@ -81,7 +81,7 @@ impl Servers {
         Ok(())
     }
 
-    /// Makes the edualcd paired as `name` the one reached unless another is named.
+    /// Makes the wartend paired as `name` the one reached unless another is named.
     pub fn choose(&mut self, name: &str) {
         if self.servers.contains_key(name) {
             self.default = Some(name.to_owned());
@@ -89,11 +89,11 @@ impl Servers {
     }
 
     /// Returns the name to pair `server` as when none is given: its host's, unless another is
-    /// paired by that name already (another port there, or a demo where an edualcd listened).
-    /// Then `host:port` tells them apart, and `host:port demo` a demo from an edualcd there.
+    /// paired by that name already (another port there, or a demo where an wartend listened).
+    /// Then `host:port` tells them apart, and `host:port demo` a demo from an wartend there.
     ///
     /// Pairing again with what is reached the same way takes its name: a new token replaces the
-    /// old, and a demo never replaces an edualcd's token.
+    /// old, and a demo never replaces an wartend's token.
     pub fn name_for(&self, place: &Place) -> String {
         let authority = place.authority();
         let names = [
@@ -110,7 +110,7 @@ impl Servers {
         free.cloned().unwrap_or(authority)
     }
 
-    /// Forgets the edualcd paired as `name`; if it was the default, another becomes it.
+    /// Forgets the wartend paired as `name`; if it was the default, another becomes it.
     pub fn forget(&mut self, name: &str) {
         self.servers.remove(name);
         if self.default.as_deref() == Some(name) {
@@ -128,7 +128,7 @@ impl Servers {
         self.default.as_deref()
     }
 
-    /// Returns the edualcd named, or the default one.
+    /// Returns the wartend named, or the default one.
     pub fn chosen(&self, name: Option<&str>) -> Result<(String, Server), Error> {
         let name = name
             .map(str::to_owned)
@@ -223,7 +223,7 @@ mod tests {
             .expect("a free name");
         assert_eq!(servers.name_for(&pairing("box").place()), "box:7878");
         assert_eq!(servers.name_for(&demo.place()), "box");
-        // A demo where an edualcd was paired doesn't take its name, nor its token's place.
+        // A demo where an wartend was paired doesn't take its name, nor its token's place.
         let mut servers = Servers::default();
         servers
             .pair("box".to_owned(), pairing("box"))

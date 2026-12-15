@@ -23,7 +23,7 @@ const WAITING: usize = 64;
 /// A connection whose TLS handshake is done.
 type Secured = tokio_rustls::server::TlsStream<TcpStream>;
 
-/// Content-Security-Policy for the Dioxus page served by `edualcd --listen`, whose pairing
+/// Content-Security-Policy for the Dioxus page served by `wartend --listen`, whose pairing
 /// token lives in `localStorage`.
 ///
 /// Dioxus 0.7's `document::eval`, which the page calls, builds a `Function` from text, so

@@ -69,11 +69,11 @@ pub struct Greeting {
 #[derive(Debug, thiserror::Error)]
 pub enum NotGreeted {
     #[error(
-        "the edualc daemon is another version; update the older of the two (a daemon started by \
+        "the Warte daemon is another version; update the older of the two (a daemon started by \
          a window ends once its windows and sessions do)"
     )]
     Version,
-    #[error("the edualc daemon said something out of turn as the window connected")]
+    #[error("the Warte daemon said something out of turn as the window connected")]
     OutOfTurn,
 }
 
@@ -216,7 +216,7 @@ impl Inbox {
             FromDaemon::Changed(watched) => Some(Event::Changed(watched)),
             FromDaemon::SettingsNotKept(why) => Some(Event::SettingsNotKept(why)),
             FromDaemon::SettingsRead(read) => Some(Event::DaemonSettingsRead(read)),
-            // A window asks for no join code: `edualcd --pair` and its admin view do.
+            // A window asks for no join code: `wartend --pair` and its admin view do.
             FromDaemon::Hello { .. } | FromDaemon::Spawned { .. } | FromDaemon::Invited { .. } => {
                 None
             }

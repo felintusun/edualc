@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SttEngine {
-    /// Built-in sandboxed Candle Whisper helper (`edualc-speech`).
+    /// Built-in sandboxed Candle Whisper helper (`warte-speech`).
     Candle,
     /// `whisper-cli` (whisper.cpp CLI).
     WhisperCli,
@@ -17,7 +17,7 @@ pub enum SttEngine {
     WhisperCpp,
     /// OpenAI `whisper` CLI.
     Whisper,
-    /// A user-configured command in Settings (`EDUALC_STT_AUDIO` and `EDUALC_STT_LANG`).
+    /// A user-configured command in Settings (`WARTE_STT_AUDIO` and `WARTE_STT_LANG`).
     Custom,
 }
 
@@ -51,7 +51,7 @@ impl SttEngine {
     #[cfg(not(target_arch = "wasm32"))]
     fn launchers(self) -> &'static [&'static str] {
         match self {
-            Self::Candle => &["edualc-speech"],
+            Self::Candle => &["warte-speech"],
             Self::WhisperCli => &["whisper-cli"],
             Self::WhisperCpp => &["whisper-cpp"],
             Self::Whisper => &["whisper"],
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn finds_stt_engine_on_path() {
-        let folder = std::env::temp_dir().join(format!("edualc-stt-found-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("warte-stt-found-{}", std::process::id()));
         if folder.exists() {
             std::fs::remove_dir_all(&folder).expect("stale temp folder");
         }

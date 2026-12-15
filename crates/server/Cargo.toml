@@ -1,6 +1,6 @@
 [package]
-name = "edualc-server"
-description = "edualcd: edualc's daemon, and the Dioxus fullstack server that serves edualc's window as a page"
+name = "warte-server"
+description = "wartend: Warte's daemon, and the Dioxus fullstack server that serves Warte's window as a page"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,13 +8,13 @@ repository.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "edualcd"
+name = "wartend"
 path = "src/main.rs"
 
 [dependencies]
-edualc-core.workspace = true
+warte-core.workspace = true
 # Fullstack only for the page and its server (`web`, `server`): dx builds a server beside
-# whatever names it, and the Android app (`mobile`) reaches edualcd by its own line, with none.
+# whatever names it, and the Android app (`mobile`) reaches wartend by its own line, with none.
 dioxus = { version = "0.7.10", features = ["router"] }
 serde.workspace = true
 async-channel.workspace = true
@@ -31,13 +31,13 @@ js-sys = { version = "0.3", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # The daemon and the server: Linux only.
-edualc-host = { workspace = true, optional = true }
+warte-host = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
-# The Android app's errors (`android::java`), `edualcd --pair`'s, and the page's join's.
+# The Android app's errors (`android::java`), `wartend --pair`'s, and the page's join's.
 thiserror = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
-# `edualcd tui`: the terminal view, and the QR code of the address to pair a device with.
+# `wartend tui`: the terminal view, and the QR code of the address to pair a device with.
 ratatui = { version = "0.30", optional = true, default-features = false, features = ["crossterm"] }
 qrcode = { version = "0.15", optional = true, default-features = false }
 # The page's line to the server: a plain WebSocket, so frames may be as large as messages.
@@ -68,7 +68,7 @@ web = ["dioxus/web", "dioxus/fullstack", "dep:web-sys", "dep:wasm-bindgen-future
 server = [
     "dioxus/server",
     "dioxus/fullstack",
-    "dep:edualc-host",
+    "dep:warte-host",
     "dep:tokio",
     "dep:tracing-subscriber",
     "dep:clap",

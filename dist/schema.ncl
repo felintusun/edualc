@@ -97,9 +97,9 @@ in
     soname | String | doc "As readelf lists it under NEEDED.",
     arch | ArchName | doc "The Arch package that has it; makepkg doesn't find it.",
   },
-  # A package edualc needs or can use, by its name in the distributions that have it.
+  # A package Warte needs or can use, by its name in the distributions that have it.
   Other = {
-    why | Line | doc "What edualc uses it for.",
+    why | Line | doc "What Warte uses it for.",
     debian | DebianName | optional,
     fedora | FedoraName | optional,
     arch | ArchName | optional,
@@ -140,7 +140,9 @@ in
     ),
 
   Package = {
-    name | String | doc "The program's and the packages' name, from Cargo.toml.",
+    name | String | doc "The packages' name.",
+    title | Line | doc "The name people read: the desktop entry's and AppStream's Name.",
+    program | String | doc "The window's program, which the desktop entry starts.",
     app_id | AppId | doc "The desktop entry's, icon's, AppStream and Wayland id (also in src/desktop.rs).",
     version | Version | doc "From Cargo.toml.",
     homepage | String | doc "Cargo.toml's repository.",

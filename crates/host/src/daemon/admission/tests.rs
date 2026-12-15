@@ -1,4 +1,4 @@
-//! What edualcd takes from a window here and from a device.
+//! What wartend takes from a window here and from a device.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -54,8 +54,8 @@ fn read(read: Read) -> ToDaemon {
     }
 }
 
-/// Returns the request edualcd goes on with, in its Debug form: `ToDaemon` has no `PartialEq`
-/// outside edualc-core.
+/// Returns the request wartend goes on with, in its Debug form: `ToDaemon` has no `PartialEq`
+/// outside warte-core.
 fn admitted(request: ToDaemon, offered: &Offered) -> Result<String, Refusal> {
     admit(request, offered).map(|admitted| format!("{:?}", admitted.into_request()))
 }

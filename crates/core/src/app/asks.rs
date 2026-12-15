@@ -6,7 +6,6 @@ use serde_json::Value;
 
 use crate::call::{self, AcpCall, AcpOption, AcpOptionKind};
 use crate::chat::ToolState;
-use crate::edualc_tool::EdualcTool;
 use crate::external::wire::{
     self, DENIED_SAYING, DENIED_STOP, Destination, PermissionResult, PermissionUpdate, ToolInput,
     ToolName,
@@ -14,6 +13,7 @@ use crate::external::wire::{
 use crate::ids::{RequestId, ToolUseId};
 use crate::plan;
 use crate::present::Frontend;
+use crate::warte_tool::WarteTool;
 
 use super::{App, Doing, Mode, PermissionMode};
 
@@ -138,9 +138,7 @@ impl<F: Frontend> App<F> {
         let (message, interrupt) = match &ask.kind {
             AskKind::Questions { .. } => ("The user chose not to answer.".to_owned(), false),
             // Another session's message, turned down: nothing of the session's own is stopped.
-            AskKind::Tool { tool, .. }
-                if *tool == ToolName::Edualc(EdualcTool::IncomingMessage) =>
-            {
+            AskKind::Tool { tool, .. } if *tool == ToolName::Warte(WarteTool::IncomingMessage) => {
                 ("The user turned the message down.".to_owned(), false)
             }
             AskKind::Tool { .. } | AskKind::Plan { .. } if said.is_empty() => {
@@ -380,7 +378,7 @@ impl<F: Frontend> App<F> {
             | ToolName::Skill
             | ToolName::TodoWrite
             | ToolName::SendMessage
-            | ToolName::Edualc(_)
+            | ToolName::Warte(_)
             | ToolName::Other(_) => None,
         };
         let suggestions = suggestions.into_iter().map(wire::Offered::read).collect();
@@ -551,7 +549,7 @@ pub enum AnswerError {
     #[error("{0}")]
     Refused(String),
     #[error(
-        "Claude Code answered in a form this edualc doesn't know, so its version and edualc's may \
+        "Claude Code answered in a form this Warte doesn't know, so its version and Warte's may \
          not fit together ({0})"
     )]
     Unreadable(#[source] serde_json::Error),

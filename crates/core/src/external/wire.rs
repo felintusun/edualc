@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::app::{Mode, PermissionMode};
-use crate::edualc_tool::EdualcTool;
 use crate::ids::{MessageId, PromptId, RequestId, SessionId, ToolUseId};
+use crate::warte_tool::WarteTool;
 
 /// A task Claude Code runs (a subagent, a shell command, a monitor), the same on every event
 /// about it and in its background list. Only plain names (ASCII letters, digits, `-`, `_`) are
@@ -119,18 +119,18 @@ pub enum ToolName {
     /// Claude Code's own message to another session, by name or by its inbox's address, or to
     /// one of its subagents.
     SendMessage,
-    /// One of edualc's own tools, by the name the program calls it; [`ToolName::from`] reads
+    /// One of Warte's own tools, by the name the program calls it; [`ToolName::from`] reads
     /// those names.
     #[strum(disabled)]
-    Edualc(EdualcTool),
+    Warte(WarteTool),
     #[strum(default)]
     Other(String),
 }
 
 impl From<String> for ToolName {
     fn from(name: String) -> Self {
-        match name.parse::<EdualcTool>() {
-            Ok(tool) => Self::Edualc(tool),
+        match name.parse::<WarteTool>() {
+            Ok(tool) => Self::Warte(tool),
             Err(_) => name.parse().unwrap_or(Self::Other(name)),
         }
     }
@@ -141,7 +141,7 @@ impl From<String> for ToolName {
 impl std::fmt::Display for ToolName {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let name = match self {
-            Self::Edualc(tool) => return tool.fmt(formatter),
+            Self::Warte(tool) => return tool.fmt(formatter),
             Self::Other(name) => name,
             Self::Bash => "Bash",
             Self::BashOutput => "BashOutput",
@@ -204,7 +204,7 @@ impl ToolName {
             | Self::AskUserQuestion
             | Self::ExitPlanMode
             | Self::SendMessage
-            | Self::Edualc(_)
+            | Self::Warte(_)
             | Self::Other(_) => ToolKind::Other,
         }
     }
@@ -235,7 +235,7 @@ impl ToolName {
             | Self::TodoWrite
             | Self::AskUserQuestion
             | Self::SendMessage
-            | Self::Edualc(_)
+            | Self::Warte(_)
             | Self::Other(_) => false,
         }
     }
@@ -777,7 +777,7 @@ pub enum HoldCause {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HoldOutcome {
-    /// Nobody let it in in time, which a session run by edualc can't.
+    /// Nobody let it in in time, which a session run by Warte can't.
     Expired,
     Refused,
     Dropped,
@@ -940,7 +940,7 @@ pub enum IncomingRequest {
 }
 
 impl IncomingRequest {
-    /// Makes edualc's question whether another session's message may come in, `from` the
+    /// Makes Warte's question whether another session's message may come in, `from` the
     /// sender of that name, with the message without its envelope. A named sender is offered
     /// to be let in for the session (see [`sender_let_in`]).
     pub fn incoming_message(from: Option<&str>, message: String) -> serde_json::Result<Self> {
@@ -948,7 +948,7 @@ impl IncomingRequest {
             .map(|from| {
                 serde_json::to_value(Suggestion::AddRules {
                     rules: vec![Rule {
-                        tool_name: EdualcTool::IncomingMessage.to_string(),
+                        tool_name: WarteTool::IncomingMessage.to_string(),
                         rule_content: Some(from.to_owned()),
                     }],
                     destination: RuleDestination::Session,
@@ -960,7 +960,7 @@ impl IncomingRequest {
             message,
         };
         Ok(Self::CanUseTool {
-            tool_name: ToolName::Edualc(EdualcTool::IncomingMessage),
+            tool_name: ToolName::Warte(WarteTool::IncomingMessage),
             input: serde_json::to_value(input)?,
             permission_suggestions: offered.into_iter().collect(),
             description: String::new(),
@@ -973,7 +973,7 @@ impl IncomingRequest {
 /// Returns the sender you let in for the session when answering an
 /// [`IncomingRequest::incoming_message`], if you took that offer.
 pub fn sender_let_in(updates: &[PermissionUpdate]) -> Option<String> {
-    let incoming = ToolName::Edualc(EdualcTool::IncomingMessage).to_string();
+    let incoming = ToolName::Warte(WarteTool::IncomingMessage).to_string();
     updates.iter().find_map(|update| match update {
         PermissionUpdate::Offered(offered) => {
             match serde_json::from_value::<Suggestion>(offered.clone()) {
@@ -1168,7 +1168,7 @@ pub struct Account {
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
 pub struct UsageReport {
-    /// None where the program doesn't count the session's cost and time: edualc's ACP adapter
+    /// None where the program doesn't count the session's cost and time: Warte's ACP adapter
     /// sends none.
     #[serde(default)]
     pub session: Option<SessionUsage>,
@@ -1242,7 +1242,7 @@ pub struct PlanLimit {
     #[cfg_attr(test, generator(crate::ipc::generate::optional_timestamp()))]
     pub resets_at: Option<jiff::Timestamp>,
     pub scope: Option<LimitScope>,
-    /// What the limit is called, where its kind doesn't say: edualc's ACP adapter names agy's
+    /// What the limit is called, where its kind doesn't say: Warte's ACP adapter names agy's
     /// quotas so. Claude Code sends none.
     #[serde(default)]
     pub label: Option<String>,
@@ -1801,9 +1801,9 @@ enum SourceKind {
     Base64,
 }
 
-/// The image formats edualc sends: Anthropic's vision docs, "Claude supports JPEG, PNG, GIF,
+/// The image formats Warte sends: Anthropic's vision docs, "Claude supports JPEG, PNG, GIF,
 /// and WebP images (`image/jpeg`, `image/png`, `image/gif`, `image/webp`)". Named so in JSON;
-/// postcard, between edualc's processes, writes only the variant.
+/// postcard, between Warte's processes, writes only the variant.
 #[derive(
     Debug,
     Clone,

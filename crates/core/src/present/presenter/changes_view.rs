@@ -186,7 +186,7 @@ impl<F: Frontend> Presenter<F> {
                 if view.send_blocked {
                     "Continue this session here to send comments.".to_owned()
                 } else if view.elsewhere {
-                    "edualc keeps changes only for sessions it runs.".to_owned()
+                    "Warte keeps changes only for sessions it runs.".to_owned()
                 } else {
                     left_out_words(read.left_out)
                 },

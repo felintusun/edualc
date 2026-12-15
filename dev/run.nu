@@ -1,6 +1,6 @@
 #!/usr/bin/env nu
 
-# Starting edualc from this checkout while working on it: `just run`, `just try` and `just log`
+# Starting Warte from this checkout while working on it: `just run`, `just try` and `just log`
 # call these.
 
 const root = path self ..
@@ -8,18 +8,18 @@ const root = path self ..
 # (under the user's) for its daemon's socket and log.
 const apart_config = "target/apart/config"
 const apart_state = "target/apart/state"
-const apart_runtime = "edualc-apart"
+const apart_runtime = "warte-apart"
 
 def main []: nothing -> nothing {
     help main
 }
 
-# Builds the window and the daemon it starts, then starts the window. The window starts edualcd
+# Builds the window and the daemon it starts, then starts the window. The window starts wartend
 # from the folder it is in, so both are built every time; a daemon left running from an earlier
 # build is reported, as the window joins it.
 #
 # --release builds them optimised. --apart starts one that keeps to itself: a daemon of its own,
-# and settings of its own under target/apart, so neither your running edualc nor your settings
+# and settings of its own under target/apart, so neither your running Warte nor your settings
 # are touched. Your Claude Code sessions are shown either way, as they are Claude Code's; but
 # messages between sessions reach only the sessions started apart, as Claude Code keeps their
 # sockets in the runtime folder too.
@@ -27,9 +27,9 @@ def --wrapped "main window" [--release, --apart, ...args: string]: nothing -> no
     cd $root
     let profile = if $release { "release" } else { "debug" }
     let built = if $release { [--release] } else { [] }
-    cargo build --locked --quiet ...$built -p edualc
+    cargo build --locked --quiet ...$built -p warten
     let programs = $env.CARGO_TARGET_DIR? | default "target" | path expand | path join $profile
-    let window = $programs | path join edualc
+    let window = $programs | path join warten
     report-stale $window
     if $apart {
         with-env (apart) { ^$window ...$args }
@@ -46,7 +46,7 @@ def "main log" [--apart]: nothing -> nothing {
     let protocol = open crates/core/src/ipc.rs
         | parse --regex 'pub const PROTOCOL: u32 = (?<number>\d+);'
         | get number.0
-    let log = $runtime | path join edualc $"protocol-($protocol)" edualcd.log
+    let log = $runtime | path join warte $"protocol-($protocol)" wartend.log
     if not ($log | path exists) {
         error make { msg: $"no daemon of protocol ($protocol) has written ($log) yet" }
     }
@@ -60,9 +60,9 @@ def apart []: nothing -> record {
     mkdir $runtime
     ^chmod 700 $runtime
     let config = $root | path join $apart_config
-    mkdir ($config | path join edualc)
+    mkdir ($config | path join warte)
     let state = $root | path join $apart_state
-    mkdir ($state | path join edualc)
+    mkdir ($state | path join warte)
     # Fonts as you have them set up.
     let fonts = $env.HOME | path join .config fontconfig
     let linked = $config | path join fontconfig
@@ -85,16 +85,16 @@ def apart []: nothing -> record {
     }
 }
 
-# Says so if an edualcd built before `daemon` was rebuilt still runs: a window of the same
+# Says so if a wartend built before `daemon` was rebuilt still runs: a window of the same
 # protocol joins it, so its side of a change isn't in until it ends. It ends a few seconds after
-# its last window and session; Settings → Shut down edualc… ends it at once, with its sessions.
+# its last window and session; Settings → Shut down Warte… ends it at once, with its sessions.
 def report-stale [daemon: path]: nothing -> nothing {
     let replaced = $"($daemon) \(deleted\)"
     let stale = ps
-        | where name == "edualcd"
+        | where name == "wartend"
         | where {|process| (try { ^readlink $"/proc/($process.pid)/exe" } catch { "" }) == $replaced }
         | get pid
     if ($stale | is-not-empty) {
-        print --stderr $"An edualcd from before this build still runs \(($stale | str join ', ')\), and this window joins it: the daemon's side of your change isn't in until it ends. It ends a few seconds after its last window and session; Settings → Shut down edualc… ends it now, with its sessions."
+        print --stderr $"A wartend from before this build still runs \(($stale | str join ', ')\), and this window joins it: the daemon's side of your change isn't in until it ends. It ends a few seconds after its last window and session; Settings → Shut down Warte… ends it now, with its sessions."
     }
 }

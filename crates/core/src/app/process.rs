@@ -46,7 +46,7 @@ impl<F: Frontend> App<F> {
         // read none of it.
         let checks_folder_trust = self.status.capabilities().folder_trust;
         if !checks_folder_trust
-            || trust::trusted_in_edualc(&cwd, &self.settings)
+            || trust::trusted_in_warte(&cwd, &self.settings)
             || self.accepted_in_terminal.contains(&cwd)
         {
             // Trusted here: is it for Claude Code too, unless you said not to?
@@ -56,11 +56,11 @@ impl<F: Frontend> App<F> {
                 | crate::provider::Backend::Opencode
                 | crate::provider::Backend::Cursor => false,
             };
-            // Only a window on edualcd's machine may trust a folder for Claude Code: another
+            // Only a window on wartend's machine may trust a folder for Claude Code: another
             // isn't asked.
             if claude_code
                 && matches!(self.reached, super::Reached::ThisMachine(_))
-                && trust::trusted_in_edualc(&cwd, &self.settings)
+                && trust::trusted_in_warte(&cwd, &self.settings)
                 && !self.settings.not_for_claude_code.contains(&cwd)
             {
                 self.check_claude_trust(cwd);
@@ -85,7 +85,7 @@ impl<F: Frontend> App<F> {
                 resume,
                 runs: vec![Runs::Unreadable {
                     file: "its settings".to_owned(),
-                    reason: "the edualc daemon couldn't be asked".to_owned(),
+                    reason: "the Warte daemon couldn't be asked".to_owned(),
                 }],
             }
         };
@@ -277,7 +277,7 @@ impl<F: Frontend> App<F> {
         }
     }
 
-    /// Picks up again once the line to edualcd is back: watches again what was watched, and
+    /// Picks up again once the line to wartend is back: watches again what was watched, and
     /// opens the session shown from its transcript, which has what was said meanwhile. A
     /// session this window ran was let go of as the window came back (see the daemon's hub),
     /// and is attached to again.

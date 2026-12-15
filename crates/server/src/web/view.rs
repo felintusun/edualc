@@ -6,12 +6,12 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use dioxus::prelude::*;
-use edualc_core::app::{Action, Event};
-use edualc_core::chat::ImageKey;
-use edualc_core::decode::Pixels;
-use edualc_core::present::{Appearance, Image, Look, model};
+use warte_core::app::{Action, Event};
+use warte_core::chat::ImageKey;
+use warte_core::decode::Pixels;
+use warte_core::present::{Appearance, Image, Look, model};
 #[cfg(any(feature = "web", feature = "mobile"))]
-use edualc_core::present::{Command, EntriesChange, Frontend, Menu, Seat};
+use warte_core::present::{Command, EntriesChange, Frontend, Menu, Seat};
 
 #[cfg(any(feature = "web", feature = "mobile"))]
 use crate::web::platform;
@@ -51,7 +51,7 @@ pub struct Page {
     /// Device pixels to a CSS pixel, as the app reads it (a browser's page asks the browser).
     pub pixel_ratio: f64,
     /// The session shown, which the app opens again as Android starts it anew.
-    pub session: Option<edualc_core::ids::SessionId>,
+    pub session: Option<warte_core::ids::SessionId>,
     /// The line is a demo's, unencrypted: the window says so for as long as it shows.
     pub unencrypted: bool,
     pub look: Look,
@@ -89,7 +89,7 @@ pub struct View {
 
 impl View {
     /// Resets the view for a line opened afresh in a window that showed another, as when the
-    /// app reaches another edualcd: not closed, nothing lost, no session shown, no draft.
+    /// app reaches another wartend: not closed, nothing lost, no session shown, no draft.
     /// `unencrypted` marks a demo's line. What the presenter shows, it sets anew.
     #[cfg(feature = "mobile")]
     pub fn fresh_line(self, unencrypted: bool) {
@@ -136,7 +136,7 @@ impl View {
 
     /// Starts a new session in the current project with the program and sign-in `program` names.
     pub fn new_session(&self, program: model::Program) {
-        use edualc_core::provider::{Backend, SignInWith};
+        use warte_core::provider::{Backend, SignInWith};
         let (backend, sign_in) = match program {
             model::Program::Claude => (Backend::Claude, SignInWith::Account),
             model::Program::ClaudeApiKey => (Backend::Claude, SignInWith::ApiKey),
@@ -151,9 +151,9 @@ impl View {
     /// in its folder, attached to if the daemon runs it (`hosted`). One whose id doesn't read
     /// opens its project.
     pub fn jump(&self, folder: &str, session: &str, hosted: &str) {
-        use edualc_core::app::SessionTarget;
-        use edualc_core::ids::SessionId;
-        use edualc_core::overview::SessionRef;
+        use warte_core::app::SessionTarget;
+        use warte_core::ids::SessionId;
+        use warte_core::overview::SessionRef;
         let folder = std::path::PathBuf::from(folder);
         let Ok(session) = SessionId::try_from(session.to_owned()) else {
             self.act(Action::EnterProject(folder));

@@ -1,4 +1,4 @@
-//! Bridge to the optional in-browser WebGPU language model (`globalThis.__edualcLlm` in
+//! Bridge to the optional in-browser WebGPU language model (`globalThis.__warteLlm` in
 //! `web/index.html`). When loaded by the user, prompts stream real tokens from the browser model
 //! instead of the scripted demo.
 
@@ -25,19 +25,19 @@ const SENTINEL_ABORTED: &str = "\u{0000}ABORTED";
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = isReady)]
+    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__warteLlm"], js_name = isReady)]
     fn js_is_ready() -> Result<bool, JsValue>;
 
-    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = modelName)]
+    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__warteLlm"], js_name = modelName)]
     fn js_model_name() -> Result<String, JsValue>;
 
-    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = startTurn)]
+    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__warteLlm"], js_name = startTurn)]
     fn js_start_turn(turn: u32, messages_json: &str) -> Result<js_sys::Promise, JsValue>;
 
-    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = nextChunk)]
+    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__warteLlm"], js_name = nextChunk)]
     fn js_next_chunk(turn: u32) -> Result<js_sys::Promise, JsValue>;
 
-    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__edualcLlm"], js_name = abortTurn)]
+    #[wasm_bindgen(catch, js_namespace = ["globalThis", "__warteLlm"], js_name = abortTurn)]
     fn js_abort_turn(turn: u32) -> Result<(), JsValue>;
 }
 
@@ -96,7 +96,7 @@ pub(super) fn system_message(cwd: &std::path::Path) -> ChatMessage {
     ChatMessage {
         role: Role::System,
         content: format!(
-            "You are a helpful coding assistant running locally inside the user's browser via WebGPU in the edualc WebAssembly demo (with no disk access or live tools). The active demo folder is {}. Keep replies clear, accurate, and concise.",
+            "You are a helpful coding assistant running locally inside the user's browser via WebGPU in the Warte WebAssembly demo (with no disk access or live tools). The active demo folder is {}. Keep replies clear, accurate, and concise.",
             cwd.display()
         ),
     }

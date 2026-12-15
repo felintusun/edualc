@@ -1,5 +1,5 @@
 //! What a session changes in its folder: snapshots before and after each turn, kept in
-//! `~/.local/state/edualc/changes/`, written by the [`keep`] task alone.
+//! `~/.local/state/warte/changes/`, written by the [`keep`] task alone.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 #[cfg(unix)]
@@ -58,7 +58,7 @@ fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
 pub fn home() -> Option<PathBuf> {
     dirs::state_dir()
         .or_else(dirs::data_local_dir)
-        .map(|state| state.join("edualc").join("changes"))
+        .map(|state| state.join("warte").join("changes"))
 }
 
 /// A file as a snapshot saw it.
@@ -819,8 +819,8 @@ mod tests {
 
     impl Bench {
         fn new(name: &str) -> Self {
-            let top = std::env::temp_dir()
-                .join(format!("edualc-snapshots-{name}-{}", std::process::id()));
+            let top =
+                std::env::temp_dir().join(format!("warte-snapshots-{name}-{}", std::process::id()));
             if top.exists() {
                 std::fs::remove_dir_all(&top).expect("a stale scratch folder goes");
             }

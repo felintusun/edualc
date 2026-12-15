@@ -271,7 +271,7 @@ fn run_speech_model_action(model: SpeechModel, action: SpeechModelAction) -> Res
     let path = std::env::var_os("PATH").unwrap_or_default();
     let helper = crate::tts::TtsEngine::Candle
         .program_on(&path)
-        .ok_or_else(|| "couldn't find edualc-speech helper binary".to_owned())?;
+        .ok_or_else(|| "couldn't find warte-speech helper binary".to_owned())?;
     let subcommand = match action {
         SpeechModelAction::Download => "download",
         SpeechModelAction::Remove => "remove",
@@ -291,14 +291,14 @@ fn run_speech_model_action(model: SpeechModel, action: SpeechModelAction) -> Res
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
     let output = cmd
         .output()
-        .map_err(|error| format!("couldn't run edualc-speech {subcommand}: {error}"))?;
+        .map_err(|error| format!("couldn't run warte-speech {subcommand}: {error}"))?;
     if output.status.success() {
         Ok(())
     } else {
         let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         if detail.is_empty() {
             Err(format!(
-                "edualc-speech {subcommand} failed with {}",
+                "warte-speech {subcommand} failed with {}",
                 output.status
             ))
         } else {
@@ -313,13 +313,13 @@ fn speech_model_installed(model: SpeechModel) -> bool {
     };
     match model {
         SpeechModel::Kokoro => base
-            .join("edualc/models/kokoro-82m/kokoro-v1_0.pth")
+            .join("warte/models/kokoro-82m/kokoro-v1_0.pth")
             .is_file(),
         SpeechModel::Whisper => {
-            base.join("edualc/models/whisper-small/model.safetensors")
+            base.join("warte/models/whisper-small/model.safetensors")
                 .is_file()
                 || base
-                    .join("edualc/models/whisper-base/model.safetensors")
+                    .join("warte/models/whisper-base/model.safetensors")
                     .is_file()
         }
     }

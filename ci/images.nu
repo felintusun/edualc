@@ -1,9 +1,9 @@
 #!/usr/bin/env nu
 
 const root = path self ..
-const repository = "ghcr.io/felintusun/edualc-ci"
+const repository = "ghcr.io/felintusun/warte-ci"
 
-# edualc's CI images (ci/Containerfile), as the workflows pin them by digest: which one is used,
+# Warte's CI images (ci/Containerfile), as the workflows pin them by digest: which one is used,
 # whether the pins and Rust's versions agree, and running a just recipe in one locally.
 def main []: nothing -> nothing {
     help main

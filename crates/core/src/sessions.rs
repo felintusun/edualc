@@ -346,7 +346,7 @@ mod tests {
 
     #[test]
     fn a_linked_worktree_names_its_branch() {
-        let dir = std::env::temp_dir().join(format!("edualc-worktree-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-worktree-{}", std::process::id()));
         let gitdir = dir.join("repo-git-worktrees-w");
         let worktree = dir.join("w");
         std::fs::create_dir_all(&gitdir).expect("a scratch git dir");
@@ -364,7 +364,7 @@ mod tests {
         );
         assert_eq!(linked_worktree(&dir), None);
         assert!(same_repository(&worktree, &worktree));
-        let other = std::env::temp_dir().join(format!("edualc-other-{}", std::process::id()));
+        let other = std::env::temp_dir().join(format!("warte-other-{}", std::process::id()));
         std::fs::create_dir_all(&other).expect("an unrelated folder");
         assert!(!same_repository(&worktree, &other));
         std::fs::remove_dir_all(&other).expect("the unrelated folder goes");
@@ -376,7 +376,7 @@ mod tests {
     fn a_fifo_where_a_file_belongs_is_passed_over_without_waiting_for_a_writer() {
         use rustix::fs::{CWD, FileType, Mode, mknodat};
 
-        let dir = std::env::temp_dir().join(format!("edualc-fifo-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-fifo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let fifo = dir.join(".git");
         mknodat(CWD, &fifo, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).expect("a fifo");
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn forged_one_way_git_pointer_does_not_pass_same_repository_or_belongs_to_project() {
-        let dir = std::env::temp_dir().join(format!("edualc-git-forge-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-git-forge-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).expect("old scratch removed");
         }
@@ -441,7 +441,7 @@ mod tests {
         let ses_c = SessionId::for_external(crate::provider::Backend::Opencode, "ses_xyz789");
         assert_eq!(ses_a, ses_b);
         assert_ne!(ses_a, ses_c);
-        // The UUIDv5 of "opencode:ses_abc123" in edualc's namespace, as Python's uuid5 makes it:
+        // The UUIDv5 of "opencode:ses_abc123" in Warte's namespace, as Python's uuid5 makes it:
         // a session's id must not change between releases, or its Changes snapshots are lost.
         assert_eq!(ses_a.as_str(), "5752e0e1-4cd0-5d87-930c-4104ab8263aa");
         if let Some(brain) = crate::external::agy::brain() {

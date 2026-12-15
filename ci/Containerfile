@@ -1,11 +1,11 @@
-# edualc's CI images, one stage each: `debian` builds the release program and the .deb and runs
+# Warte's CI images, one stage each: `debian` builds the release program and the .deb and runs
 # piuparts, `fedora` builds the .rpm, `arch` runs the checks and the Arch package build. `tools`
 # builds just, Nushell, Nickel, ast-grep, cargo-about, cargo-deny, cargo-audit and zizmor from
 # crates.io. Built and pushed by .github/workflows/images.yml:
 #
 #   podman build --target debian -f ci/Containerfile ci
 #
-# The release program is built on Debian 12, the oldest glibc edualc supports. Rust's version
+# The release program is built on Debian 12, the oldest glibc Warte supports. Rust's version
 # is written only in the `rust` image's FROM lines, and is rust-toolchain.toml's (`just
 # images-check` compares them); the other stages take it from that image.
 
@@ -55,8 +55,8 @@ RUN pacman -Syu --noconfirm --needed \
     && pacman -Scc --noconfirm
 # The `rust` image's Rust for the checks (rust-toolchain.toml's), stable for the PKGBUILDs
 # (RUSTUP_TOOLCHAIN=stable).
-COPY --from=tools /tools/rust-version /etc/edualc-rust-version
-RUN checks="$(cat /etc/edualc-rust-version)" \
+COPY --from=tools /tools/rust-version /etc/warte-rust-version
+RUN checks="$(cat /etc/warte-rust-version)" \
     && rustup toolchain install "$checks" --profile minimal \
         --component clippy --component rustfmt --target wasm32-unknown-unknown \
     && rustup toolchain install stable --profile minimal \

@@ -3,13 +3,13 @@
 
 use dioxus::html::geometry::PixelsVector2D;
 use dioxus::prelude::*;
-use edualc_core::app::Action;
-use edualc_core::cjk::CjkLanguage;
-use edualc_core::present::model::{
+use warte_core::app::Action;
+use warte_core::cjk::CjkLanguage;
+use warte_core::present::model::{
     HanLanguage, PeekStep, PlaceView, SendKey, SideExchange, SideState, SignInState, StatRow,
     StepKind, TaskKind,
 };
-use edualc_core::settings;
+use warte_core::settings;
 
 use crate::web::View;
 use crate::web::text::Blocks;
@@ -468,7 +468,7 @@ fn StatLine(row: StatRow) -> Element {
     }
 }
 
-/// edualc's settings, over the conversation as the usage details are; Esc, the cross or a click
+/// Warte's settings, over the conversation as the usage details are; Esc, the cross or a click
 /// beside them closes them. Each takes effect at once and is kept in `config.toml`.
 #[component]
 pub fn Settings() -> Element {
@@ -605,18 +605,18 @@ fn SettingsPanel() -> Element {
                             },
                             SettingsTab::Daemon => rsx! {
                                 DaemonSettings { running: preferences.running_sessions }
-                                // The app reaches one edualcd at a time; the start screen lists
+                                // The app reaches one wartend at a time; the start screen lists
                                 // the others.
                                 if cfg!(feature = "mobile") {
-                                    h3 { class: "settings-heading spaced", "edualcd" }
+                                    h3 { class: "settings-heading spaced", "wartend" }
                                     p { class: "small",
-                                        "edualcd runs your sessions, and keeps them going while the app is away. Choosing another closes this window; its sessions go on."
+                                        "wartend runs your sessions, and keeps them going while the app is away. Choosing another closes this window; its sessions go on."
                                     }
                                     div { class: "settings-actions",
                                         Button {
                                             icon: Lucide::RefreshCw,
                                             onclick: move |_| view.act(Action::Quit),
-                                            "Choose another edualcd"
+                                            "Choose another wartend"
                                         }
                                     }
                                 }
@@ -678,18 +678,18 @@ fn ProgramDefaultsSettings() -> Element {
         for row in preferences.program_defaults.iter().cloned() {
             {
                 let backend = match row.program {
-                    edualc_core::present::model::Program::Claude
-                    | edualc_core::present::model::Program::ClaudeApiKey => {
-                        edualc_core::provider::Backend::Claude
+                    warte_core::present::model::Program::Claude
+                    | warte_core::present::model::Program::ClaudeApiKey => {
+                        warte_core::provider::Backend::Claude
                     }
-                    edualc_core::present::model::Program::Agy => {
-                        edualc_core::provider::Backend::Agy
+                    warte_core::present::model::Program::Agy => {
+                        warte_core::provider::Backend::Agy
                     }
-                    edualc_core::present::model::Program::Opencode => {
-                        edualc_core::provider::Backend::Opencode
+                    warte_core::present::model::Program::Opencode => {
+                        warte_core::provider::Backend::Opencode
                     }
-                    edualc_core::present::model::Program::Cursor => {
-                        edualc_core::provider::Backend::Cursor
+                    warte_core::present::model::Program::Cursor => {
+                        warte_core::provider::Backend::Cursor
                     }
                 };
                 rsx! {
@@ -931,21 +931,21 @@ fn Account() -> Element {
     }
 }
 
-/// edualc's daemon, which runs every window's sessions: shut down, for a newly installed edualc
+/// Warte's daemon, which runs every window's sessions: shut down, for a newly installed Warte
 /// to take over. The first press asks again, saying how many sessions end.
 #[component]
 fn DaemonSettings(running: i32) -> Element {
     let view = use_context::<View>();
     let mut confirming = use_signal(|| false);
     let label = match (confirming(), running) {
-        (false, _) => "Shut down edualc…".to_owned(),
+        (false, _) => "Shut down Warte…".to_owned(),
         (true, 1) => "End 1 session and shut down".to_owned(),
         (true, count) => format!("End {count} sessions and shut down"),
     };
     rsx! {
-        h3 { class: "settings-heading spaced", "edualc's daemon" }
+        h3 { class: "settings-heading spaced", "Warte's daemon" }
         p { class: "small",
-            "Runs every window's sessions. A new edualc version takes over after a shutdown, which ends all sessions."
+            "Runs every window's sessions. A new Warte version takes over after a shutdown, which ends all sessions."
         }
         div { class: "daemon-shutdown",
             Button {

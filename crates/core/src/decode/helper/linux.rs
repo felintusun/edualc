@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn a_confined_helper_is_killed_reaching_for_a_file() {
         use std::os::unix::process::ExitStatusExt;
-        const CHILD: &str = "EDUALC_CONFINED_CHILD";
+        const CHILD: &str = "WARTE_CONFINED_CHILD";
         if std::env::var_os(CHILD).is_some() {
             confine().expect("confined");
             let opened = std::fs::File::open("/etc/hostname");

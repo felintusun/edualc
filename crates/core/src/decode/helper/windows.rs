@@ -17,7 +17,7 @@ pub(super) fn command(job: Job) -> Result<tokio::process::Command, Error> {
     if let Some(root) = std::env::var_os("SystemRoot") {
         command.env("SystemRoot", root);
     }
-    // `CREATE_NO_WINDOW`: started from edualcd, a console program, it opens no console window.
+    // `CREATE_NO_WINDOW`: started from wartend, a console program, it opens no console window.
     command.creation_flags(0x0800_0000);
     Ok(command)
 }

@@ -66,7 +66,7 @@ pub enum SpeechModel {
     Whisper,
 }
 
-/// What the window does on its own desktop, which is yours; edualcd may run where nobody sits.
+/// What the window does on its own desktop, which is yours; wartend may run where nobody sits.
 /// A failure comes back as `Event::SeatFailed`, except a notification's: a desktop without a
 /// notification service would show an error for each.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,10 +112,10 @@ pub enum Seat {
     StopDictation { id: crate::ids::DictationId },
     /// Cancels an active recording without transcribing.
     CancelDictation,
-    /// Downloads built-in speech model weights via `edualc-speech download`; answered by
+    /// Downloads built-in speech model weights via `warte-speech download`; answered by
     /// `Event::SpeechModelChanged`.
     DownloadSpeechModel(SpeechModel),
-    /// Removes built-in speech model weights via `edualc-speech remove`; answered by
+    /// Removes built-in speech model weights via `warte-speech remove`; answered by
     /// `Event::SpeechModelChanged`.
     RemoveSpeechModel(SpeechModel),
     /// Keeps a change to one of the window's keys in the `config.toml` of the machine the

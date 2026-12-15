@@ -24,7 +24,7 @@ pub(in crate::acp) struct Own {
 impl Own {
     pub(in crate::acp) fn make(agent: Agent) -> Result<Self, Error> {
         let runtime = crate::ipc::runtime_dir().ok_or(Error::NoRuntime)?;
-        let folder = runtime.join(format!("edualc-{agent}-{}", std::process::id()));
+        let folder = runtime.join(format!("warte-{agent}-{}", std::process::id()));
         std::fs::DirBuilder::new()
             .mode(0o700)
             .create(&folder)

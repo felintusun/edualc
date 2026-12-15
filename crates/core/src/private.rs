@@ -125,7 +125,7 @@ $each = $rules | ForEach-Object { $_.IdentityReference.Value + ' ' + $_.AccessCo
 
     #[test]
     fn a_new_file_is_the_users_alone_and_not_made_twice() {
-        let folder = std::env::temp_dir().join(format!("edualc-private-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("warte-private-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a scratch folder");
         let path = folder.join("secret");
         let mut file = create_new_file(&path).expect("made");

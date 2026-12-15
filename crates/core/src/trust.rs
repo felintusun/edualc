@@ -22,8 +22,8 @@ const SETTINGS_BYTES: u64 = 1024 * 1024;
 const MOST_RUNS: usize = 40;
 const MOST_CHARS: usize = 300;
 
-/// Returns whether `folder`, or one it is in, was trusted in edualc.
-pub fn trusted_in_edualc(folder: &Path, settings: &Settings) -> bool {
+/// Returns whether `folder`, or one it is in, was trusted in Warte.
+pub fn trusted_in_warte(folder: &Path, settings: &Settings) -> bool {
     within(folder, &settings.trusted_folders)
 }
 
@@ -484,22 +484,22 @@ mod tests {
     #[test]
     fn trust_covers_what_is_under_a_trusted_folder() {
         let settings = Settings {
-            trusted_folders: vec![PathBuf::from("/nowhere/edualc-trust-test")],
+            trusted_folders: vec![PathBuf::from("/nowhere/warte-trust-test")],
             ..Settings::default()
         };
-        assert!(trusted_in_edualc(
-            Path::new("/nowhere/edualc-trust-test/sub"),
+        assert!(trusted_in_warte(
+            Path::new("/nowhere/warte-trust-test/sub"),
             &settings
         ));
-        assert!(!trusted_in_edualc(
-            Path::new("/nowhere/edualc-other"),
+        assert!(!trusted_in_warte(
+            Path::new("/nowhere/warte-other"),
             &settings
         ));
     }
 
     /// A scratch folder of the test's own, made empty.
     fn scratch(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("edualc-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("warte-{name}-{}", std::process::id()));
         if folder.exists() {
             std::fs::remove_dir_all(&folder).expect("an old scratch folder goes");
         }

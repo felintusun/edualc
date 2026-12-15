@@ -1,4 +1,4 @@
-//! What agy (1.5.9) keeps of a conversation in its brain folder, in the fields edualc reads, and
+//! What agy (1.5.9) keeps of a conversation in its brain folder, in the fields Warte reads, and
 //! what `agy -p /usage` says of the plan's quotas.
 
 use std::collections::BTreeMap;
@@ -161,7 +161,7 @@ pub struct BoardPost {
     pub text: String,
 }
 
-/// A background task of an agy session, as edualc names it to the window: one of its swarm's
+/// A background task of an agy session, as Warte names it to the window: one of its swarm's
 /// members (or another subagent), or the swarm's board. The conversation's id is in the name,
 /// so the daemon finds what to read from the name alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,7 +193,7 @@ impl AgyTask {
     }
 }
 
-/// What `agy -p /usage --output-format json` prints (agy 1.5.9), in the fields edualc reads:
+/// What `agy -p /usage --output-format json` prints (agy 1.5.9), in the fields Warte reads:
 /// the plan's quotas.
 #[derive(Debug, Deserialize)]
 pub struct UsageAnswer {
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn steps_are_read_from_either_log() {
-        let brain = std::env::temp_dir().join(format!("edualc-agy-steps-{}", std::process::id()));
+        let brain = std::env::temp_dir().join(format!("warte-agy-steps-{}", std::process::id()));
         let id = SessionId::try_from(WORKER.to_owned()).expect("an id");
         let logs = generated(&brain, &id).join("logs");
         std::fs::create_dir_all(&logs).expect("a scratch brain");

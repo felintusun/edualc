@@ -1,5 +1,5 @@
 //! Generators for the leaves bolero cannot make on its own: types from other crates, and
-//! edualc's own values that only hold certain text.
+//! Warte's own values that only hold certain text.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

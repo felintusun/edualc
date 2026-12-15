@@ -2136,7 +2136,7 @@ component TrustBar inherits Rectangle {
             }
         }
         // As the terminal's dialog lets one go on without them; asked again at the next start.
-        // Only a window on edualcd's machine trusts a folder.
+        // Only a window on wartend's machine trusts a folder.
         Small {
             text: Nav.machine != ""
                 ? (Session.program == "Claude Code" || Session.program == "opencode"
@@ -2156,7 +2156,7 @@ component TrustBar inherits Rectangle {
             flex-wrap: FlexboxLayoutWrap.wrap;
             alignment: LayoutAlignment.end;
             spacing: Theme.space-s;
-            // The folder picker shows this window's machine, not edualcd's.
+            // The folder picker shows this window's machine, not wartend's.
             if Nav.machine == "": other := TextButton {
                 text: "Open another folder";
                 init => {
@@ -2967,13 +2967,13 @@ component WatchBar inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    // The machine is named where it isn't this one: "proj — desktop — edualc".
+    // The machine is named where it isn't this one: "proj — desktop — Warte".
     property <string> on-machine: Nav.machine != "" ? " — " + Nav.machine : "";
-    title: Nav.view == PlaceView.start ? "Projects" + root.on-machine + " — edualc"
-        : Nav.view == PlaceView.project ? Nav.project-name + root.on-machine + " — edualc"
-        : (Nav.session-title != "" ? Nav.session-title : Session.title) + " — " + Nav.project-name + root.on-machine + " — edualc";
+    title: Nav.view == PlaceView.start ? "Projects" + root.on-machine + " — Warte"
+        : Nav.view == PlaceView.project ? Nav.project-name + root.on-machine + " — Warte"
+        : (Nav.session-title != "" ? Nav.session-title : Session.title) + " — " + Nav.project-name + root.on-machine + " — Warte";
     // Where windows show their own icon (X11); Wayland's come from the desktop entry.
-    icon: @image-url("../assets/io.github.felintusun.edualc.svg");
+    icon: @image-url("../assets/io.github.felintusun.warte.svg");
     preferred-width: 1280px;
     preferred-height: 880px;
     min-width: 480px;

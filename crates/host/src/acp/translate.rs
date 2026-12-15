@@ -42,7 +42,7 @@ use usage::{ContextUsed, context_report, is_quota_exhausted, limit_windows};
 /// JSON-RPC's code for a method the receiver doesn't have.
 const METHOD_NOT_FOUND: i64 = -32601;
 
-/// A call of edualc's messaging tool, by the connection it came on.
+/// A call of Warte's messaging tool, by the connection it came on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CallId(pub u64);
 
@@ -59,7 +59,7 @@ pub enum Start {
     Fork(String),
 }
 
-/// How the agent starts edualc's messaging tool: this program, the socket at which the tool
+/// How the agent starts Warte's messaging tool: this program, the socket at which the tool
 /// reaches the adapter, and whether this session may start further sessions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolServer {
@@ -87,12 +87,12 @@ pub enum Effect {
     },
     /// The running sessions, to answer the call with.
     List(CallId),
-    /// Start a new detached session in edualcd, then answer the call with its name.
+    /// Start a new detached session in wartend, then answer the call with its name.
     StartSession {
         call: CallId,
         input: StartSessionInput,
     },
-    /// Answer an edualc MCP tool call immediately (for example, refusing a forbidden action).
+    /// Answer a Warte MCP tool call immediately (for example, refusing a forbidden action).
     AnswerTool {
         call: CallId,
         answer: super::tool::Answer,
@@ -206,7 +206,7 @@ pub struct Translator {
     next_local: u64,
     entries: HashMap<String, Entry>,
     permissions: HashMap<RequestId, Permission>,
-    /// The agent's id for the tool call behind each call of edualc's tool.
+    /// The agent's id for the tool call behind each call of Warte's tool.
     calls: HashMap<CallId, String>,
     /// How full the model's context is, once the agent said.
     context: Option<ContextUsed>,
@@ -305,7 +305,7 @@ impl Translator {
                     },
                 },
                 client_info: acp::ClientInfo {
-                    name: "edualc".to_owned(),
+                    name: "warte".to_owned(),
                     version: env!("CARGO_PKG_VERSION").to_owned(),
                 },
             }),
@@ -324,14 +324,14 @@ impl Translator {
         }))
     }
 
-    /// Returns the MCP servers the agent starts for the session: edualc's messaging tool.
+    /// Returns the MCP servers the agent starts for the session: Warte's messaging tool.
     fn mcp_servers(&self) -> Vec<acp::McpServer> {
         let mut args = vec![PathBuf::from(super::TOOL_FLAG), self.tool.socket.clone()];
         if !self.tool.allow_spawn {
             args.push(PathBuf::from(super::tool::NO_SPAWN_FLAG));
         }
         vec![acp::McpServer {
-            name: "edualc".to_owned(),
+            name: "warte".to_owned(),
             command: self.tool.program.clone(),
             args,
             env: Vec::new(),
@@ -414,7 +414,7 @@ impl Translator {
             } => match serde_json::from_value::<Notified>(params) {
                 Ok(notified) => self.updated(notified.update),
                 Err(error) => {
-                    tracing::debug!(%error, "an update edualc doesn't read");
+                    tracing::debug!(%error, "an update Warte doesn't read");
                     Vec::new()
                 }
             },
@@ -425,7 +425,7 @@ impl Translator {
             } => match serde_json::from_value::<PermissionAsked>(params) {
                 Ok(asked) => self.asked_permission(id, asked),
                 Err(error) => {
-                    tracing::warn!(%error, "a permission request edualc can't read: denied");
+                    tracing::warn!(%error, "a permission request Warte can't read: denied");
                     vec![Self::answer(
                         id,
                         acp::Reply::Result(acp::PermissionAnswer {
@@ -441,22 +441,22 @@ impl Translator {
             } => match serde_json::from_value::<acp::Elicitation>(params) {
                 Ok(form) => self.asked_form(id, form),
                 Err(error) => {
-                    tracing::warn!(%error, "a form edualc can't read: cancelled");
+                    tracing::warn!(%error, "a form Warte can't read: cancelled");
                     vec![Self::form_answer(id, acp::ElicitationAnswer::Cancel)]
                 }
             },
             Incoming::Request { id, method, .. } => {
-                tracing::debug!(?method, "a request of the agent's edualc doesn't serve");
+                tracing::debug!(?method, "a request of the agent's Warte doesn't serve");
                 vec![Self::answer(
                     id,
                     acp::Reply::Error(acp::RpcErrorBody {
                         code: METHOD_NOT_FOUND,
-                        message: "edualc doesn't serve this".to_owned(),
+                        message: "Warte doesn't serve this".to_owned(),
                     }),
                 )]
             }
             Incoming::Notification { method, .. } => {
-                tracing::debug!(?method, "a notification edualc doesn't read");
+                tracing::debug!(?method, "a notification Warte doesn't read");
                 Vec::new()
             }
         }
@@ -675,7 +675,7 @@ impl Translator {
                 api_provider: agent.to_string(),
                 ..Account::default()
             },
-            claude_code_version: format!("{agent}, through edualc {}", env!("CARGO_PKG_VERSION")),
+            claude_code_version: format!("{agent}, through Warte {}", env!("CARGO_PKG_VERSION")),
             program_modes: Some(ProgramModes {
                 offered: self
                     .modes
@@ -1324,7 +1324,7 @@ impl Translator {
         effects
     }
 
-    /// Returns one of the calls edualc acts on (`Call::Named`) as the message that makes it.
+    /// Returns one of the calls Warte acts on (`Call::Named`) as the message that makes it.
     fn tool_use_message(&mut self, tool_use: ContentBlock) -> Effect {
         Effect::ToWindow(Event::Assistant {
             message: ApiMessage {
@@ -1449,7 +1449,7 @@ fn cut_short(reason: StopReason) -> Option<&'static str> {
             Some("stopped: the turn reached the most requests it may make")
         }
         StopReason::Refusal => Some("refused to go on"),
-        StopReason::Other => Some("stopped, for a reason edualc doesn't know"),
+        StopReason::Other => Some("stopped, for a reason Warte doesn't know"),
     }
 }
 
@@ -1460,7 +1460,7 @@ fn escaped(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// A line from the window that edualc doesn't read. A control request is refused with the
+/// A line from the window that Warte doesn't read. A control request is refused with the
 /// reason, so the window doesn't wait on it; anything else is dropped.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1481,7 +1481,7 @@ fn unreadable_from_window(line: &str, error: &serde_json::Error) -> Vec<Effect> 
     if let Ok(CommandControlPeek { control }) = serde_json::from_str(line) {
         return vec![failure(
             control.request_id,
-            &format!("edualc can't read this request: {error}"),
+            &format!("Warte can't read this request: {error}"),
         )];
     }
     tracing::warn!(%error, "a command from the window that can't be read: dropped");
@@ -1555,10 +1555,10 @@ mod tests {
     use crate::app::PermissionMode;
     use crate::call::AcpOptionKind;
     use crate::call::{AcpCall, AcpKind, AcpOption, AcpStatus, Call, Diff, OptionId};
-    use crate::edualc_tool::EdualcTool;
     use crate::external::acp::Location;
     use crate::external::acp::ToolContent;
     use crate::external::wire::{ControlRequest, MediaType, ModeId};
+    use crate::warte_tool::WarteTool;
 
     const ID: &str = "11111111-2222-4333-8444-555555555555";
 
@@ -1615,7 +1615,7 @@ mod tests {
                 "type": "agent_thought_chunk",
                 "text": text,
             }),
-            // edualc's own: Claude Code has no line for a call as the agent gives it.
+            // Warte's own: Claude Code has no line for a call as the agent gives it.
             Event::ToolCall {
                 id,
                 call,
@@ -1712,8 +1712,8 @@ mod tests {
             start,
             Some("gemini-3.8-flash-high".to_owned()),
             ToolServer {
-                program: PathBuf::from("/usr/bin/edualc"),
-                socket: PathBuf::from("/run/user/1000/edualc-agy/tool.sock"),
+                program: PathBuf::from("/usr/bin/warten"),
+                socket: PathBuf::from("/run/user/1000/warte-agy/tool.sock"),
                 allow_spawn: true,
             },
         )
@@ -2178,11 +2178,11 @@ mod tests {
     }
 
     #[test]
-    fn edualcs_own_tools_go_without_asking() {
+    fn wartes_own_tools_go_without_asking() {
         let mut translator = opened();
         translator.window_said(&prompt("go"));
         let asked = translator.agent_said(
-            r#"{"jsonrpc":"2.0","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c3","name":"mcp_edualc_list_sessions","kind":"other","status":"pending","title":"list_sessions","rawInput":{}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]},"id":"8"}"#,
+            r#"{"jsonrpc":"2.0","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c3","name":"mcp_warte_list_sessions","kind":"other","status":"pending","title":"list_sessions","rawInput":{}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]},"id":"8"}"#,
         );
         assert!(
             window_lines(&asked)
@@ -2444,7 +2444,7 @@ mod tests {
         };
         assert_eq!(
             card.pointer("/request/tool_name"),
-            Some(&json!("edualc_incoming_message"))
+            Some(&json!("warte_incoming_message"))
         );
         assert_eq!(
             card.pointer("/request/input"),
@@ -2580,8 +2580,8 @@ mod tests {
             Start::New,
             Some("gemini-3.8-flash-high".to_owned()),
             ToolServer {
-                program: PathBuf::from("/usr/bin/edualc"),
-                socket: PathBuf::from("/run/user/1000/edualc-agy/tool.sock"),
+                program: PathBuf::from("/usr/bin/warten"),
+                socket: PathBuf::from("/run/user/1000/warte-agy/tool.sock"),
                 allow_spawn: false,
             },
         );
@@ -2723,7 +2723,7 @@ mod tests {
         let mut translator = opened();
         translator.window_said(&prompt("go"));
         translator.agent_said(
-            r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"c3","name":"mcp_edualc_send_message","kind":"other","status":"in_progress","rawInput":{"to":"calm-heron","message":"hi"}}}}"#,
+            r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"c3","name":"mcp_warte_send_message","kind":"other","status":"in_progress","rawInput":{"to":"calm-heron","message":"hi"}}}}"#,
         );
         translator.tool_called(CallId(9), "calm-heron".to_owned(), "hi".to_owned());
         translator.tool_told(
@@ -2800,7 +2800,7 @@ mod tests {
         assert_eq!(
             shown("post_message", json!({ "text": "@verifier Ready." })),
             Some((
-                ToolName::Edualc(EdualcTool::SendMessage),
+                ToolName::Warte(WarteTool::SendMessage),
                 json!({ "to": "the board", "message": "@verifier Ready." })
             ))
         );
@@ -3084,10 +3084,10 @@ mod tests {
     }
 
     #[test]
-    fn a_control_request_edualc_cant_read_is_failed_under_its_id() {
+    fn a_control_request_warte_cant_read_is_failed_under_its_id() {
         let mut translator = opened();
         let unreadable = translator.window_said(
-            r#"{"ControlRequest":{"request_id":"x1","request":{"subtype":"from_a_newer_edualc"}}}"#,
+            r#"{"ControlRequest":{"request_id":"x1","request":{"subtype":"from_a_newer_warte"}}}"#,
         );
         assert!(agent_lines(&unreadable).is_empty());
         let answers = window_lines(&unreadable);
@@ -3099,7 +3099,7 @@ mod tests {
             answer
                 .pointer("/response/error")
                 .and_then(Value::as_str)
-                .is_some_and(|error| error.starts_with("edualc can't read this request:")),
+                .is_some_and(|error| error.starts_with("Warte can't read this request:")),
             "the reason is said: {answer}"
         );
     }

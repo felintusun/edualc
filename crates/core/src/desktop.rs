@@ -22,12 +22,12 @@ pub enum Error {
     NoWindow(u32),
 }
 
-/// What the desktop knows edualc by: the window's Wayland app id, the name of its desktop entry
-/// (`assets/io.github.felintusun.edualc.desktop`) and of its icon, which the entry's `Icon`
+/// What the desktop knows Warte by: the window's Wayland app id, the name of its desktop entry
+/// (`assets/io.github.felintusun.warte.desktop`) and of its icon, which the entry's `Icon`
 /// names, and its AppStream id.
-pub const APP_ID: &str = "io.github.felintusun.edualc";
-/// What people see edualc called, in a notification's header.
-pub const APP_NAME: &str = "edualc";
+pub const APP_ID: &str = "io.github.felintusun.warte";
+/// What people see Warte called, in a notification's header.
+pub const APP_NAME: &str = "Warte";
 
 /// Focuses the window that process `pid` runs in: the one whose process is `pid` or one of
 /// its ancestors (a terminal, an editor). Only niri is asked.

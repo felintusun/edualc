@@ -9,10 +9,10 @@ mod here {
     use std::convert::Infallible;
 
     use dioxus::prelude::ReadableExt as _;
-    use edualc_core::app::Event;
-    use edualc_core::decode;
-    use edualc_core::ipc::{ActId, PasteFailure};
-    use edualc_core::settings::{Change, ReadChanges};
+    use warte_core::app::Event;
+    use warte_core::decode;
+    use warte_core::ipc::{ActId, PasteFailure};
+    use warte_core::settings::{Change, ReadChanges};
 
     use crate::android::java;
     use crate::web::View;
@@ -99,8 +99,8 @@ mod here {
 /// A browser's page: a tab, the browser's notifications and clipboard, and its timers.
 #[cfg(all(feature = "web", not(feature = "mobile")))]
 mod here {
-    use edualc_core::app::Event;
-    use edualc_core::settings::{Change, KeptChanges, ReadChanges};
+    use warte_core::app::Event;
+    use warte_core::settings::{Change, KeptChanges, ReadChanges};
 
     use crate::web::View;
 
@@ -173,7 +173,7 @@ mod here {
     }
 
     /// The key the page keeps the window's settings under in `localStorage`, beside its device.
-    const PAGE_SETTINGS: &str = "edualc.settings";
+    const PAGE_SETTINGS: &str = "warte.settings";
 
     /// Why the browser's settings for the page weren't read or kept.
     #[derive(Debug, thiserror::Error)]

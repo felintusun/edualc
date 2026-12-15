@@ -273,10 +273,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn edualcs_name_for_a_session_is_no_title() {
+    fn wartes_name_for_a_session_is_no_title() {
         let id = "291365c8-6d45-4dba-ba19-41a5f0eccd6b";
         let pet = PetName::of(&SessionId::try_from(id.to_owned()).expect("an id"));
-        let dir = std::env::temp_dir().join(format!("edualc-titles-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-titles-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let path = dir.join(format!("{id}.jsonl"));
         let title_after = |custom: &str| {
@@ -289,8 +289,8 @@ mod tests {
             summary(&path).map(|found| found.title)
         };
         for name in [
-            format!("edualc-{pet}"),
-            format!("edualc-local-npu-screen-con-{pet}-81"),
+            format!("warte-{pet}"),
+            format!("warte-local-npu-screen-con-{pet}-81"),
             format!("{pet}-local-npu-screen-con-81"),
         ] {
             assert_eq!(
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_title_is_one_line() {
-        let dir = std::env::temp_dir().join(format!("edualc-one-line-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-one-line-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let path = dir.join("80bdeda4-8427-4be3-b815-ea82e7490483.jsonl");
         let title_of = |line: serde_json::Value| {
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn a_session_another_started_is_titled_by_its_message() {
-        let dir = std::env::temp_dir().join(format!("edualc-peer-titles-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-peer-titles-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let path = dir.join("80bdeda4-8427-4be3-b815-ea82e7490482.jsonl");
         let title_of = |lines: &[serde_json::Value]| {
@@ -358,7 +358,7 @@ mod tests {
 
     #[test]
     fn last_said_reads_the_first_sentence_of_the_last_assistant_reply() {
-        let dir = std::env::temp_dir().join(format!("edualc-last-said-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-last-said-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let path = dir.join("80bdeda4-8427-4be3-b815-ea82e7490489.jsonl");
         let lines = [
@@ -401,7 +401,7 @@ mod tests {
 
     #[test]
     fn summary_survives_oversized_head_lines_on_large_transcripts() {
-        let dir = std::env::temp_dir().join(format!("edualc-oversized-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-oversized-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         let path = dir.join("80bdeda4-8427-4be3-b815-ea82e7490490.jsonl");
         let huge_snapshot = json!({

@@ -1,5 +1,5 @@
 //! What is kept between runs: what you set, in `config.toml`, changed a key at a time so your
-//! comments stay, and what edualc keeps for itself, in `state.json`.
+//! comments stay, and what Warte keeps for itself, in `state.json`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -42,7 +42,7 @@ pub struct Settings {
     /// desktop's, or Japanese if that isn't a CJK one.
     pub han_text: Option<CjkLanguage>,
     /// Whether a message from another session comes in at once, or only once you let its
-    /// sender in. Messages edualc doesn't carry follow the receiving program's own rules.
+    /// sender in. Messages Warte doesn't carry follow the receiving program's own rules.
     pub peer_messages: PeerMessages,
     /// Whether desktop notifications fire when another session starts waiting for you.
     pub notifications: bool,
@@ -133,7 +133,7 @@ pub enum ProjectMark {
     Pinned,
     /// Left out of the list unless hidden projects are shown.
     Hidden,
-    /// Left out of edualc, its files and transcripts kept, until you open it again.
+    /// Left out of Warte, its files and transcripts kept, until you open it again.
     Removed,
 }
 
@@ -147,7 +147,7 @@ pub struct RecentProject {
     pub opened_secs: u64,
 }
 
-/// How messages from other sessions come into a session edualc runs.
+/// How messages from other sessions come into a session Warte runs.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -422,7 +422,7 @@ const MAX_RECENT_PROJECTS: usize = 50;
 
 impl Change {
     /// Returns whether this changes one of the window's keys, kept on the machine the window
-    /// runs on rather than by the edualcd it reaches.
+    /// runs on rather than by the wartend it reaches.
     pub(crate) fn belongs_to_window(&self) -> bool {
         match self {
             Self::ZoomPercent(_)
@@ -466,7 +466,7 @@ impl Change {
 
 impl Settings {
     /// Takes the window's keys from `local`, the settings of the machine the window runs on,
-    /// and keeps the rest as the edualcd it reaches has them.
+    /// and keeps the rest as the wartend it reaches has them.
     pub fn take_window_keys(&mut self, local: &Self) {
         let Self {
             zoom_percent,
@@ -627,7 +627,7 @@ impl Change {
 }
 
 /// The window's keys as a browser keeps them for the page: the last change you made to each.
-/// A change kept by another edualc, one this edualc no longer has, is told as it is read and
+/// A change kept by another Warte, one this Warte no longer has, is told as it is read and
 /// goes with the next change kept.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeptChanges(Vec<Change>);
@@ -799,7 +799,7 @@ enum ConfigKey {
     Servers,
 }
 
-/// What `state.json` holds: what edualc keeps for itself.
+/// What `state.json` holds: what Warte keeps for itself.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -1026,7 +1026,7 @@ impl From<Legacy> for Settings {
 pub enum Error {
     #[error("no configuration folder to keep settings in")]
     NoConfigDir,
-    #[error("no state folder to keep edualc's state in")]
+    #[error("no state folder to keep Warte's state in")]
     NoStateDir,
     #[error("couldn't read {path}: {source}")]
     Read {
@@ -1082,12 +1082,12 @@ struct Paths {
 #[cfg(not(target_arch = "wasm32"))]
 impl Paths {
     fn of_user() -> Result<Self, Error> {
-        let config = dirs::config_dir().ok_or(Error::NoConfigDir)?.join("edualc");
+        let config = dirs::config_dir().ok_or(Error::NoConfigDir)?.join("warte");
         // macOS has no state folder: its application support folder, as for data.
         let state = dirs::state_dir()
             .or_else(dirs::data_local_dir)
             .ok_or(Error::NoStateDir)?
-            .join("edualc");
+            .join("warte");
         Ok(Self {
             config: config.join("config.toml"),
             state: state.join("state.json"),
@@ -1196,7 +1196,7 @@ pub fn load() -> Result<Settings, Error> {
     Ok(load_at(&Paths::of_user()?)?.into_settings())
 }
 
-/// Makes `change` to the kept settings and writes back the file it is in. edualcd calls this
+/// Makes `change` to the kept settings and writes back the file it is in. wartend calls this
 /// for its keys and a window for its own, each under a lock beside `config.toml`.
 ///
 /// # Errors
@@ -1211,7 +1211,7 @@ pub fn change(change: Change) -> Result<Settings, Error> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn change_at(paths: &Paths, change: Change) -> Result<Settings, Error> {
-    // edualcd and each window write their own keys of the same file: the lock keeps one from
+    // wartend and each window write their own keys of the same file: the lock keeps one from
     // reading it while another writes it back without the first's change.
     let _held = hold(&paths.config.with_extension("lock"))?;
     let key = change.config_key();
@@ -1376,7 +1376,7 @@ mod tests {
 
     /// A folder of the test's own, with where the settings would be kept in it.
     fn scratch(label: &str) -> (PathBuf, Paths) {
-        let dir = std::env::temp_dir().join(format!("edualc-{label}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-{label}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch folder");
         let paths = Paths {
             config: dir.join("config").join("config.toml"),
@@ -1648,7 +1648,7 @@ zoom_percent = 120
     }
 
     #[test]
-    fn a_window_takes_its_keys_from_its_machine_and_the_rest_from_edualcd() {
+    fn a_window_takes_its_keys_from_its_machine_and_the_rest_from_wartend() {
         let app = PathBuf::from("/work/app");
         let mut reached = Settings::default();
         for change in [
@@ -1721,7 +1721,7 @@ zoom_percent = 120
     }
 
     #[test]
-    fn a_kept_change_no_edualc_has_now_is_told_and_goes_with_the_next() {
+    fn a_kept_change_no_warte_has_now_is_told_and_goes_with_the_next() {
         let read = KeptChanges::read(r#"[{"Look":"nord"},{"Wallpaper":"heron"}]"#).expect("a list");
         assert_eq!(read.unread.len(), 1);
         assert_eq!(read.kept.settings().look, Look::Nord);

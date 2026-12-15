@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 24 24">
-  <!-- edualc's app icon: the heron of heron.svg, in Gruvbox orange on Gruvbox's light background. -->
+  <!-- Warte's app icon: the heron of heron.svg, in Gruvbox orange on Gruvbox's light background. -->
   <rect width="24" height="24" rx="5" fill="#fbf1c7"/>
   <g transform="translate(2.6 2.2) scale(0.8)" fill="none" stroke="#d65d0e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="9.5" cy="4" r="1.75"/>

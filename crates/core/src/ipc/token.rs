@@ -11,7 +11,7 @@ use super::device::{DeviceId, DeviceName};
 use super::pairing::Fingerprint;
 
 /// Domain separator for line authentication proofs.
-const AUTH_DOMAIN: &[u8] = b"edualc.line.auth.v2\0";
+const AUTH_DOMAIN: &[u8] = b"warte.line.auth.v2\0";
 
 /// A device's token, the key of its proof.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
@@ -119,7 +119,7 @@ impl Auth {
     }
 }
 
-/// A single-use code that lets a new device join edualcd: shown as you pair, it expires within
+/// A single-use code that lets a new device join wartend: shown as you pair, it expires within
 /// minutes. It is held and compared as a [`Token`] is.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
@@ -148,7 +148,7 @@ pub struct Join {
     pub name: DeviceName,
 }
 
-/// edualcd's answer to a [`Join`] it lets in, after which it hangs up: the device's id and the
+/// wartend's answer to a [`Join`] it lets in, after which it hangs up: the device's id and the
 /// token it proves itself with from then on.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -172,28 +172,28 @@ pub struct Pair {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PakeMessage(pub(crate) [u8; 32]);
 
-/// edualcd's answer to a [`Pair`]: its own SPAKE2 message, or why it doesn't try the code.
+/// wartend's answer to a [`Pair`]: its own SPAKE2 message, or why it doesn't try the code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PairAnswer {
     Go(PakeMessage),
     Refused(PairRefused),
 }
 
-/// Why edualcd doesn't try a short code.
+/// Why wartend doesn't try a short code.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, thiserror::Error,
 )]
 pub enum PairRefused {
-    #[error("edualcd has no code with that number waiting: it may have run out")]
+    #[error("wartend has no code with that number waiting: it may have run out")]
     NoCode,
-    #[error("edualcd takes no codes for now, after wrong ones in a row")]
+    #[error("wartend takes no codes for now, after wrong ones in a row")]
     Blocked,
-    #[error("edualcd couldn't keep the device that joined: its log says why")]
+    #[error("wartend couldn't keep the device that joined: its log says why")]
     NotKept,
 }
 
-/// A side's proof that it knows the code and sees edualcd's certificate: an HMAC-SHA256 under
-/// the key SPAKE2 gave. The window sends its own after [`PairAnswer::Go`]; edualcd answers
+/// A side's proof that it knows the code and sees wartend's certificate: an HMAC-SHA256 under
+/// the key SPAKE2 gave. The window sends its own after [`PairAnswer::Go`]; wartend answers
 /// with its own only if the window's holds.
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct PairProof(pub(crate) [u8; 32]);
@@ -212,11 +212,11 @@ impl std::fmt::Debug for PairProof {
     }
 }
 
-/// edualcd's last word on a pairing, after which it hangs up.
+/// wartend's last word on a pairing, after which it hangs up.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum PairOutcome {
-    /// The window's proof held: edualcd's own, and the device it is now.
+    /// The window's proof held: wartend's own, and the device it is now.
     Joined { proof: PairProof, joined: Joined },
     /// The window's proof didn't hold: the code was wrong, and is spent.
     WrongCode,
@@ -225,7 +225,7 @@ pub enum PairOutcome {
     Refused(PairRefused),
 }
 
-/// What a line says first, and nothing else until edualcd has let it in.
+/// What a line says first, and nothing else until wartend has let it in.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Opening {
@@ -239,11 +239,11 @@ pub enum Opening {
     Demo { protocol: u32 },
 }
 
-/// The WebSocket close code edualcd ends a line with whose opening it refused: a proof or a join
+/// The WebSocket close code wartend ends a line with whose opening it refused: a proof or a join
 /// code it doesn't take (an application's code, in 4000–4999).
 pub const OPENING_REFUSED: u16 = 4401;
 
-/// edualcd's answer to a device's proof over a stream (TCP or Bluetooth), which has no close
+/// wartend's answer to a device's proof over a stream (TCP or Bluetooth), which has no close
 /// code to refuse with ([`OPENING_REFUSED`]). A refused device is told, so that it pairs again
 /// rather than trying the line again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

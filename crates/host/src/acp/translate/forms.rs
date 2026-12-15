@@ -51,7 +51,7 @@ impl Translator {
     pub(super) fn asked_form(&mut self, id: Value, form: acp::Elicitation) -> Vec<Effect> {
         let questions = form_questions(&form.requested_schema);
         if form.mode != acp::ElicitationMode::Form || questions.is_empty() {
-            tracing::warn!(mode = ?form.mode, message = %form.message, "a form edualc can't ask: declined");
+            tracing::warn!(mode = ?form.mode, message = %form.message, "a form Warte can't ask: declined");
             return vec![Self::form_answer(id, acp::ElicitationAnswer::Decline)];
         }
         let asked = wire::Questions {
@@ -112,7 +112,7 @@ impl Translator {
                     wire::ToolInput::AsAsked(input) => {
                         serde_json::from_value::<wire::GivenAnswers>(input)
                             .inspect_err(|error| {
-                                tracing::warn!(%error, "a form's answers edualc can't read");
+                                tracing::warn!(%error, "a form's answers Warte can't read");
                             })
                             .ok()
                             .map(|given| given.answers)
@@ -161,7 +161,7 @@ fn form_questions(schema: &acp::FormSchema) -> Vec<FormQuestion> {
         .filter_map(|(name, field)| {
             let (takes, options) = options_of(field);
             if takes == Takes::Text && field.kind != acp::FieldKind::String {
-                tracing::warn!(field = %name, "a form's field edualc doesn't ask: left out");
+                tracing::warn!(field = %name, "a form's field Warte doesn't ask: left out");
                 return None;
             }
             Some(FormQuestion {

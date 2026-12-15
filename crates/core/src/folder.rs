@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn a_typed_path_names_a_folder_or_says_why_not() {
-        let scratch = std::env::temp_dir().join(format!("edualc-folders-{}", std::process::id()));
+        let scratch = std::env::temp_dir().join(format!("warte-folders-{}", std::process::id()));
         let inner = scratch.join("work");
         std::fs::create_dir_all(&inner).expect("a scratch folder");
         std::fs::write(scratch.join("notes.txt"), "").expect("a scratch file");

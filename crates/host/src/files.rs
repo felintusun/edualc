@@ -1,4 +1,4 @@
-//! What the daemon reads and watches for the windows: the programs' files and edualc's
+//! What the daemon reads and watches for the windows: the programs' files and Warte's
 //! settings.
 
 mod catalog;
@@ -31,7 +31,7 @@ type Outbox = mpsc::Sender<FromDaemon>;
 /// writes its own.
 pub(crate) fn write_atomically(folder: &Path, name: &OsStr, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
-    let staged = folder.join(format!(".edualc-{}.tmp", uuid::Uuid::new_v4()));
+    let staged = folder.join(format!(".warte-{}.tmp", uuid::Uuid::new_v4()));
     #[cfg(unix)]
     let mut file = {
         let mut options = std::fs::OpenOptions::new();
@@ -53,12 +53,12 @@ pub(crate) fn write_atomically(folder: &Path, name: &OsStr, bytes: &[u8]) -> std
     moved
 }
 
-/// Removes a file edualc wrote, if it is there; one that stays is logged.
+/// Removes a file Warte wrote, if it is there; one that stays is logged.
 pub(crate) fn remove(path: &Path) {
     if let Err(error) = std::fs::remove_file(path)
         && error.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::debug!(%error, path = %path.display(), "a file of edualc's stays");
+        tracing::debug!(%error, path = %path.display(), "a file of Warte's stays");
     }
 }
 

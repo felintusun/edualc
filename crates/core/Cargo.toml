@@ -1,6 +1,6 @@
 [package]
-name = "edualc-core"
-description = "edualc's window logic, shared by its frontends: the conversation, the presenter, the line to the daemon"
+name = "warte-core"
+description = "Warte's window logic, shared by its frontends: the conversation, the presenter, the line to the daemon"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

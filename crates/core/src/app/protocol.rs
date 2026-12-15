@@ -36,7 +36,7 @@ impl<F: Frontend> App<F> {
                 is_error: true,
                 result: None,
                 errors: vec![serde_json::Value::String(format!(
-                    "{} ended the turn with a line edualc can't read: {error}",
+                    "{} ended the turn with a line Warte can't read: {error}",
                     self.status.backend.program()
                 ))],
                 total_cost_usd: None,
@@ -49,9 +49,9 @@ impl<F: Frontend> App<F> {
                 lost: Lost::Request(request),
                 error,
             } => {
-                self.write(|process| process.refuse(&request, "edualc can't read this request"));
+                self.write(|process| process.refuse(&request, "Warte can't read this request"));
                 self.fail(format!(
-                    "{} asked something edualc can't read, and was told so: {error}",
+                    "{} asked something Warte can't read, and was told so: {error}",
                     self.status.backend.program()
                 ));
             }
@@ -689,7 +689,7 @@ impl<F: Frontend> App<F> {
 }
 
 /// Returns what the conversation says of another session's message Claude Code held: why it
-/// waits and what became of it; `None` for a state edualc doesn't know.
+/// waits and what became of it; `None` for a state Warte doesn't know.
 fn hold_text(
     state: HoldState,
     from: Option<&str>,
@@ -717,7 +717,7 @@ fn hold_text(
             };
             Some(format!(
                 "Claude Code is holding a message from {from}: {why}. It can't be let in from \
-                 edualc, so it expires unless that changes."
+                 Warte, so it expires unless that changes."
             ))
         }
         HoldState::Released => Some(format!("The held message from {from} came in.")),

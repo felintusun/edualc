@@ -1,4 +1,4 @@
-//! The ACP adapter (`edualcd --agy-adapter`): runs agy or opencode over the Agent Client
+//! The ACP adapter (`wartend --agy-adapter`): runs agy or opencode over the Agent Client
 //! Protocol for the daemon, in place of `claude`, with the session's inbox for other sessions.
 
 mod agents;
@@ -55,7 +55,7 @@ const TOOL_CALL_BYTES: u64 = 1024 * 1024;
 const GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 /// The adapter's command line, as `spawn` writes it.
 #[derive(Debug, clap::Parser)]
-#[command(name = "edualcd --agy-adapter", disable_help_flag = true)]
+#[command(name = "wartend --agy-adapter", disable_help_flag = true)]
 struct Args {
     /// The agent this adapter serves.
     #[arg(long, value_enum, default_value_t = Agent::Agy)]
@@ -103,7 +103,7 @@ enum Error {
     #[error("no runtime folder (XDG_RUNTIME_DIR)")]
     NoRuntime,
     #[cfg(windows)]
-    #[error("couldn't open the pipe for edualc's tool: {0}")]
+    #[error("couldn't open the pipe for Warte's tool: {0}")]
     ToolPipe(#[source] ipc::Error),
     #[cfg(windows)]
     #[error("couldn't make a random name for the tool's pipe: {0}")]
@@ -135,7 +135,7 @@ pub fn run_adapter() -> std::process::ExitCode {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             // The window shows what the adapter says on stderr.
-            eprintln!("edualc: {error}");
+            eprintln!("Warte: {error}");
             std::process::ExitCode::FAILURE
         }
     }
@@ -379,7 +379,7 @@ async fn starting(
                 .ok_or_else(|| Error::NoConversation(agent, id.clone()))?;
             let start = match agent {
                 Agent::Agy => Start::Resume(conversation),
-                // Their histories edualc doesn't read: `session/load` replays them.
+                // Their histories Warte doesn't read: `session/load` replays them.
                 Agent::Opencode | Agent::Cursor => Start::ResumeReplay(conversation),
             };
             Ok((id, start))
@@ -427,7 +427,7 @@ async fn hear_posts(mut posts: mpsc::Receiver<inbox::IncomingPost>, heard: mpsc:
     }
 }
 
-/// Tells the loop each call of edualc's tool, numbered as they come, with where its answer
+/// Tells the loop each call of Warte's tool, numbered as they come, with where its answer
 /// goes.
 async fn hear_tool_calls(tools: ToolListener, heard: mpsc::Sender<Heard>) {
     let mut next = 0;
@@ -698,7 +698,7 @@ impl Out {
         }
     }
 
-    /// Carries out a call of edualc's tool (see [`outbox::carry_out`]).
+    /// Carries out a call of Warte's tool (see [`outbox::carry_out`]).
     async fn carried(&self, job: Job) -> tool::Answer {
         let sender = self.name.clone();
         let places = self.places.clone();
@@ -748,7 +748,7 @@ enum SpawnSessionError {
     )]
     OutsideProject { target: PathBuf, allowed: PathBuf },
     #[error(
-        "{} isn't trusted in edualc, and {} has no option to start without its settings",
+        "{} isn't trusted in Warte, and {} has no option to start without its settings",
         folder.display(),
         backend.program()
     )]
@@ -756,15 +756,15 @@ enum SpawnSessionError {
         backend: crate::provider::Backend,
         folder: PathBuf,
     },
-    #[error("couldn't reach edualc's daemon: {0}")]
+    #[error("couldn't reach Warte's daemon: {0}")]
     Ipc(#[from] ipc::Error),
     #[error(transparent)]
     Greet(#[from] NotGreeted),
     #[error("{0}")]
     Start(#[from] ipc::StartFailure),
-    #[error("edualc's daemon ended before starting the session")]
+    #[error("Warte's daemon ended before starting the session")]
     Closed,
-    #[error("edualc failed while starting the session: {0}")]
+    #[error("Warte failed while starting the session: {0}")]
     Task(#[source] tokio::task::JoinError),
 }
 
@@ -793,7 +793,7 @@ fn spawn_in_daemon(
     let trusted = greeting
         .settings
         .as_ref()
-        .is_ok_and(|settings| trust::trusted_in_edualc(&cwd, settings))
+        .is_ok_and(|settings| trust::trusted_in_warte(&cwd, settings))
         || trust::accepted_in_terminal(claude, &cwd);
     let folder_configuration =
         if !input.backend.capabilities(SignInWith::Account).folder_trust || trusted {

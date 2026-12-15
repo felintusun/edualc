@@ -33,7 +33,7 @@ impl Choices {
         Self { offered, chosen }
     }
 
-    /// Offers the editors `found` where the window shares edualcd's machine, and none where a
+    /// Offers the editors `found` where the window shares wartend's machine, and none where a
     /// session's folder is on another machine.
     pub(super) fn reached(found: &[Found], kept: Option<&Editor>, reached: &Reached) -> Self {
         match reached {

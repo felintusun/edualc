@@ -113,7 +113,7 @@ pub fn resolve(home: &ClaudeHome, place: &Place) -> Source {
 /// The projects a window reaches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Reach {
-    /// A window on edualcd's machine reaches everything.
+    /// A window on wartend's machine reaches everything.
     Everything,
     /// A device reaches the folders this machine worked in.
     Projects(BTreeSet<PathBuf>),
@@ -420,7 +420,7 @@ fn read_for(
                 "ProviderUsage and ProgramDefaults are handled asynchronously in files::answer"
             )
         }
-        Read::Serving => unreachable!("a window's connection answers what edualcd serves"),
+        Read::Serving => unreachable!("a window's connection answers what wartend serves"),
         Read::Saved(id) => {
             let saved = sessions::saved(home, &id);
             let saved = if saved == sessions::Saved::Nowhere {
@@ -450,7 +450,7 @@ fn read_for(
     })
 }
 
-/// Returns what edualcd finds: for a device, only which programs are installed.
+/// Returns what wartend finds: for a device, only which programs are installed.
 fn doctor(reach: &Reach) -> ipc::Doctor {
     let programs = Backend::ALL
         .into_iter()
@@ -758,7 +758,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_markdown_file_is_read_only_inside_its_project_links_resolved() {
-        let dir = std::env::temp_dir().join(format!("edualc-md-links-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-md-links-{}", std::process::id()));
         let project = dir.join("project");
         std::fs::create_dir_all(project.join("docs")).expect("a scratch project");
         std::fs::write(project.join("docs/notes.md"), "# Notes\n").expect("written");
@@ -783,7 +783,7 @@ mod tests {
     fn a_fifo_named_like_markdown_is_refused_without_waiting_for_a_writer() {
         use rustix::fs::{CWD, FileType, Mode, mknodat};
 
-        let project = std::env::temp_dir().join(format!("edualc-md-fifo-{}", std::process::id()));
+        let project = std::env::temp_dir().join(format!("warte-md-fifo-{}", std::process::id()));
         std::fs::create_dir_all(&project).expect("a scratch project");
         let fifo = project.join("notes.md");
         mknodat(CWD, &fifo, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).expect("a fifo");
@@ -797,7 +797,7 @@ mod tests {
 
     #[test]
     fn external_sessions_merge_dedup_and_sort_by_modified() {
-        let dir = std::env::temp_dir().join(format!("edualc-merge-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-merge-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch dir");
         let now = SystemTime::now();
         let (now, earlier) = (Some(now), Some(now - Duration::from_secs(60)));
@@ -855,7 +855,7 @@ mod tests {
 
     #[test]
     fn open_sessions_are_named_however_old_they_are() {
-        let dir = std::env::temp_dir().join(format!("edualc-open-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-open-{}", std::process::id()));
         let home = ClaudeHome::moved_to(dir.clone());
         let cwd = dir.join("app");
         let write = |id: &SessionId, title: &str| {
@@ -977,7 +977,7 @@ mod tests {
 
     #[test]
     fn a_device_reads_a_session_kept_under_another_project_only_if_it_reaches_it() {
-        let dir = std::env::temp_dir().join(format!("edualc-reach-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-reach-{}", std::process::id()));
         let home = ClaudeHome::moved_to(dir.join("claude"));
         let (offered, elsewhere) = (PathBuf::from("/work/app"), PathBuf::from("/private/notes"));
         let id = SessionId::new_random();
@@ -1036,7 +1036,7 @@ mod tests {
 
     #[test]
     fn a_device_reads_only_changes_kept_in_a_project_it_reaches() {
-        let dir = std::env::temp_dir().join(format!("edualc-reach-changes-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-reach-changes-{}", std::process::id()));
         let (state, project) = (dir.join("state"), dir.join("work/app"));
         std::fs::create_dir_all(&project).expect("a scratch project");
         let session = SessionId::new_random();

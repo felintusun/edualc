@@ -170,7 +170,7 @@ export struct DoctorRow {
     found: bool,
 }
 
-// A device paired with edualcd: the name it joined as, and whether it is connected and since
+// A device paired with wartend: the name it joined as, and whether it is connected and since
 // when it is paired.
 export struct DeviceRow {
     name: string,
@@ -196,7 +196,7 @@ export struct SessionRow {
     agents: int,
     // What it runs: marked beside its title unless Claude Code on the user's own sign-in.
     program: Program,
-    // Run by edualc's daemon, so its menu can end it.
+    // Run by Warte's daemon, so its menu can end it.
     can-end: bool,
     // Saved by a program with clean single-session deletion (agy, opencode).
     can-delete: bool,
@@ -358,7 +358,7 @@ export enum ComposerSize { fit, chosen, tall, full }
 // (Enter starts a new line).
 export enum SendKey { enter, ctrl-enter }
 
-// How messages from other sessions come into a session edualc runs: once you let each sender
+// How messages from other sessions come into a session Warte runs: once you let each sender
 // in, or all at once.
 export enum PeerMessages { ask-each-sender, let-all-in }
 
@@ -436,7 +436,7 @@ export struct WaitingItem {
     session-title: string,
     question: string,
     waited: string,
-    // Shown in another edualc window now.
+    // Shown in another Warte window now.
     attached: bool,
     // Can be approved or rejected directly from the "need you" popover.
     can-approve: bool,

@@ -107,7 +107,7 @@ mod tests {
 
     /// A folder of the test's own with these files in it, and it as a `PATH` value.
     fn folder_with(label: &str, files: &[&str]) -> (PathBuf, std::ffi::OsString) {
-        let folder = std::env::temp_dir().join(format!("edualc-{label}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("warte-{label}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a scratch folder");
         for file in files {
             let path = folder.join(file);

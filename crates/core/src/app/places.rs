@@ -209,7 +209,7 @@ impl<F: Frontend> App<F> {
         }
         match result {
             Ok(path) => {
-                if !trust::trusted_in_edualc(&path, &self.settings) {
+                if !trust::trusted_in_warte(&path, &self.settings) {
                     self.change_settings(settings::Change::Trust(path.clone()));
                 }
                 self.view.new_project_created();

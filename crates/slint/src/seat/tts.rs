@@ -27,8 +27,8 @@ struct SpeakOrder {
     custom_command: Option<String>,
 }
 
-/// A warm, Landlock-confined `edualc-speech serve-tts` process kept alive between utterances.
-/// Upper bounds on binary IPC frames from `edualc-speech serve-tts` so a corrupted or hostile
+/// A warm, Landlock-confined `warte-speech serve-tts` process kept alive between utterances.
+/// Upper bounds on binary IPC frames from `warte-speech serve-tts` so a corrupted or hostile
 /// stream can never trigger an OOM allocation in the GUI process.
 const MAX_ERR_FRAME_BYTES: usize = 8 * 1024;
 const MAX_PCM_CHUNK_BYTES: usize = 16 * 1024 * 1024;
@@ -50,7 +50,7 @@ impl CandleWorker {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let helper = TtsEngine::Candle
             .program_on(&path)
-            .ok_or_else(|| "couldn't find edualc-speech helper binary".to_owned())?;
+            .ok_or_else(|| "couldn't find warte-speech helper binary".to_owned())?;
         let mut cmd = Command::new(&helper);
         cmd.arg("serve-tts")
             .env_remove("HF_TOKEN")
@@ -62,10 +62,10 @@ impl CandleWorker {
         std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
         let mut child = cmd
             .spawn()
-            .map_err(|error| format!("couldn't start edualc-speech: {error}"))?;
+            .map_err(|error| format!("couldn't start warte-speech: {error}"))?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             stop_child(&mut child);
-            return Err("edualc-speech had no stdio pipes".to_owned());
+            return Err("warte-speech had no stdio pipes".to_owned());
         };
         Ok(Self {
             child,
@@ -285,7 +285,7 @@ fn spawn_speech(
     })
 }
 
-/// Streams sentence-by-sentence 24 kHz mono 16-bit PCM from the warm `edualc-speech serve-tts`
+/// Streams sentence-by-sentence 24 kHz mono 16-bit PCM from the warm `warte-speech serve-tts`
 /// worker directly into the local raw PCM player.
 fn spawn_candle_stream(
     request: &SpeakOrder,
@@ -311,7 +311,7 @@ fn spawn_candle_stream(
         worker.stop();
         worker = CandleWorker::spawn()?;
         write_tts_frame(&mut worker.stdin, lang, voice, &request.text)
-            .map_err(|error| format!("couldn't send text to edualc-speech: {error}"))?;
+            .map_err(|error| format!("couldn't send text to warte-speech: {error}"))?;
     }
 
     player_cmd
@@ -518,14 +518,14 @@ fn build_command(
             cmd
         };
         if let Some(lang) = language.iso_code() {
-            command.env("EDUALC_TTS_LANG", lang);
+            command.env("WARTE_TTS_LANG", lang);
         } else {
-            command.env_remove("EDUALC_TTS_LANG");
+            command.env_remove("WARTE_TTS_LANG");
         }
         if let Some(voice) = voice {
-            command.env("EDUALC_TTS_VOICE", voice);
+            command.env("WARTE_TTS_VOICE", voice);
         } else {
-            command.env_remove("EDUALC_TTS_VOICE");
+            command.env_remove("WARTE_TTS_VOICE");
         }
         return Ok(command);
     }
@@ -560,10 +560,10 @@ fn build_command(
         }
         TtsEngine::WindowsSpeech => {
             if let Some(voice) = voice {
-                command.env("EDUALC_TTS_VOICE", voice);
+                command.env("WARTE_TTS_VOICE", voice);
             }
             if let Some(bcp47) = language.bcp47() {
-                command.env("EDUALC_TTS_LANG", bcp47);
+                command.env("WARTE_TTS_LANG", bcp47);
             }
             command.args([
                 "-NoProfile",
@@ -571,9 +571,9 @@ fn build_command(
                 "-Command",
                 "Add-Type -AssemblyName System.Speech; \
                  $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
-                 if ($env:EDUALC_TTS_VOICE) { $s.SelectVoice($env:EDUALC_TTS_VOICE) } \
-                 elseif ($env:EDUALC_TTS_LANG) { \
-                   $c = [System.Globalization.CultureInfo]::GetCultureInfo($env:EDUALC_TTS_LANG); \
+                 if ($env:WARTE_TTS_VOICE) { $s.SelectVoice($env:WARTE_TTS_VOICE) } \
+                 elseif ($env:WARTE_TTS_LANG) { \
+                   $c = [System.Globalization.CultureInfo]::GetCultureInfo($env:WARTE_TTS_LANG); \
                    $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::NotSet, [System.Speech.Synthesis.VoiceAge]::NotSet, 0, $c) \
                  }; \
                  $s.Speak([Console]::In.ReadToEnd())",

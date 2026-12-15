@@ -2,7 +2,7 @@
 //! another process runs, watched; a folder not trusted yet; signing in to Claude Code.
 
 use dioxus::prelude::*;
-use edualc_core::app::Action;
+use warte_core::app::Action;
 
 use crate::web::View;
 use crate::web::widgets::{Button, Icon, IconButton, Lucide, take_focus};

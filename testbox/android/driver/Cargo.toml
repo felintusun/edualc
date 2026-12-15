@@ -1,6 +1,6 @@
 [package]
 name = "testbox-android"
-description = "Drives edualc's Android app on an emulator, in testbox/android's image"
+description = "Drives Warte's Android app on an emulator, in testbox/android's image"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

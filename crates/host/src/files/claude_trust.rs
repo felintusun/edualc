@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn trust_is_recorded_for_claude_code_keeping_the_rest() {
-        let dir = std::env::temp_dir().join(format!("edualc-claude-json-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-claude-json-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch folder");
         let config = dir.join(".claude.json");
         let before = serde_json::json!({
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn trust_is_recorded_under_claude_codes_lock() {
-        let dir = std::env::temp_dir().join(format!("edualc-claude-lock-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-claude-lock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch folder");
         let config = dir.join(".claude.json");
         std::fs::write(&config, "{}").expect("a config");
@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn a_folder_is_keyed_as_claude_code_keys_it() {
-        let dir = std::env::temp_dir().join(format!("edualc-claude-key-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("warte-claude-key-{}", std::process::id()));
         let repository = dir.join("repo");
         let inside = repository.join("crates/app");
         let outside = dir.join("loose");

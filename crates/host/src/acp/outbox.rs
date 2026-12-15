@@ -1,4 +1,4 @@
-//! What an ACP session sends to other sessions with edualc's messaging tool, posted into their
+//! What an ACP session sends to other sessions with Warte's messaging tool, posted into their
 //! inboxes as Claude Code's own sessions post: a Unix socket's, or on Windows a named pipe's.
 
 use std::ffi::OsStr;
@@ -142,7 +142,7 @@ pub(super) enum Refusal {
         #[source]
         source: std::io::Error,
     },
-    #[error("edualc failed while carrying the message.")]
+    #[error("Warte failed while carrying the message.")]
     Failed,
 }
 
@@ -391,7 +391,7 @@ pub(super) struct Places {
     pub(super) inboxes: Vec<PathBuf>,
 }
 
-/// Where Claude Code opens a session's inbox, and so where edualc opens its own:
+/// Where Claude Code opens a session's inbox, and so where Warte opens its own:
 /// `$XDG_RUNTIME_DIR/cc-socks` on Linux, or `/tmp/cc-socks` on macOS.
 #[cfg(unix)]
 pub(super) fn inbox_folder() -> Option<PathBuf> {
@@ -832,7 +832,7 @@ mod tests {
     impl Peer {
         fn new(test: &str, peer: &MessagingName) -> Self {
             let scratch =
-                std::env::temp_dir().join(format!("edualc-outbox-{test}-{}", std::process::id()));
+                std::env::temp_dir().join(format!("warte-outbox-{test}-{}", std::process::id()));
             let sessions = scratch.join("sessions");
             let inboxes = scratch.join("cc-socks");
             std::fs::create_dir_all(&sessions).expect("a sessions folder");

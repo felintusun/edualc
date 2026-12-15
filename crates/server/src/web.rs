@@ -1,4 +1,4 @@
-//! The page: edualc's window drawn by Dioxus, running the same app as the native window.
+//! The page: Warte's window drawn by Dioxus, running the same app as the native window.
 
 use dioxus::prelude::*;
 
@@ -14,7 +14,7 @@ pub use view::View;
 #[cfg(feature = "web")]
 use crate::line::Error as LineError;
 
-const STYLE: Asset = asset!("/assets/edualc.css");
+const STYLE: Asset = asset!("/assets/warte.css");
 /// Fira Sans and Fira Code, as the native window draws its text (SIL Open Font License).
 const SANS: Asset = asset!("/assets/fonts/FiraSans-Regular.ttf");
 const SANS_SEMIBOLD: Asset = asset!("/assets/fonts/FiraSans-SemiBold.ttf");
@@ -47,23 +47,23 @@ pub fn Frame(children: Element) -> Element {
     let view = use_context::<View>();
     let page = view.page.read();
     let theme = match page.look {
-        edualc_core::present::Look::Gruvbox => "gruvbox",
-        edualc_core::present::Look::Plain => "plain",
-        edualc_core::present::Look::Catppuccin => "catppuccin",
-        edualc_core::present::Look::TokyoNight => "tokyo-night",
-        edualc_core::present::Look::RosePine => "rose-pine",
-        edualc_core::present::Look::Everforest => "everforest",
-        edualc_core::present::Look::Nord => "nord",
-        edualc_core::present::Look::Modus => "modus",
-        edualc_core::present::Look::ModusColorblind => "modus-colorblind",
-        edualc_core::present::Look::BlueTui => "blue-tui",
-        edualc_core::present::Look::AmberCrt => "amber-crt",
-        edualc_core::present::Look::Classic95 => "classic-95",
+        warte_core::present::Look::Gruvbox => "gruvbox",
+        warte_core::present::Look::Plain => "plain",
+        warte_core::present::Look::Catppuccin => "catppuccin",
+        warte_core::present::Look::TokyoNight => "tokyo-night",
+        warte_core::present::Look::RosePine => "rose-pine",
+        warte_core::present::Look::Everforest => "everforest",
+        warte_core::present::Look::Nord => "nord",
+        warte_core::present::Look::Modus => "modus",
+        warte_core::present::Look::ModusColorblind => "modus-colorblind",
+        warte_core::present::Look::BlueTui => "blue-tui",
+        warte_core::present::Look::AmberCrt => "amber-crt",
+        warte_core::present::Look::Classic95 => "classic-95",
     };
     let appearance = match page.appearance {
-        edualc_core::present::Appearance::Auto => "mode-auto",
-        edualc_core::present::Appearance::Dark => "mode-dark",
-        edualc_core::present::Appearance::Light => "mode-light",
+        warte_core::present::Appearance::Auto => "mode-auto",
+        warte_core::present::Appearance::Dark => "mode-dark",
+        warte_core::present::Appearance::Light => "mode-light",
     };
     let style = format!("--base-size: {}px;", page.text_size);
     // Asked from the first thing you do in the window, which a browser takes the question from.
@@ -77,7 +77,7 @@ pub fn Frame(children: Element) -> Element {
     rsx! {
         document::Stylesheet { href: STYLE }
         Fonts {}
-        document::Title { "edualc" }
+        document::Title { "Warte" }
         div {
             class: "window {theme} {appearance}",
             style,
@@ -142,7 +142,7 @@ pub fn Fonts() -> Element {
 /// What the page's address holds (`#join=…&fingerprint=…&dir=…`).
 #[cfg(feature = "web")]
 struct PageAddress {
-    /// A join code, and the certificate of the edualcd it is for, to join with once.
+    /// A join code, and the certificate of the wartend it is for, to join with once.
     invitation: Option<PageInvitation>,
     /// The folder the page is to open.
     dir: Option<String>,
@@ -150,28 +150,28 @@ struct PageAddress {
 
 #[cfg(feature = "web")]
 struct PageInvitation {
-    code: edualc_core::ipc::JoinCode,
-    fingerprint: edualc_core::ipc::pairing::Fingerprint,
+    code: warte_core::ipc::JoinCode,
+    fingerprint: warte_core::ipc::pairing::Fingerprint,
 }
 
-/// The device the page joined edualcd as, kept in the browser's storage for this address.
+/// The device the page joined wartend as, kept in the browser's storage for this address.
 #[cfg(feature = "web")]
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PageDevice {
-    device: edualc_core::ipc::DeviceId,
-    token: edualc_core::ipc::Token,
-    fingerprint: edualc_core::ipc::pairing::Fingerprint,
+    device: warte_core::ipc::DeviceId,
+    token: warte_core::ipc::Token,
+    fingerprint: warte_core::ipc::pairing::Fingerprint,
 }
 
 /// The key the page keeps its device under in `localStorage`.
 #[cfg(feature = "web")]
-const PAGE_DEVICE: &str = "edualc.device";
+const PAGE_DEVICE: &str = "warte.device";
 
 /// Reads the page's address.
 #[cfg(feature = "web")]
 fn address() -> PageAddress {
-    use edualc_core::ipc::pairing::decoded;
+    use warte_core::ipc::pairing::decoded;
     let hash = web_sys::window()
         .and_then(|window| window.location().hash().ok())
         .unwrap_or_default();
@@ -181,7 +181,7 @@ fn address() -> PageAddress {
     for pair in hash.trim_start_matches('#').split('&') {
         match pair.split_once('=') {
             // As the browser keeps it: what a URL may not hold (a space, say) `%`-escaped.
-            Some(("join", value)) => code = Some(edualc_core::ipc::JoinCode::new(decoded(value))),
+            Some(("join", value)) => code = Some(warte_core::ipc::JoinCode::new(decoded(value))),
             Some(("fingerprint", value)) => fingerprint = decoded(value).parse().ok(),
             Some(("dir", value)) => dir = Some(decoded(value)),
             Some(_) | None => {}
@@ -212,7 +212,7 @@ enum JoinError {
     #[error("this browser keeps nothing for the page")]
     NoStorage,
     #[error(transparent)]
-    Name(#[from] edualc_core::ipc::NotADeviceName),
+    Name(#[from] warte_core::ipc::NotADeviceName),
     #[error("the page's device doesn't write: {0}")]
     Unwritten(#[source] serde_json::Error),
     /// What the browser said, in its words.
@@ -220,12 +220,12 @@ enum JoinError {
     NotKept(String),
 }
 
-/// Joins edualcd with the address's join code, keeps the device in the browser's storage, and
+/// Joins wartend with the address's join code, keeps the device in the browser's storage, and
 /// takes the used code out of the address. The storage is found first: a code is spent only
 /// where the device it makes can be kept.
 #[cfg(feature = "web")]
 async fn join_page(invitation: PageInvitation) -> Result<PageDevice, JoinError> {
-    use edualc_core::ipc::{DeviceName, Join, PROTOCOL};
+    use warte_core::ipc::{DeviceName, Join, PROTOCOL};
     let window = web_sys::window().ok_or(JoinError::NoWindow)?;
     let storage = window
         .local_storage()
@@ -272,9 +272,9 @@ async fn follow_address() {
 /// Tells the page each change to what follows `#` in its address, by the one listener there
 /// is (a hot reload runs it again).
 #[cfg(feature = "web")]
-const ADDRESS_CHANGES: &str = r#"window.edualcAddress?.abort();
+const ADDRESS_CHANGES: &str = r#"window.warteAddress?.abort();
 const listening = new AbortController();
-window.edualcAddress = listening;
+window.warteAddress = listening;
 window.addEventListener("hashchange", () => dioxus.send(null), { signal: listening.signal });"#;
 
 /// Takes the join code and the fingerprint out of the page's address, which a reload or a
@@ -304,43 +304,43 @@ fn forget_code(window: &web_sys::Window) {
 }
 
 #[cfg(any(feature = "web", feature = "mobile"))]
-/// Starts the window's app on a line edualcd greeted (`link`), on `machine`: in `cwd`, opening
+/// Starts the window's app on a line wartend greeted (`link`), on `machine`: in `cwd`, opening
 /// `resume` if given, or with no folder on the start page of projects. What it shows goes to
 /// `view`, and it hears `events`' receiver's (as `app.run` is given it). The page starts it so,
-/// and the Android app on each edualcd it reaches.
+/// and the Android app on each wartend it reaches.
 pub fn begin(
     view: View,
-    events: async_channel::Sender<edualc_core::app::Event>,
-    link: edualc_core::link::Link,
-    greeting: edualc_core::link::Greeting,
-    machine: edualc_core::app::MachineName,
+    events: async_channel::Sender<warte_core::app::Event>,
+    link: warte_core::link::Link,
+    greeting: warte_core::link::Greeting,
+    machine: warte_core::app::MachineName,
     cwd: Option<std::path::PathBuf>,
-    resume: Option<edualc_core::ids::SessionId>,
-) -> edualc_core::app::App<view::PageFrontend> {
-    use edualc_core::app::{App, Desktop};
+    resume: Option<warte_core::ids::SessionId>,
+) -> warte_core::app::App<view::PageFrontend> {
+    use warte_core::app::{App, Desktop};
     let mut shown_events = view.events;
     shown_events.set(Some(events.clone()));
     let settings = with_kept_settings(greeting.settings.clone(), &events);
     // The page's own size, not the one shown: that is zoomed already, by the app this one
-    // follows (another edualcd reached), and would be zoomed again.
+    // follows (another wartend reached), and would be zoomed again.
     let mut app = App::new(
         view::PageFrontend::new(view),
         events,
         link,
-        // A page or a phone is a device of edualcd's: it can't bring another program's window
-        // forward, read Claude Code's folder on edualcd's machine, or start an editor there.
+        // A page or a phone is a device of wartend's: it can't bring another program's window
+        // forward, read Claude Code's folder on wartend's machine, or start an editor there.
         Desktop::of(
             &greeting,
             view::DESKTOP_TEXT_SIZE,
             false,
-            edualc_core::app::Reached::Paired(machine),
+            warte_core::app::Reached::Paired(machine),
             Vec::new(),
-            edualc_core::app::SpeechTools::default(),
+            warte_core::app::SpeechTools::default(),
         ),
         settings,
-        edualc_core::app::Start {
+        warte_core::app::Start {
             cwd,
-            backend: edualc_core::provider::Backend::Claude,
+            backend: warte_core::provider::Backend::Claude,
             model: None,
         },
     );
@@ -348,15 +348,15 @@ pub fn begin(
     app
 }
 
-/// Returns edualcd's `settings` with the window's keys the page keeps where it runs, as a
+/// Returns wartend's `settings` with the window's keys the page keeps where it runs, as a
 /// window on another machine takes them from that machine's `config.toml`. What doesn't read is
 /// told to the app through `events`, once it runs.
 #[cfg(any(feature = "web", feature = "mobile"))]
 fn with_kept_settings(
-    settings: Result<edualc_core::settings::Settings, String>,
-    events: &async_channel::Sender<edualc_core::app::Event>,
-) -> Result<edualc_core::settings::Settings, String> {
-    use edualc_core::app::Event;
+    settings: Result<warte_core::settings::Settings, String>,
+    events: &async_channel::Sender<warte_core::app::Event>,
+) -> Result<warte_core::settings::Settings, String> {
+    use warte_core::app::Event;
     let tell = |event| {
         if events.try_send(event).is_err() {
             tracing::debug!("the window's events ended before it opened");
@@ -375,7 +375,7 @@ fn with_kept_settings(
     if !read.unread.is_empty() {
         let why: Vec<String> = read.unread.iter().map(ToString::to_string).collect();
         tell(Event::SeatFailed(format!(
-            "Settings this browser kept that this edualcd doesn't have go with your next \
+            "Settings this browser kept that this wartend doesn't have go with your next \
              change:\n{}",
             why.join("\n")
         )));
@@ -386,7 +386,7 @@ fn with_kept_settings(
             settings.take_window_keys(&here);
             Ok(settings)
         }
-        // The app tells that edualcd's settings didn't read, and then takes the page's keys.
+        // The app tells that wartend's settings didn't read, and then takes the page's keys.
         Err(problem) => {
             tell(Event::WindowSettingsRead(Ok(here)));
             Err(problem)
@@ -397,10 +397,10 @@ fn with_kept_settings(
 /// Opens the line, greets the daemon, and runs the app until the line is lost.
 #[cfg(feature = "web")]
 async fn run(view: View) {
-    use edualc_core::app::Event;
-    use edualc_core::ipc::{Auth, Opening, PROTOCOL, ToDaemon};
-    use edualc_core::link::{self, Inbox, QUEUE};
     use futures_util::future::{Either, select};
+    use warte_core::app::Event;
+    use warte_core::ipc::{Auth, Opening, PROTOCOL, ToDaemon};
+    use warte_core::link::{self, Inbox, QUEUE};
 
     let lost = move |why: String| {
         let mut page = view.page;
@@ -408,8 +408,8 @@ async fn run(view: View) {
     };
     let PageAddress { invitation, dir } = address();
     // A new join code is a new pairing: it takes the place of a device the page kept. A code
-    // edualcd refuses, one the page used already say, leaves the page the device it is, of that
-    // edualcd.
+    // wartend refuses, one the page used already say, leaves the page the device it is, of that
+    // wartend.
     let device = match invitation {
         Some(invitation) => {
             let fingerprint = invitation.fingerprint;
@@ -425,18 +425,18 @@ async fn run(view: View) {
                         }
                         None => {
                             return lost(format!(
-                                "The page didn't join edualcd: {}",
+                                "The page didn't join wartend: {}",
                                 LineError::Refused
                             ));
                         }
                     }
                 }
-                Err(error) => return lost(format!("The page didn't join edualcd: {error}")),
+                Err(error) => return lost(format!("The page didn't join wartend: {error}")),
             }
         }
         None => page_device(),
     };
-    // A page that is no device asks in as `edualcd --demo`'s page; any other edualcd refuses.
+    // A page that is no device asks in as `wartend --demo`'s page; any other wartend refuses.
     let opening = device
         .as_ref()
         .map_or(Opening::Demo { protocol: PROTOCOL }, |device| {
@@ -450,7 +450,7 @@ async fn run(view: View) {
     tracing::debug!("opening the line to the daemon");
     let (mut sender, mut receiver) = match crate::line::open(&opening).await {
         Ok(line) => line,
-        Err(error) => return lost(format!("No line to edualc's daemon: {error}")),
+        Err(error) => return lost(format!("No line to Warte's daemon: {error}")),
     };
     if let Err(error) = sender.send(&ToDaemon::Hello { protocol: PROTOCOL }).await {
         return lost(format!("The daemon didn't take the hello: {error}"));
@@ -461,15 +461,15 @@ async fn run(view: View) {
         (Ok(hello), Ok(hosted)) => (hello, hosted),
         (Err(error), _) | (_, Err(error)) if device.is_some() => {
             return lost(format!(
-                "The daemon didn't answer: {error}. If edualcd forgot this page, pair it again \
-                 with the address `edualcd --pair` prints."
+                "The daemon didn't answer: {error}. If wartend forgot this page, pair it again \
+                 with the address `wartend --pair` prints."
             ));
         }
         (Err(error), _) | (_, Err(error)) => {
-            tracing::debug!(%error, "edualcd didn't take the page as its demo's");
+            tracing::debug!(%error, "wartend didn't take the page as its demo's");
             return lost(
-                "This page hasn't joined edualcd: open the address `edualcd --pair` prints on \
-                 edualcd's machine."
+                "This page hasn't joined wartend: open the address `wartend --pair` prints on \
+                 wartend's machine."
                     .to_owned(),
             );
         }
@@ -479,7 +479,7 @@ async fn run(view: View) {
         Ok(greeting) => greeting,
         Err(error) => return lost(error.to_string()),
     };
-    // edualcd serves the page: its machine is the one the address names.
+    // wartend serves the page: its machine is the one the address names.
     let Some(machine) = web_sys::window()
         .and_then(|window| window.location().hostname().ok())
         .filter(|host| !host.is_empty())
@@ -530,5 +530,5 @@ async fn run(view: View) {
     if events.send(Event::DaemonLost).await.is_err() {
         tracing::debug!("the app ended with the line");
     }
-    lost("The line to edualc's daemon was lost. Reload the page to connect again.".to_owned());
+    lost("The line to Warte's daemon was lost. Reload the page to connect again.".to_owned());
 }

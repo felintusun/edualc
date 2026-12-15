@@ -1,4 +1,4 @@
-//! A native window's line over a raw byte stream (such as Bluetooth RFCOMM): TLS with edualcd's
+//! A native window's line over a raw byte stream (such as Bluetooth RFCOMM): TLS with wartend's
 //! certificate pinned, the HMAC token proof in its first COBS frame, and lone `0` keepalive bytes
 //! between frames.
 
@@ -24,17 +24,17 @@ pub const READ_BUFFER: usize = 16 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("couldn't reach edualcd at {address}: {source}")]
+    #[error("couldn't reach wartend at {address}: {source}")]
     Unreachable {
         address: String,
         #[source]
         source: io::Error,
     },
-    #[error("edualcd at {0} didn't answer in time")]
+    #[error("wartend at {0} didn't answer in time")]
     Slow(String),
     #[error(
-        "edualcd at {0} shows another certificate than the one paired with: if it was made anew, \
-         pair again with the address `edualcd --pair` prints; if not, something stands between"
+        "wartend at {0} shows another certificate than the one paired with: if it was made anew, \
+         pair again with the address `wartend --pair` prints; if not, something stands between"
     )]
     Certificate(String),
     #[error("the line: {0}")]
@@ -45,22 +45,22 @@ pub enum Error {
     Closed,
     #[error("Bluetooth connections aren't supported on this platform yet")]
     Unsupported,
-    #[error("edualcd refused the join code: it was used or it expired; pair with a new one")]
+    #[error("wartend refused the join code: it was used or it expired; pair with a new one")]
     CodeRefused,
     #[error(transparent)]
     Pairing(#[from] PairFailed),
     #[error(
-        "edualcd doesn't know this device any more: pair again with the address `edualcd \
+        "wartend doesn't know this device any more: pair again with the address `wartend \
          --pair` prints"
     )]
     Refused,
     #[error(
-        "{0} doesn't offer edualcd's Bluetooth service: is `edualcd --bluetooth` running there, \
+        "{0} doesn't offer wartend's Bluetooth service: is `wartend --bluetooth` running there, \
          and are the two machines paired?"
     )]
     NoService(String),
     #[cfg(windows)]
-    #[error("couldn't reach edualcd at {address} over Bluetooth: {source}")]
+    #[error("couldn't reach wartend at {address} over Bluetooth: {source}")]
     Bluetooth {
         address: String,
         #[source]
@@ -71,15 +71,15 @@ pub enum Error {
 /// Returns the name the window's TLS asks for. The pinned certificate is checked by its SHA-256
 /// alone, whatever name it carries.
 fn server_name() -> ServerName<'static> {
-    ServerName::try_from("edualcd").expect("edualcd is a DNS name")
+    ServerName::try_from("wartend").expect("wartend is a DNS name")
 }
 
 /// Wraps an already-connected byte stream in TLS pinned to `pairing.fingerprint`, shows the
-/// device's proof, and returns the line once edualcd let it in.
+/// device's proof, and returns the line once wartend let it in.
 ///
 /// # Errors
 ///
-/// [`Error::Refused`] if edualcd doesn't take the device's proof; fails as well on TLS handshake
+/// [`Error::Refused`] if wartend doesn't take the device's proof; fails as well on TLS handshake
 /// failure, certificate mismatch, timeout, or I/O error.
 pub async fn connect<S>(stream: S, pairing: &BluetoothPairing) -> Result<TlsStream<S>, Error>
 where
@@ -104,8 +104,8 @@ where
         .map_err(|_late| Error::Slow(authority))?
 }
 
-/// Reads the frame edualcd answers a device's proof with, a byte at a time, so that nothing
-/// after it is taken from the line: what edualcd says next may follow at once. Heartbeats
+/// Reads the frame wartend answers a device's proof with, a byte at a time, so that nothing
+/// after it is taken from the line: what wartend says next may follow at once. Heartbeats
 /// before it are passed over.
 async fn admission<S>(stream: &mut S) -> Result<Admission, Error>
 where
@@ -131,12 +131,12 @@ where
     }
 }
 
-/// Joins edualcd as a new device over an already-connected byte stream to `address`, in TLS
+/// Joins wartend as a new device over an already-connected byte stream to `address`, in TLS
 /// pinned to `fingerprint`: shows it `join` and returns the device's id and token.
 ///
 /// # Errors
 ///
-/// [`Error::CodeRefused`] if edualcd hung up rather than take the code, and as [`connect`]
+/// [`Error::CodeRefused`] if wartend hung up rather than take the code, and as [`connect`]
 /// fails otherwise.
 pub async fn join<S>(
     stream: S,
@@ -161,13 +161,13 @@ where
         .map_err(|_late| Error::Slow(authority))?
 }
 
-/// Pairs with edualcd as a new device over an already-connected byte stream to `address`, with
+/// Pairs with wartend as a new device over an already-connected byte stream to `address`, with
 /// the short code `code`, by the name `name`: returns the device's id and token, and the
 /// certificate to pin from then on.
 ///
 /// # Errors
 ///
-/// [`Error::Pairing`] if edualcd didn't take the code or doesn't know it, and as [`connect`]
+/// [`Error::Pairing`] if wartend didn't take the code or doesn't know it, and as [`connect`]
 /// fails otherwise.
 pub async fn pair<S>(
     stream: S,
@@ -320,7 +320,7 @@ mod tests {
     use crate::ipc::{DeviceId, DeviceName, FromDaemon, JoinCode, PROTOCOL, ToDaemon, Token};
 
     fn self_signed() -> (Vec<u8>, Vec<u8>, Fingerprint) {
-        let cert = rcgen::generate_simple_self_signed(vec!["edualcd".to_owned()])
+        let cert = rcgen::generate_simple_self_signed(vec!["wartend".to_owned()])
             .expect("self-signed cert");
         let der = cert.cert.der().to_vec();
         let key = cert.signing_key.serialize_der();

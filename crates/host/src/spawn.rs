@@ -29,7 +29,7 @@ pub(crate) const INHERITED_SESSION: &[&str] = &[
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Returns a command for `program` that opens no console window on Windows, whether edualcd
+/// Returns a command for `program` that opens no console window on Windows, whether wartend
 /// starts it or a window with no console of its own (`--standalone`).
 #[cfg(windows)]
 pub(crate) fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
@@ -38,7 +38,7 @@ pub(crate) fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     command
 }
 
-/// Returns a command for `program` that opens no console window on Windows, whether edualcd
+/// Returns a command for `program` that opens no console window on Windows, whether wartend
 /// starts it or a window with no console of its own (`--standalone`).
 #[cfg(not(windows))]
 pub(crate) fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
@@ -55,11 +55,11 @@ pub enum Error {
         "couldn't start claude: {0}. Is Claude Code installed and `claude` on PATH? CLAUDE_BIN can name it."
     )]
     Start(#[source] std::io::Error),
-    #[error("couldn't start edualc's adapter for an ACP agent: {0}")]
+    #[error("couldn't start Warte's adapter for an ACP agent: {0}")]
     Adapter(#[source] std::io::Error),
     #[error("sessions of ACP agents can't be copied yet, only continued")]
     AcpFork,
-    #[error("no Anthropic API key is kept: add one in edualc's settings")]
+    #[error("no Anthropic API key is kept: add one in Warte's settings")]
     NoApiKey,
     #[error("couldn't read the Anthropic API key: {0}")]
     Keyring(#[source] crate::keyring::Error),
@@ -210,7 +210,7 @@ pub fn spawn(checked: CheckedLaunch, runtime: &tokio::runtime::Handle) -> Result
     })
 }
 
-/// Starts an ACP agent's session in edualc's own adapter (see [`crate::acp`]). It runs the
+/// Starts an ACP agent's session in Warte's own adapter (see [`crate::acp`]). It runs the
 /// agent's ACP command, speaks stream-json to the daemon as `claude` does, serves the
 /// session's inbox, publishes its record and carries its messages.
 fn spawn_acp(

@@ -2,8 +2,8 @@
 //! and the switcher between sessions.
 
 use dioxus::prelude::*;
-use edualc_core::app::Action;
-use edualc_core::present::model::{LiveState, Program, ProjectCard, SwitcherItem, WaitingItem};
+use warte_core::app::Action;
+use warte_core::present::model::{LiveState, Program, ProjectCard, SwitcherItem, WaitingItem};
 
 use super::sessions::{FolderRow, LiveDot, SessionRows};
 use crate::web::View;
@@ -156,7 +156,7 @@ pub fn StartPage() -> Element {
     let mut dialog = dialogs.0;
     let mut filter = use_signal(String::new);
     use_page_focus(view);
-    // Before the line to edualcd opens (and if it never does) nothing is known of the projects:
+    // Before the line to wartend opens (and if it never does) nothing is known of the projects:
     // the page doesn't say there are none.
     let reached = view.events.read().is_some();
     let nav = view.nav.read();
@@ -311,8 +311,8 @@ fn Card(card: ProjectCard) -> Element {
                 button {
                     class: "icon-button card-remove",
                     r#type: "button",
-                    "aria-label": "Remove {card.name} from edualc (keeps files on disk)",
-                    title: "Remove {card.name} from edualc (keeps files on disk)",
+                    "aria-label": "Remove {card.name} from Warte (keeps files on disk)",
+                    title: "Remove {card.name} from Warte (keeps files on disk)",
                     onclick: move |_| view.act(Action::RemoveProject(remove_path.clone().into())),
                     Icon { icon: Lucide::FolderX, class: "small" }
                 }
@@ -482,7 +482,7 @@ fn NewProject(onclose: EventHandler<()>) -> Element {
                     },
                     onkeydown: entered,
                 }
-                p { class: "caption dialog-hint", "edualc creates {inside}{slash}{named}" }
+                p { class: "caption dialog-hint", "Warte creates {inside}{slash}{named}" }
                 div { class: "dialog-actions",
                     Button { onclick: move |_| onclose.call(()), "Cancel" }
                     Button { primary: true, disabled: !ready, onclick: move |_| submit(), "Create project" }
@@ -662,10 +662,10 @@ fn CleanUp(onclose: EventHandler<()>) -> Element {
         onclose.call(());
         if let Some(program) = program {
             let backend = match program {
-                Program::Claude | Program::ClaudeApiKey => edualc_core::provider::Backend::Claude,
-                Program::Agy => edualc_core::provider::Backend::Agy,
-                Program::Opencode => edualc_core::provider::Backend::Opencode,
-                Program::Cursor => edualc_core::provider::Backend::Cursor,
+                Program::Claude | Program::ClaudeApiKey => warte_core::provider::Backend::Claude,
+                Program::Agy => warte_core::provider::Backend::Agy,
+                Program::Opencode => warte_core::provider::Backend::Opencode,
+                Program::Cursor => warte_core::provider::Backend::Cursor,
             };
             view.act(Action::CleanUpSessions(backend));
         }

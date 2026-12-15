@@ -26,7 +26,7 @@ const DELETE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// The most pages of `session/list` read.
 const MOST_PAGES: u64 = 10;
 
-/// A session started outside edualc, as `session/list` gives it.
+/// A session started outside Warte, as `session/list` gives it.
 #[derive(Debug, Clone)]
 pub(crate) struct ExternalSession {
     pub backend: crate::provider::Backend,
@@ -67,7 +67,7 @@ pub(crate) enum ListingError {
 }
 
 /// Lists the sessions `agent` keeps, with `session/list`. An agent that isn't on PATH keeps
-/// none that edualc can open.
+/// none that Warte can open.
 ///
 /// # Errors
 ///
@@ -158,7 +158,7 @@ fn initialize(id: u64) -> AcpRequest {
                 },
             },
             client_info: ClientInfo {
-                name: "edualc".to_owned(),
+                name: "warte".to_owned(),
                 version: env!("CARGO_PKG_VERSION").to_owned(),
             },
         }),

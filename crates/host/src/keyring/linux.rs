@@ -3,9 +3,9 @@
 use crate::ipc::ApiKey;
 
 /// What the keyring shows the key as.
-const LABEL: &str = "edualc: Anthropic API key";
-/// How edualc finds its key among the keyring's items.
-const ATTRIBUTES: [(&str, &str); 2] = [("application", "edualc"), ("secret", "anthropic-api-key")];
+const LABEL: &str = "Warte: Anthropic API key";
+/// How Warte finds its key among the keyring's items.
+const ATTRIBUTES: [(&str, &str); 2] = [("application", "warte"), ("secret", "anthropic-api-key")];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

@@ -1,9 +1,9 @@
-# `cargo edualcd`: the daemon and page server, which the window starts beside itself (the page
-# itself is built by `dx build -p edualc-server --platform web --fullstack`).
+# `cargo wartend`: the daemon and page server, which the window starts beside itself (the page
+# itself is built by `dx build -p warte-server --platform web --fullstack`).
 [alias]
-edualcd = "build -p edualc-server --features server"
+wartend = "build -p warte-server --features server"
 
-# On Windows the C runtime is linked in (`+crt-static`): edualc.exe and edualcd.exe start on a
+# On Windows the C runtime is linked in (`+crt-static`): warten.exe and wartend.exe start on a
 # machine without the Visual C++ Redistributable. A RUSTFLAGS in the environment replaces this.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]

@@ -1,4 +1,4 @@
-//! Confined local speech helper for edualc: Kokoro-82M TTS and Whisper STT via Candle.
+//! Confined local speech helper for Warte: Kokoro-82M TTS and Whisper STT via Candle.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -13,8 +13,8 @@ mod tts;
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "edualc-speech",
-    about = "Sandboxed local Candle TTS and STT helper for edualc"
+    name = "warte-speech",
+    about = "Sandboxed local Candle TTS and STT helper for Warte"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -52,7 +52,7 @@ enum Command {
         #[arg(long)]
         model_dir: Option<PathBuf>,
     },
-    /// Downloads model weights into `~/.local/share/edualc/models/`.
+    /// Downloads model weights into `~/.local/share/warte/models/`.
     Download {
         /// Download only TTS or STT weights (default: both).
         #[arg(long, value_enum)]
@@ -61,7 +61,7 @@ enum Command {
         #[arg(long, value_enum, default_value_t = WhisperSize::Base)]
         stt_model: WhisperSize,
     },
-    /// Removes downloaded model weights from `~/.local/share/edualc/models/`.
+    /// Removes downloaded model weights from `~/.local/share/warte/models/`.
     Remove {
         /// Remove only TTS or STT weights (default: both).
         #[arg(long, value_enum)]
@@ -100,7 +100,7 @@ enum WhisperSize {
 /// When the system names no local data folder, as without `HOME`.
 fn models_root() -> Result<PathBuf, String> {
     dirs::data_local_dir()
-        .map(|data| data.join("edualc").join("models"))
+        .map(|data| data.join("warte").join("models"))
         .ok_or_else(|| {
             "couldn't find your local data folder for the models; pass --model-dir".to_owned()
         })
@@ -128,7 +128,7 @@ fn main() -> ExitCode {
     match run(Cli::parse().command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("edualc-speech: {error}");
+            eprintln!("warte-speech: {error}");
             ExitCode::FAILURE
         }
     }

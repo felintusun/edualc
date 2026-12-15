@@ -1,5 +1,5 @@
-//! A native window's line to edualcd over the network (the Android app's): a WebSocket over TLS
-//! with edualcd's certificate pinned, reached again when the network comes back.
+//! A native window's line to wartend over the network (the Android app's): a WebSocket over TLS
+//! with wartend's certificate pinned, reached again when the network comes back.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -20,15 +20,15 @@ use crate::ipc::{
 use crate::link::{self, Greeting, Inbox, Link, NotGreeted, QUEUE};
 use crate::sessions::Saved;
 
-/// How often the window pings edualcd, and how long a line that says nothing, not even a pong
-/// to edualcd's pings, is taken to be alive.
+/// How often the window pings wartend, and how long a line that says nothing, not even a pong
+/// to wartend's pings, is taken to be alive.
 const PING: Duration = Duration::from_secs(15);
 const SILENT: Duration = Duration::from_secs(45);
-/// How long edualcd may take to greet a window once its line is open.
+/// How long wartend may take to greet a window once its line is open.
 const GREETING: Duration = Duration::from_secs(10);
-/// How long edualcd may take to answer what a window asks before it opens (`Connected::ask`).
+/// How long wartend may take to answer what a window asks before it opens (`Connected::ask`).
 const ANSWER: Duration = Duration::from_secs(30);
-/// How long the window waits before reaching edualcd again, first and at most.
+/// How long the window waits before reaching wartend again, first and at most.
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LAST_RETRY: Duration = Duration::from_secs(30);
 
@@ -38,18 +38,18 @@ pub enum Error {
     Line(#[from] ws::Error),
     #[error(transparent)]
     Stream(#[from] stream::Error),
-    #[error("couldn't start the window's line to edualcd: {0}")]
+    #[error("couldn't start the window's line to wartend: {0}")]
     Runtime(#[source] std::io::Error),
     #[error(transparent)]
     Ungreeted(#[from] NotGreeted),
-    #[error("edualcd answered another question")]
+    #[error("wartend answered another question")]
     Unanswered,
-    #[error("this machine has no name to join edualcd by")]
+    #[error("this machine has no name to join wartend by")]
     Unnamed,
 }
 
 impl Error {
-    /// Returns whether reaching edualcd again could go otherwise: not if it refused the
+    /// Returns whether reaching wartend again could go otherwise: not if it refused the
     /// window's token or version, or shows another certificate.
     fn passes(&self) -> bool {
         match self {
@@ -77,7 +77,7 @@ impl Error {
 /// TLS over Bluetooth RFCOMM.
 type BluetoothLine = tokio_rustls::client::TlsStream<bluetooth::RfcommStream>;
 
-/// An open line to edualcd: a WebSocket over TLS, or TLS over Bluetooth RFCOMM. Each is held
+/// An open line to wartend: a WebSocket over TLS, or TLS over Bluetooth RFCOMM. Each is held
 /// split, as it is carried: the window reads while it writes.
 #[derive(Debug)]
 enum Transport {
@@ -124,17 +124,17 @@ impl Transport {
     }
 }
 
-/// A line to edualcd, greeted, its thread not started yet.
+/// A line to wartend, greeted, its thread not started yet.
 #[derive(Debug)]
 pub struct Connected {
     runtime: tokio::runtime::Runtime,
     socket: Transport,
     deframer: Deframer<FromDaemon>,
-    /// What edualcd tells as the window connects.
+    /// What wartend tells as the window connects.
     pub greeting: Greeting,
     addresses: Vec<SocketAddr>,
     server: Server,
-    /// What edualcd said while the window waited for an answer (`ask`), for the app, in order.
+    /// What wartend said while the window waited for an answer (`ask`), for the app, in order.
     early: Vec<FromDaemon>,
 }
 
@@ -166,7 +166,7 @@ impl Connected {
         )
     }
 
-    /// Asks edualcd where it keeps session `id`'s transcript, and the folder the session was
+    /// Asks wartend where it keeps session `id`'s transcript, and the folder the session was
     /// started in if that is known, for a window that goes on with it.
     pub fn saved(&mut self, id: &SessionId) -> Result<Saved, Error> {
         let Answer::Saved(saved) = self.ask(Read::Saved(id.clone()))? else {
@@ -175,8 +175,8 @@ impl Connected {
         Ok(saved)
     }
 
-    /// Asks edualcd to read something, and waits for its answer, up to [`ANSWER`]: before the
-    /// app runs, for where it is to work, which is on edualcd's machine. A line gone silent
+    /// Asks wartend to read something, and waits for its answer, up to [`ANSWER`]: before the
+    /// app runs, for where it is to work, which is on wartend's machine. A line gone silent
     /// meanwhile isn't waited on for ever.
     pub fn ask(&mut self, read: Read) -> Result<Answer, Error> {
         let request = ActId::default();
@@ -257,12 +257,12 @@ pub fn connect(server: &Server) -> Result<Connected, Error> {
     })
 }
 
-/// Joins edualcd, by this machine's name, with the code `invitation` holds, and returns the
+/// Joins wartend, by this machine's name, with the code `invitation` holds, and returns the
 /// server to reach it by from then on. Blocking: on a thread of the window's own.
 ///
 /// # Errors
 ///
-/// `CodeRefused` of [`ws::Error`] or [`stream::Error`] if edualcd didn't take the code,
+/// `CodeRefused` of [`ws::Error`] or [`stream::Error`] if wartend didn't take the code,
 /// [`Error::Unnamed`] if this machine has no name to join by, and as [`connect`] fails
 /// otherwise.
 pub fn join(invitation: Invitation) -> Result<Server, Error> {
@@ -290,12 +290,12 @@ pub fn join(invitation: Invitation) -> Result<Server, Error> {
     Ok(invitation.joined(joined))
 }
 
-/// Pairs with the edualcd at `endpoint` with the short code `code`, by this machine's name, and
+/// Pairs with the wartend at `endpoint` with the short code `code`, by this machine's name, and
 /// returns the server to reach it by from then on. Blocking: on a thread of the window's own.
 ///
 /// # Errors
 ///
-/// `Pairing` of [`ws::Error`] or [`stream::Error`] if edualcd didn't take the code or doesn't
+/// `Pairing` of [`ws::Error`] or [`stream::Error`] if wartend didn't take the code or doesn't
 /// know it, [`Error::Unnamed`] if this machine has no name to join by, and as [`connect`]
 /// fails otherwise.
 pub fn pair(endpoint: Endpoint, code: &ShortCode) -> Result<Server, Error> {
@@ -318,7 +318,7 @@ pub fn pair(endpoint: Endpoint, code: &ShortCode) -> Result<Server, Error> {
     Ok(endpoint.joined(fingerprint, joined))
 }
 
-/// Goes through the handshakes and the token, then takes the hello and the sessions edualcd
+/// Goes through the handshakes and the token, then takes the hello and the sessions wartend
 /// runs, which come first. Each step is bounded in time, so that a line that opens and then
 /// says nothing, as when the network changes just then, is given up rather than waited on.
 async fn greet(
@@ -337,8 +337,8 @@ async fn greet(
         socket.send(&ToDaemon::Hello { protocol: PROTOCOL }).await?;
         let hello = match socket.recv(&mut deframer).await {
             Ok(hello) => hello,
-            // An edualcd of another version may speak otherwise. One that only hangs up, or a
-            // line that breaks, is the network's doing (edualcd refuses another version before
+            // A wartend of another version may speak otherwise. One that only hangs up, or a
+            // line that breaks, is the network's doing (wartend refuses another version before
             // the line opens, HTTP 409): reached again, not given up on for good.
             Err(
                 Error::Line(ws::Error::Frame(ipc::Error::Unreadable(_)))
@@ -357,14 +357,14 @@ async fn greet(
     Ok((socket, deframer, greeting))
 }
 
-/// Starts the thread that carries the line; what edualcd says comes to the app as `events`.
+/// Starts the thread that carries the line; what wartend says comes to the app as `events`.
 pub fn run(connected: Connected, events: Sender<Event>) -> (Link, Greeting) {
     let (ready, greeting) = connected.into_ready();
     (ready.run(events), greeting)
 }
 
 impl Ready {
-    /// Starts the thread that carries the line; what edualcd says comes to the app as `events`.
+    /// Starts the thread that carries the line; what wartend says comes to the app as `events`.
     pub fn run(self, events: Sender<Event>) -> Link {
         let Self {
             runtime,
@@ -409,8 +409,8 @@ impl Ready {
     }
 }
 
-/// Reaches edualcd again, waiting longer after each failure, and dropping what the window asks
-/// meanwhile; none once the window closed, or edualcd refuses it for good (the app is told
+/// Reaches wartend again, waiting longer after each failure, and dropping what the window asks
+/// meanwhile; none once the window closed, or wartend refuses it for good (the app is told
 /// why).
 async fn reach_again(
     server: &Server,
@@ -436,23 +436,23 @@ async fn reach_again(
             match ws::lookup(server).await {
                 Ok(found) if !found.is_empty() => *addresses = found,
                 Ok(_) => {}
-                Err(error) => tracing::info!(%error, "edualcd's name wasn't found again"),
+                Err(error) => tracing::info!(%error, "wartend's name wasn't found again"),
             }
         }
         match greet(server, addresses).await {
             Ok(reached) => {
-                tracing::info!("reached edualcd again");
+                tracing::info!("reached wartend again");
                 return Some(reached);
             }
             Err(error) if error.passes() => {
-                tracing::info!(%error, ?wait, "edualcd not reached again yet");
+                tracing::info!(%error, ?wait, "wartend not reached again yet");
                 wait = (wait * 2).min(LAST_RETRY);
             }
             Err(error) => {
-                tracing::warn!(%error, "edualcd refuses the window now");
+                tracing::warn!(%error, "wartend refuses the window now");
                 if events
                     .send(Event::SeatFailed(format!(
-                        "edualcd isn't reached again: {error}"
+                        "wartend isn't reached again: {error}"
                     )))
                     .await
                     .is_err()
@@ -465,10 +465,10 @@ async fn reach_again(
     }
 }
 
-/// Writes what is queued and reads what edualcd says, until the line is lost (true) or the
+/// Writes what is queued and reads what wartend says, until the line is lost (true) or the
 /// window closes (false). Each way is its own loop, the two polled together: a message waiting
-/// for edualcd to read doesn't stop the window reading, which would leave both ends writing and
-/// neither reading. The window pings edualcd, and takes a line silent for [`SILENT`] as lost.
+/// for wartend to read doesn't stop the window reading, which would leave both ends writing and
+/// neither reading. The window pings wartend, and takes a line silent for [`SILENT`] as lost.
 async fn carry(
     transport: Transport,
     deframer: Deframer<FromDaemon>,
@@ -508,7 +508,7 @@ async fn carry_stream(
                 _ = ping.tick() => stream::send_heartbeat(&mut writing).await,
             };
             if let Err(error) = sent {
-                tracing::warn!(%error, "lost edualcd");
+                tracing::warn!(%error, "lost wartend");
                 return true;
             }
         }
@@ -540,11 +540,11 @@ async fn carry_stream(
                 }
                 Ok(Ok(None)) => {}
                 Ok(Err(error)) => {
-                    tracing::warn!(%error, "lost edualcd");
+                    tracing::warn!(%error, "lost wartend");
                     return true;
                 }
                 Err(_silent) => {
-                    tracing::warn!("edualcd went silent: the line is taken as lost");
+                    tracing::warn!("wartend went silent: the line is taken as lost");
                     return true;
                 }
             }
@@ -579,7 +579,7 @@ async fn carry_ws(
                     .map_err(ws::Error::from),
             };
             if let Err(error) = sent {
-                tracing::warn!(%error, "lost edualcd");
+                tracing::warn!(%error, "lost wartend");
                 return true;
             }
         }
@@ -594,7 +594,7 @@ async fn carry_ws(
             }
         }
         loop {
-            // Each frame, edualcd's pings and the pongs to the window's among them, says the
+            // Each frame, wartend's pings and the pongs to the window's among them, says the
             // line is alive: an idle line hears nothing else.
             match tokio::time::timeout(SILENT, ws::next(&mut reading, &mut deframer)).await {
                 Ok(Ok(Some(message))) => {
@@ -606,11 +606,11 @@ async fn carry_ws(
                 }
                 Ok(Ok(None)) => {}
                 Ok(Err(error)) => {
-                    tracing::warn!(%error, "lost edualcd");
+                    tracing::warn!(%error, "lost wartend");
                     return true;
                 }
                 Err(_silent) => {
-                    tracing::warn!("edualcd went silent: the line is taken as lost");
+                    tracing::warn!("wartend went silent: the line is taken as lost");
                     return true;
                 }
             }

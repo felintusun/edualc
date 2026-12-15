@@ -1,4 +1,4 @@
-//! Notifications on Windows: toasts from an app id edualc registers for you.
+//! Notifications on Windows: toasts from an app id Warte registers for you.
 
 #![expect(
     unsafe_code,
@@ -21,15 +21,15 @@ const REGISTERED: &str = r"Software\Classes\AppUserModelId\";
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
-    #[error("couldn't register edualc's app id for toasts: {0}")]
+    #[error("couldn't register Warte's app id for toasts: {0}")]
     Register(#[source] ::windows::core::Error),
-    #[error("edualc's name is too long for the registry")]
+    #[error("Warte's name is too long for the registry")]
     NameTooLong,
     #[error("couldn't show the toast: {0}")]
     Show(#[source] ::windows::core::Error),
 }
 
-/// Registers edualc's app id for you, so its toasts are shown as edualc's. A toast from an app
+/// Registers Warte's app id for you, so its toasts are shown as Warte's. A toast from an app
 /// id Windows doesn't know is dropped without a word.
 ///
 /// # Errors
@@ -65,7 +65,7 @@ pub(crate) fn register() -> Result<(), Error> {
 ///
 /// # Errors
 /// [`Error::Show`] if Windows refused the toast, as it does while notifications are off for
-/// edualc.
+/// Warte.
 pub(crate) fn show(summary: &str, body: &str) -> Result<(), Error> {
     let toast = toast(summary, body).map_err(Error::Show)?;
     ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(desktop::APP_ID))
@@ -91,12 +91,12 @@ mod tests {
     use super::*;
 
     // Windows keeps a toast it accepted in the app's history, registered or not: whether it
-    // pops up, and under edualc's name, is seen on the desktop alone.
+    // pops up, and under Warte's name, is seen on the desktop alone.
     #[test]
     #[ignore = "shows a toast on your desktop; run it with --ignored to see notifications work"]
-    fn a_toast_is_taken_as_edualcs() {
+    fn a_toast_is_taken_as_wartes() {
         register().expect("the app id is registered");
-        let tag = HSTRING::from("edualc-test");
+        let tag = HSTRING::from("warte-test");
         let toast = toast("A session needs you", r"C:\work\<app> & co").expect("a toast");
         toast.SetTag(&tag).expect("tagged");
         toast.SetGroup(&tag).expect("grouped");
@@ -106,7 +106,7 @@ mod tests {
         let history = ToastNotificationManager::History().expect("the history");
         let shown = history
             .GetHistoryWithId(&HSTRING::from(desktop::APP_ID))
-            .expect("edualc's toasts");
+            .expect("Warte's toasts");
         let found = (0..shown.Size().expect("a count")).any(|index| {
             shown
                 .GetAt(index)
@@ -116,6 +116,6 @@ mod tests {
         history
             .RemoveGroupedTagWithId(&tag, &tag, &HSTRING::from(desktop::APP_ID))
             .expect("taken back");
-        assert!(found, "the toast is in edualc's history");
+        assert!(found, "the toast is in Warte's history");
     }
 }

@@ -1,4 +1,4 @@
-//! edualc's messaging tool as the agent gets it: an MCP server on stdio that hands each call to
+//! Warte's messaging tool as the agent gets it: an MCP server on stdio that hands each call to
 //! the adapter.
 
 use std::collections::BTreeMap;
@@ -166,7 +166,7 @@ fn unserved(id: Value) -> Result<String, serde_json::Error> {
         id,
         Reply::Error(RpcErrorBody {
             code: METHOD_NOT_FOUND,
-            message: "edualc's tool doesn't serve this".to_owned(),
+            message: "Warte's tool doesn't serve this".to_owned(),
         }),
     )
 }
@@ -212,7 +212,7 @@ fn listing(allow_spawn: bool, installed: &[Backend]) -> Listing {
         tools.push(ToolListing {
             name: ToolName::StartSession,
             description: format!(
-                "Start a new agent session attached to edualc's daemon ({offered}) within this \
+                "Start a new agent session attached to Warte's daemon ({offered}) within this \
                  project or its git worktrees, optionally with a delegated task prompt, and \
                  return the name send_message takes to talk to it."
             ),
@@ -259,7 +259,7 @@ fn listing(allow_spawn: bool, installed: &[Backend]) -> Listing {
 /// Runs the tool until the agent closes its input.
 pub fn run() -> std::process::ExitCode {
     let Some(socket) = std::env::args_os().nth(2).map(PathBuf::from) else {
-        eprintln!("edualc: the messaging tool needs the adapter's socket");
+        eprintln!("Warte: the messaging tool needs the adapter's socket");
         return std::process::ExitCode::from(2);
     };
     let allow_spawn = std::env::args_os().nth(3).as_deref() != Some(NO_SPAWN_FLAG.as_ref());
@@ -289,7 +289,7 @@ pub fn run() -> std::process::ExitCode {
                         tools: ToolsCapability {},
                     },
                     server_info: ServerInfo {
-                        name: "edualc".to_owned(),
+                        name: "warte".to_owned(),
                         version: env!("CARGO_PKG_VERSION").to_owned(),
                     },
                 }),
@@ -333,7 +333,7 @@ fn called(socket: &std::path::Path, params: Value, allow_spawn: bool) -> Answer 
         error: true,
     };
     let no_such_tool = || Answer {
-        text: "edualc has no such tool.".to_owned(),
+        text: "Warte has no such tool.".to_owned(),
         error: true,
     };
     let Ok(call) = serde_json::from_value::<mcp::CallParams>(params) else {
@@ -386,7 +386,7 @@ fn called(socket: &std::path::Path, params: Value, allow_spawn: bool) -> Answer 
         mcp::CalledTool::Other => return no_such_tool(),
     };
     asked(socket, &request).unwrap_or_else(|error| Answer {
-        text: format!("edualc couldn't be reached: {error}"),
+        text: format!("Warte couldn't be reached: {error}"),
         error: true,
     })
 }
@@ -477,11 +477,11 @@ mod tests {
 
     #[test]
     fn calls_the_tool_cant_carry_are_errors() {
-        let nowhere = std::path::Path::new("/nonexistent/edualc.sock");
+        let nowhere = std::path::Path::new("/nonexistent/warte.sock");
         let answer = |params: Value| called(nowhere, params, true);
         let unknown = answer(serde_json::json!({ "name": "delete_everything" }));
         assert!(unknown.error);
-        assert_eq!(unknown.text, "edualc has no such tool.");
+        assert_eq!(unknown.text, "Warte has no such tool.");
         let unaddressed = answer(serde_json::json!({
             "name": "send_message",
             "arguments": { "message": "hi" },

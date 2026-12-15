@@ -33,7 +33,7 @@ const MOST_AUTH: usize = 1024;
 /// comes again.
 const PING: Duration = Duration::from_secs(15);
 const SILENT: Duration = Duration::from_secs(45);
-const REFUSED: CloseCode = edualc_core::ipc::OPENING_REFUSED;
+const REFUSED: CloseCode = warte_core::ipc::OPENING_REFUSED;
 
 /// Who a line is let in as.
 #[derive(Debug, Clone)]
@@ -69,7 +69,7 @@ pub(super) enum Entry {
     Refused,
 }
 
-/// A device pairing with a short code: edualcd's answer to send it, and what checks its proof.
+/// A device pairing with a short code: wartend's answer to send it, and what checks its proof.
 ///
 /// Dropped before its proof, as its device goes away, its code is spent as a wrong one.
 #[derive(Debug)]
@@ -81,12 +81,12 @@ pub(super) struct Pairing {
 }
 
 impl Pairing {
-    /// Returns edualcd's answer, to send the device first.
+    /// Returns wartend's answer, to send the device first.
     pub(super) const fn answer(&self) -> &PairAnswer {
         &self.answer
     }
 
-    /// Checks the device's proof, and returns edualcd's last word to it: the device it is now,
+    /// Checks the device's proof, and returns wartend's last word to it: the device it is now,
     /// if its proof holds; if not, the code is spent and counted as wrong.
     pub(super) async fn finish(self, proof: PairProof) -> PairOutcome {
         let Self {
@@ -255,7 +255,7 @@ async fn line(
     let Some(protocol) = protocol.filter(|&p| p == PROTOCOL) else {
         return (
             StatusCode::CONFLICT,
-            format!("edualcd speaks protocol {PROTOCOL}"),
+            format!("wartend speaks protocol {PROTOCOL}"),
         )
             .into_response();
     };

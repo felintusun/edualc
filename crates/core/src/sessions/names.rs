@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::ids::SessionId;
 
 /// A session's two words, an adjective and a noun picked by its id, so they stay the same each
-/// time it runs. edualcd names a session's process by them, and Claude Code keeps that name as
+/// time it runs. wartend names a session's process by them, and Claude Code keeps that name as
 /// the session's custom title too, which is then a name and not a title.
 #[derive(Debug, Clone, PartialEq, Eq, derive_more::Display)]
 pub struct PetName(String);
@@ -25,7 +25,7 @@ impl PetName {
         ))
     }
 
-    /// Returns whether `text` holds the two words, as every name edualc gave the session does.
+    /// Returns whether `text` holds the two words, as every name Warte gave the session does.
     pub(super) fn is_in(&self, text: &str) -> bool {
         text.contains(self.0.as_str())
     }

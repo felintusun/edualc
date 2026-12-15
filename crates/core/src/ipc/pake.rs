@@ -1,7 +1,7 @@
 //! Pairing with a short code: SPAKE2 (RustCrypto's `spake2`, Ed25519), the window as its side A
-//! and edualcd as side B, and the proofs each side makes with the key it gives.
+//! and wartend as side B, and the proofs each side makes with the key it gives.
 //!
-//! The proofs cover the certificate the window saw in its TLS handshake: edualcd takes the
+//! The proofs cover the certificate the window saw in its TLS handshake: wartend takes the
 //! window's only if that is its own, so that no one between them, with a certificate of their
 //! own, can pass the exchange along.
 
@@ -20,20 +20,20 @@ use super::token::{
 };
 
 /// SPAKE2's identities of the two sides.
-const WINDOW: &[u8] = b"edualc window";
-const EDUALCD: &[u8] = b"edualcd";
+const WINDOW: &[u8] = b"warte window";
+const WARTEND: &[u8] = b"wartend";
 /// The byte `spake2` puts before side A's message, and side B's.
 const SIDE_A: u8 = b'A';
 const SIDE_B: u8 = b'B';
 /// Domain separators of each side's proof.
-const WINDOW_PROOF: &[u8] = b"edualc.pair.window.v1\0";
-const EDUALCD_PROOF: &[u8] = b"edualc.pair.edualcd.v1\0";
+const WINDOW_PROOF: &[u8] = b"warte.pair.window.v1\0";
+const WARTEND_PROOF: &[u8] = b"warte.pair.wartend.v1\0";
 
 /// Which side of the exchange this is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Side {
     Window,
-    Edualcd,
+    Wartend,
 }
 
 impl Side {
@@ -41,7 +41,7 @@ impl Side {
     const fn theirs(self) -> u8 {
         match self {
             Self::Window => SIDE_B,
-            Self::Edualcd => SIDE_A,
+            Self::Wartend => SIDE_A,
         }
     }
 }
@@ -73,7 +73,7 @@ pub enum PakeError {
 }
 
 impl Exchange {
-    /// Starts the window's side with `code`, and returns the message to send edualcd.
+    /// Starts the window's side with `code`, and returns the message to send wartend.
     ///
     /// # Panics
     ///
@@ -83,7 +83,7 @@ impl Exchange {
         let (spake, message) = Spake2::<Ed25519Group>::start_a(
             &Password::new(code.password().as_bytes()),
             &Identity::new(WINDOW),
-            &Identity::new(EDUALCD),
+            &Identity::new(WARTEND),
         );
         (
             Self {
@@ -94,21 +94,21 @@ impl Exchange {
         )
     }
 
-    /// Starts edualcd's side with `code`, and returns the message to answer the window with.
+    /// Starts wartend's side with `code`, and returns the message to answer the window with.
     ///
     /// # Panics
     ///
     /// If `spake2` makes a message of a length other than its own.
     #[must_use]
-    pub fn edualcd(code: &ShortCode) -> (Self, PakeMessage) {
+    pub fn wartend(code: &ShortCode) -> (Self, PakeMessage) {
         let (spake, message) = Spake2::<Ed25519Group>::start_b(
             &Password::new(code.password().as_bytes()),
             &Identity::new(WINDOW),
-            &Identity::new(EDUALCD),
+            &Identity::new(WARTEND),
         );
         (
             Self {
-                side: Side::Edualcd,
+                side: Side::Wartend,
                 spake,
             },
             sent(&message, SIDE_B),
@@ -146,10 +146,10 @@ pub enum PairFailed {
     Refused(#[from] PairRefused),
     #[error(transparent)]
     Pake(#[from] PakeError),
-    #[error("edualcd didn't take the code: it was wrong, and is spent now; ask for a new one")]
+    #[error("wartend didn't take the code: it was wrong, and is spent now; ask for a new one")]
     WrongCode,
-    #[error("the machine that answered doesn't know the code: it isn't the edualcd that gave it")]
-    NotEdualcd,
+    #[error("the machine that answered doesn't know the code: it isn't the wartend that gave it")]
+    NotWartend,
 }
 
 /// A window's pairing with a short code, from the opening it sends to the answer it waits for.
@@ -170,12 +170,12 @@ impl Pairing {
         (Self(exchange), Opening::Pair(pair))
     }
 
-    /// Takes edualcd's answer, and returns the proof to send it: that this window knows the
+    /// Takes wartend's answer, and returns the proof to send it: that this window knows the
     /// code and saw the certificate `seen` in its TLS handshake.
     ///
     /// # Errors
     ///
-    /// [`PairFailed::Refused`] if edualcd didn't try the code, [`PairFailed::Pake`] if its
+    /// [`PairFailed::Refused`] if wartend didn't try the code, [`PairFailed::Pake`] if its
     /// message isn't one.
     pub fn answered(
         self,
@@ -192,7 +192,7 @@ impl Pairing {
     }
 }
 
-/// A window that sent its proof, waiting for edualcd's.
+/// A window that sent its proof, waiting for wartend's.
 #[derive(Debug)]
 pub struct Confirming {
     key: PairKey,
@@ -200,30 +200,30 @@ pub struct Confirming {
 }
 
 impl Confirming {
-    /// Takes edualcd's last word, and returns the device this window is now, with the
+    /// Takes wartend's last word, and returns the device this window is now, with the
     /// certificate to pin from then on.
     ///
     /// # Errors
     ///
-    /// [`PairFailed::WrongCode`] if edualcd didn't take the window's proof, and
-    /// [`PairFailed::NotEdualcd`] if its own proof doesn't hold: whoever answered doesn't know
+    /// [`PairFailed::WrongCode`] if wartend didn't take the window's proof, and
+    /// [`PairFailed::NotWartend`] if its own proof doesn't hold: whoever answered doesn't know
     /// the code.
     pub fn outcome(self, outcome: PairOutcome) -> Result<(Joined, Fingerprint), PairFailed> {
         match outcome {
             PairOutcome::WrongCode => Err(PairFailed::WrongCode),
             PairOutcome::Refused(refused) => Err(refused.into()),
             PairOutcome::Joined { proof, joined } => {
-                if proof == self.key.edualcd_proof(self.seen) {
+                if proof == self.key.wartend_proof(self.seen) {
                     Ok((joined, self.seen))
                 } else {
-                    Err(PairFailed::NotEdualcd)
+                    Err(PairFailed::NotWartend)
                 }
             }
         }
     }
 }
 
-/// edualcd's side of a pairing, from the window's opening to its proof.
+/// wartend's side of a pairing, from the window's opening to its proof.
 #[derive(Debug)]
 pub struct Answering {
     key: PairKey,
@@ -231,8 +231,8 @@ pub struct Answering {
 }
 
 impl Answering {
-    /// Starts edualcd's side with the code waiting in the window's slot, the window's message
-    /// `theirs` and the fingerprint of edualcd's own certificate, and returns the answer to
+    /// Starts wartend's side with the code waiting in the window's slot, the window's message
+    /// `theirs` and the fingerprint of wartend's own certificate, and returns the answer to
     /// send the window.
     ///
     /// # Errors
@@ -243,16 +243,16 @@ impl Answering {
         theirs: &PakeMessage,
         own: Fingerprint,
     ) -> Result<(Self, PairAnswer), PakeError> {
-        let (exchange, message) = Exchange::edualcd(code);
+        let (exchange, message) = Exchange::wartend(code);
         let key = exchange.finish(theirs)?;
         Ok((Self { key, own }, PairAnswer::Go(message)))
     }
 
-    /// Returns edualcd's proof to send with the device that joined, if the window's `proof`
-    /// holds: it knows the code and saw edualcd's own certificate.
+    /// Returns wartend's proof to send with the device that joined, if the window's `proof`
+    /// holds: it knows the code and saw wartend's own certificate.
     #[must_use]
     pub fn check(self, proof: PairProof) -> Option<PairProof> {
-        (proof == self.key.window_proof(self.own)).then(|| self.key.edualcd_proof(self.own))
+        (proof == self.key.window_proof(self.own)).then(|| self.key.wartend_proof(self.own))
     }
 }
 
@@ -286,10 +286,10 @@ impl PairKey {
         self.proof(WINDOW_PROOF, seen)
     }
 
-    /// Returns edualcd's proof: that it holds this key and its certificate is `own`.
+    /// Returns wartend's proof: that it holds this key and its certificate is `own`.
     #[must_use]
-    pub fn edualcd_proof(&self, own: Fingerprint) -> PairProof {
-        self.proof(EDUALCD_PROOF, own)
+    pub fn wartend_proof(&self, own: Fingerprint) -> PairProof {
+        self.proof(WARTEND_PROOF, own)
     }
 
     fn proof(&self, domain: &[u8], fingerprint: Fingerprint) -> PairProof {
@@ -313,44 +313,44 @@ mod tests {
     }
 
     fn certificate() -> Fingerprint {
-        Fingerprint::of(b"edualcd's certificate")
+        Fingerprint::of(b"wartend's certificate")
     }
 
-    /// Runs an exchange between a window with `window` and edualcd with `edualcd`.
-    fn exchange(window: &ShortCode, edualcd: &ShortCode) -> (PairKey, PairKey) {
-        let (window, to_edualcd) = Exchange::window(window);
-        let (edualcd, to_window) = Exchange::edualcd(edualcd);
+    /// Runs an exchange between a window with `window` and wartend with `wartend`.
+    fn exchange(window: &ShortCode, wartend: &ShortCode) -> (PairKey, PairKey) {
+        let (window, to_wartend) = Exchange::window(window);
+        let (wartend, to_window) = Exchange::wartend(wartend);
         (
-            window.finish(&to_window).expect("edualcd's message"),
-            edualcd.finish(&to_edualcd).expect("the window's message"),
+            window.finish(&to_window).expect("wartend's message"),
+            wartend.finish(&to_wartend).expect("the window's message"),
         )
     }
 
     #[test]
     fn the_same_code_gives_both_sides_each_others_proofs() {
-        let (window, edualcd) = exchange(&code("7-acorn-ember"), &code("7-acorn-ember"));
+        let (window, wartend) = exchange(&code("7-acorn-ember"), &code("7-acorn-ember"));
         assert_eq!(
             window.window_proof(certificate()),
-            edualcd.window_proof(certificate())
+            wartend.window_proof(certificate())
         );
         assert_eq!(
-            window.edualcd_proof(certificate()),
-            edualcd.edualcd_proof(certificate())
+            window.wartend_proof(certificate()),
+            wartend.wartend_proof(certificate())
         );
     }
 
     #[test]
     fn another_code_gives_proofs_that_dont_hold() {
         for other in ["7-acorn-embassy", "7-amber-ember", "8-acorn-ember"] {
-            let (window, edualcd) = exchange(&code(other), &code("7-acorn-ember"));
+            let (window, wartend) = exchange(&code(other), &code("7-acorn-ember"));
             assert_ne!(
                 window.window_proof(certificate()),
-                edualcd.window_proof(certificate()),
+                wartend.window_proof(certificate()),
                 "{other}"
             );
             assert_ne!(
-                window.edualcd_proof(certificate()),
-                edualcd.edualcd_proof(certificate()),
+                window.wartend_proof(certificate()),
+                wartend.wartend_proof(certificate()),
                 "{other}"
             );
         }
@@ -358,33 +358,33 @@ mod tests {
 
     #[test]
     fn a_proof_holds_only_for_the_certificate_it_names() {
-        let (window, edualcd) = exchange(&code("7-acorn-ember"), &code("7-acorn-ember"));
+        let (window, wartend) = exchange(&code("7-acorn-ember"), &code("7-acorn-ember"));
         let between = Fingerprint::of(b"a certificate of someone between");
         assert_ne!(
             window.window_proof(between),
-            edualcd.window_proof(certificate())
+            wartend.window_proof(certificate())
         );
     }
 
     #[test]
     fn one_sides_proof_isnt_the_others() {
-        let (window, _edualcd) = exchange(&code("7-acorn-ember"), &code("7-acorn-ember"));
+        let (window, _wartend) = exchange(&code("7-acorn-ember"), &code("7-acorn-ember"));
         assert_ne!(
             window.window_proof(certificate()),
-            window.edualcd_proof(certificate())
+            window.wartend_proof(certificate())
         );
     }
 
     #[test]
     fn a_message_outside_the_prime_order_group_is_refused() {
-        let (_, to_edualcd) = Exchange::window(&code("7-acorn-ember"));
-        let point = CompressedEdwardsY(to_edualcd.0)
+        let (_, to_wartend) = Exchange::window(&code("7-acorn-ember"));
+        let point = CompressedEdwardsY(to_wartend.0)
             .decompress()
             .expect("a point");
         let torsion = EIGHT_TORSION.get(1).expect("a point of order 8");
         let refused = |point: EdwardsPoint| {
-            let (edualcd, _) = Exchange::edualcd(&code("7-acorn-ember"));
-            edualcd.finish(&PakeMessage(point.compress().to_bytes()))
+            let (wartend, _) = Exchange::wartend(&code("7-acorn-ember"));
+            wartend.finish(&PakeMessage(point.compress().to_bytes()))
         };
         assert!(matches!(
             refused(point + torsion),
@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(pair.protocol, PROTOCOL);
     }
 
-    /// Pairs a window typing `typed`, which sees the certificate `seen`, with edualcd waiting
+    /// Pairs a window typing `typed`, which sees the certificate `seen`, with wartend waiting
     /// with `waiting` behind its certificate `own`, and returns what the window comes to.
     fn pair(
         typed: &str,
@@ -436,9 +436,9 @@ mod tests {
     ) -> Result<(Joined, Fingerprint), PairFailed> {
         let (window, opening) = Pairing::start(&code(typed), name());
         let pair = paired_with(opening);
-        let (edualcd, answer) = Answering::start(&code(waiting), &pair.message, own)?;
+        let (wartend, answer) = Answering::start(&code(waiting), &pair.message, own)?;
         let (confirming, proof) = window.answered(answer, seen)?;
-        let outcome = match edualcd.check(proof) {
+        let outcome = match wartend.check(proof) {
             Some(proof) => PairOutcome::Joined {
                 proof,
                 joined: joined(),
@@ -473,7 +473,7 @@ mod tests {
     #[test]
     fn a_window_that_sees_another_certificate_doesnt_pair() {
         // Someone between them shows the window a certificate of their own, and passes the
-        // messages on: edualcd doesn't take the window's proof.
+        // messages on: wartend doesn't take the window's proof.
         let between = Fingerprint::of(b"a certificate of someone between");
         let paired = pair("7-acorn-ember", between, "7-acorn-ember", certificate());
         assert!(matches!(paired, Err(PairFailed::WrongCode)));
@@ -489,12 +489,12 @@ mod tests {
                 .expect("the window's message");
         let (confirming, _proof) = window.answered(answer, certificate()).expect("an answer");
         let outcome = PairOutcome::Joined {
-            proof: impostor.key.edualcd_proof(certificate()),
+            proof: impostor.key.wartend_proof(certificate()),
             joined: joined(),
         };
         assert!(matches!(
             confirming.outcome(outcome),
-            Err(PairFailed::NotEdualcd)
+            Err(PairFailed::NotWartend)
         ));
     }
 
@@ -510,12 +510,12 @@ mod tests {
 
     #[test]
     fn bytes_that_arent_a_point_are_refused() {
-        let (edualcd, _) = Exchange::edualcd(&code("7-acorn-ember"));
+        let (wartend, _) = Exchange::wartend(&code("7-acorn-ember"));
         // y = 2 is on no point of the curve.
         let bytes = std::array::from_fn(|at| if at == 0 { 2 } else { 0 });
         assert!(CompressedEdwardsY(bytes).decompress().is_none());
         assert!(matches!(
-            edualcd.finish(&PakeMessage(bytes)),
+            wartend.finish(&PakeMessage(bytes)),
             Err(PakeError::NotInGroup)
         ));
     }

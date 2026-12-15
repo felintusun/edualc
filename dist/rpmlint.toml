@@ -1,2 +1,2 @@
-# rpmlint's configuration for edualc's package (`nu dist/build.nu lint-rpm`).
+# rpmlint's configuration for Warte's package (`nu dist/build.nu lint-rpm`).
 Filters = []
