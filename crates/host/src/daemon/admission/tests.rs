@@ -14,7 +14,15 @@ use crate::settings;
 
 use super::{Offered, Refusal, admit};
 
+#[cfg(not(windows))]
 const PROJECT: &str = "/work/app";
+#[cfg(windows)]
+const PROJECT: &str = r"C:\work\app";
+
+#[cfg(not(windows))]
+const OUTSIDE_FILE: &str = "/home/you/notes.md";
+#[cfg(windows)]
+const OUTSIDE_FILE: &str = r"C:\other\notes.md";
 
 fn session() -> SessionId {
     SessionId::try_from("11111111-2222-4333-8444-555555555555".to_owned()).expect("a session id")
@@ -376,21 +384,22 @@ fn a_device_names_a_subagents_transcript_by_a_plain_task() {
 
 #[test]
 fn a_device_reads_a_markdown_file_only_inside_its_project() {
-    let markdown = |path: &str| {
+    let project = PathBuf::from(PROJECT);
+    let markdown = |path: PathBuf| {
         read(Read::MarkdownFile {
-            root: PathBuf::from(PROJECT),
-            path: PathBuf::from(path),
+            root: project.clone(),
+            path,
         })
     };
-    for inside in ["docs/plan.md", "/work/app/README.md"] {
+    for inside in [PathBuf::from("docs/plan.md"), project.join("README.md")] {
         assert_eq!(
-            admitted(markdown(inside), &offered(true)),
+            admitted(markdown(inside.clone()), &offered(true)),
             taken(&markdown(inside))
         );
     }
-    for outside in ["../other/notes.md", "/home/you/notes.md", "docs/../../x.md"] {
+    for outside in ["../other/notes.md", OUTSIDE_FILE, "docs/../../x.md"] {
         assert_eq!(
-            admitted(markdown(outside), &offered(true)),
+            admitted(markdown(PathBuf::from(outside)), &offered(true)),
             refused_request(Refused::FolderNotOffered),
             "{outside}"
         );
