@@ -778,6 +778,23 @@ mod tests {
         std::fs::remove_dir_all(&dir).expect("cleaned up");
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_fifo_named_like_markdown_is_refused_without_waiting_for_a_writer() {
+        use rustix::fs::{CWD, FileType, Mode, mknodat};
+
+        let project = std::env::temp_dir().join(format!("edualc-md-fifo-{}", std::process::id()));
+        std::fs::create_dir_all(&project).expect("a scratch project");
+        let fifo = project.join("notes.md");
+        mknodat(CWD, &fifo, FileType::Fifo, Mode::RUSR | Mode::WUSR, 0).expect("a fifo");
+
+        assert!(
+            read_markdown_file(&project, Path::new("notes.md"))
+                .is_err_and(|why| why.contains("not a regular file"))
+        );
+        std::fs::remove_dir_all(&project).expect("cleaned up");
+    }
+
     #[test]
     fn external_sessions_merge_dedup_and_sort_by_modified() {
         let dir = std::env::temp_dir().join(format!("edualc-merge-{}", std::process::id()));

@@ -110,7 +110,9 @@ fn open_beneath(canon_root: &Path, relative: &Path, full: &Path) -> std::io::Res
 
     let dir_flags = OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::RDONLY;
     let root_fd = rustix::fs::open(canon_root, dir_flags, Mode::empty())?;
-    let file_flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    // NONBLOCK: a FIFO opens at once instead of waiting for a writer, and is then refused as not
+    // a regular file. A regular file's reads don't heed it.
+    let file_flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
     let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS;
     match rustix::fs::openat2(&root_fd, relative, file_flags, Mode::empty(), resolve) {
         Ok(fd) => Ok(File::from(fd)),
@@ -128,7 +130,7 @@ fn open_beneath(_canon_root: &Path, _relative: &Path, full: &Path) -> std::io::R
 fn open_nofollow(full: &Path) -> std::io::Result<File> {
     use rustix::fs::{Mode, OFlags};
 
-    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
     let fd = rustix::fs::open(full, flags, Mode::empty())?;
     Ok(File::from(fd))
 }
