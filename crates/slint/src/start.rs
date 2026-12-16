@@ -352,13 +352,17 @@ fn paired(given: &[String]) -> Result<(Server, Option<String>), PairError> {
                 return match found.as_slice() {
                     [] => Err(PairError::NoBluetoothFound),
                     [device] => {
+                        eprintln!(
+                            "warten:pairing with {:?} (bt://{})",
+                            device.name, device.address
+                        );
                         let server = crate::line::pair(Endpoint::Bluetooth(device.address), &code)?;
                         Ok((server, Some(device.name.clone())))
                     }
                     many => {
                         let listed = many
                             .iter()
-                            .map(|device| format!("{} (bt://{})", device.name, device.address))
+                            .map(|device| format!("{:?} (bt://{})", device.name, device.address))
                             .collect::<Vec<_>>()
                             .join(", ");
                         Err(PairError::SeveralBluetoothFound(listed))
@@ -403,6 +407,8 @@ fn pair_remote(given: &[String]) -> std::process::ExitCode {
         }
     };
     let name = suggested_name
+        .as_deref()
+        .and_then(Servers::valid_name)
         .filter(|candidate| servers.free(candidate, &server.place()).is_ok())
         .unwrap_or_else(|| servers.name_for(&server.place()));
     let authority = server.authority();
@@ -414,7 +420,7 @@ fn pair_remote(given: &[String]) -> std::process::ExitCode {
         eprintln!("warten:{error}");
         return std::process::ExitCode::FAILURE;
     }
-    println!("warten:paired as {name:?} ({authority}); connect with `warten --server {name}`");
+    println!("warten:paired as {name:?} ({authority}); connect with `warten --server {name:?}`");
     std::process::ExitCode::SUCCESS
 }
 

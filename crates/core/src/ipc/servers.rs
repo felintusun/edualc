@@ -34,8 +34,12 @@ pub enum Error {
         "{0:?} is the name of another wartend already: choose another, or forget that one first"
     )]
     Taken(String),
-    #[error("a machine's name cannot be empty")]
-    EmptyName,
+    #[error(
+        "a machine's name is 1 to {} characters, holds no control characters, and doesn't start \
+         with '-' or look like an address or short code",
+        super::device::DeviceName::LONGEST
+    )]
+    InvalidName,
 }
 
 /// What the file holds.
@@ -125,16 +129,29 @@ impl Servers {
         }
     }
 
+    /// Validates a paired wartend's name: 1 to [`super::device::DeviceName::LONGEST`] characters,
+    /// trimmed, no control characters, not starting with `-`, and not an address or short code
+    /// that the command line reads as something else.
+    #[must_use]
+    pub fn valid_name(text: &str) -> Option<String> {
+        let name = super::device::DeviceName::parse(text).ok()?;
+        let text = name.as_str();
+        if text.starts_with('-')
+            || super::pairing::Address::parse(text).is_ok()
+            || text.parse::<super::code::ShortCode>().is_ok()
+        {
+            return None;
+        }
+        Some(text.to_owned())
+    }
+
     /// Renames the wartend paired as `from` to `to`.
     ///
     /// # Errors
     ///
-    /// Fails if `to` is blank, `from` isn't paired, or another wartend already has `to`.
+    /// Fails if `to` isn't a valid name, `from` isn't paired, or another wartend already has `to`.
     pub fn rename(&mut self, from: &str, to: &str) -> Result<String, Error> {
-        let to = to.trim();
-        if to.is_empty() || to.chars().any(char::is_control) {
-            return Err(Error::EmptyName);
-        }
+        let to = Self::valid_name(to).ok_or(Error::InvalidName)?;
         if !self.servers.contains_key(from) {
             return Err(Error::Unknown(
                 from.to_owned(),
@@ -142,21 +159,21 @@ impl Servers {
             ));
         }
         if from == to {
-            return Ok(to.to_owned());
+            return Ok(to);
         }
-        if self.servers.contains_key(to) {
-            return Err(Error::Taken(to.to_owned()));
+        if self.servers.contains_key(&to) {
+            return Err(Error::Taken(to));
         }
         if let Some(server) = self.servers.remove(from) {
-            self.servers.insert(to.to_owned(), server);
+            self.servers.insert(to.clone(), server);
         }
         if let Some(when) = self.last_reached.remove(from) {
-            self.last_reached.insert(to.to_owned(), when);
+            self.last_reached.insert(to.clone(), when);
         }
         if self.default.as_deref() == Some(from) {
-            self.default = Some(to.to_owned());
+            self.default = Some(to.clone());
         }
-        Ok(to.to_owned())
+        Ok(to)
     }
 
     /// Records that this machine reached the wartend paired as `name` now.
@@ -364,7 +381,18 @@ mod tests {
             .expect("paired b");
         servers.record_reached("b");
         assert!(servers.last_reached("b").is_some());
-        assert!(matches!(servers.rename("b", "   "), Err(Error::EmptyName)));
+        assert!(matches!(
+            servers.rename("b", "   "),
+            Err(Error::InvalidName)
+        ));
+        assert!(matches!(
+            servers.rename("b", "http://demo:7878"),
+            Err(Error::InvalidName)
+        ));
+        assert!(matches!(
+            servers.rename("b", "-flag"),
+            Err(Error::InvalidName)
+        ));
         assert!(matches!(
             servers.rename("b", "a"),
             Err(Error::Taken(name)) if name == "a"
@@ -378,5 +406,40 @@ mod tests {
         assert!(servers.last_reached("b").is_none());
         servers.forget("notebook");
         assert!(servers.last_reached("notebook").is_none());
+    }
+
+    #[test]
+    fn valid_name_rejects_control_chars_flags_addresses_and_short_codes() {
+        assert_eq!(
+            Servers::valid_name("  notebook  ").as_deref(),
+            Some("notebook")
+        );
+        assert_eq!(
+            Servers::valid_name("My Laptop").as_deref(),
+            Some("My Laptop")
+        );
+        assert_eq!(
+            Servers::valid_name(&"a".repeat(super::super::device::DeviceName::LONGEST)).as_deref(),
+            Some(
+                "a".repeat(super::super::device::DeviceName::LONGEST)
+                    .as_str()
+            )
+        );
+        assert!(Servers::valid_name("").is_none());
+        assert!(Servers::valid_name("   ").is_none());
+        assert!(
+            Servers::valid_name(&"a".repeat(super::super::device::DeviceName::LONGEST + 1))
+                .is_none()
+        );
+        assert!(Servers::valid_name("box\x1b[31m").is_none());
+        assert!(Servers::valid_name("box\nline").is_none());
+        assert!(Servers::valid_name("-demo").is_none());
+        assert!(Servers::valid_name("http://demo.local:7878").is_none());
+        let code = super::super::code::ShortCode::random(
+            super::super::code::Slot::new(1).expect("slot 1"),
+        )
+        .expect("random short code")
+        .to_string();
+        assert!(Servers::valid_name(&code).is_none());
     }
 }

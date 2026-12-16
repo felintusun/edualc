@@ -8,8 +8,8 @@ use super::stream;
 /// An open Bluetooth Classic RFCOMM byte stream.
 pub type RfcommStream = tokio::io::DuplexStream;
 
-/// A machine paired with this one in the operating system's Bluetooth settings that advertises
-/// `wartend`'s RFCOMM service.
+/// A machine paired with this one in the operating system's Bluetooth settings whose SDP record
+/// (or cached BlueZ UUID list) includes `wartend`'s RFCOMM service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundDevice {
     pub name: String,
@@ -52,7 +52,8 @@ pub async fn connect(_address: BluetoothAddress) -> Result<RfcommStream, stream:
     Err(stream::Error::Unsupported)
 }
 
-/// Lists OS-paired Bluetooth machines currently advertising `wartend`'s RFCOMM service.
+/// Lists OS-paired Bluetooth machines whose SDP record currently advertises `wartend`'s RFCOMM
+/// service (probed live).
 ///
 /// # Errors
 ///
@@ -63,6 +64,13 @@ pub async fn discover() -> Result<Vec<FoundDevice>, stream::Error> {
     windows_rfcomm::discover().await
 }
 
+/// Lists OS-paired Bluetooth machines whose BlueZ `UUIDs` list includes `wartend`'s RFCOMM
+/// service. BlueZ caches those UUIDs from prior SDP lookups, so a listed machine may not have
+/// `wartend --bluetooth` running right now.
+///
+/// # Errors
+///
+/// Fails if BlueZ can't be reached on the system bus.
 #[cfg(target_os = "linux")]
 pub async fn discover() -> Result<Vec<FoundDevice>, stream::Error> {
     linux_rfcomm::discover().await
@@ -85,6 +93,7 @@ mod linux_rfcomm {
     use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
     use super::FoundDevice;
+    use crate::ipc::device::DeviceName;
     use crate::ipc::pairing::{BluetoothAddress, RFCOMM_UUID};
     use crate::ipc::stream;
 
@@ -112,6 +121,7 @@ mod linux_rfcomm {
             source,
         };
         let connection = zbus::Connection::system().await.map_err(&bus_err)?;
+        let bluez_owner = bluez_bus_owner(&connection).await.map_err(&bus_err)?;
         let objects = managed_objects(&connection).await.map_err(&bus_err)?;
         let Some(device_path) = find_device_path(&objects, address) else {
             return Err(stream::Error::NoService(label));
@@ -119,6 +129,7 @@ mod linux_rfcomm {
 
         let (connected_tx, mut connected_rx) = mpsc::channel(1);
         let profile = ClientProfile {
+            bluez_owner,
             device_path: device_path.to_string(),
             connected: connected_tx,
         };
@@ -189,6 +200,17 @@ mod linux_rfcomm {
         Ok(bridge_unix(unix, connection))
     }
 
+    async fn bluez_bus_owner(connection: &zbus::Connection) -> Result<String, zbus::Error> {
+        let dbus = zbus::Proxy::new(
+            connection,
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+        )
+        .await?;
+        dbus.call("GetNameOwner", &("org.bluez",)).await
+    }
+
     async fn managed_objects(connection: &zbus::Connection) -> Result<ManagedObjects, zbus::Error> {
         let proxy = zbus::Proxy::new(
             connection,
@@ -224,11 +246,15 @@ mod linux_rfcomm {
                 let address: BluetoothAddress = address_text.parse().ok()?;
                 let name = props
                     .get("Alias")
-                    .or_else(|| props.get("Name"))
                     .and_then(|value| <&str>::try_from(value).ok())
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                    .map_or_else(|| address.to_string(), str::to_owned);
+                    .and_then(|name| DeviceName::parse(name).ok())
+                    .or_else(|| {
+                        props
+                            .get("Name")
+                            .and_then(|value| <&str>::try_from(value).ok())
+                            .and_then(|name| DeviceName::parse(name).ok())
+                    })
+                    .map_or_else(|| address.to_string(), |name| name.as_str().to_owned());
                 Some(FoundDevice { name, address })
             })
             .collect();
@@ -276,6 +302,7 @@ mod linux_rfcomm {
     }
 
     struct ClientProfile {
+        bluez_owner: String,
         device_path: String,
         connected: mpsc::Sender<OwnedFd>,
     }
@@ -288,10 +315,21 @@ mod linux_rfcomm {
 
         async fn new_connection(
             &self,
+            #[zbus(header)] header: zbus::message::Header<'_>,
             device: ObjectPath<'_>,
             fd: zbus::OwnedFd,
             _properties: HashMap<String, OwnedVariant>,
         ) {
+            if header.sender().map(zbus::names::UniqueName::as_str)
+                != Some(self.bluez_owner.as_str())
+            {
+                tracing::debug!(
+                    sender = ?header.sender(),
+                    expected = %self.bluez_owner,
+                    "ignoring Bluetooth NewConnection from non-BlueZ bus sender"
+                );
+                return;
+            }
             if device.as_str() != self.device_path {
                 tracing::debug!(%device, expected = %self.device_path, "ignoring unexpected Bluetooth peer");
                 return;
@@ -406,6 +444,45 @@ mod linux_rfcomm {
                 None
             );
         }
+
+        #[test]
+        fn discovery_falls_back_to_address_for_untrusted_aliases() {
+            let uuid = RFCOMM_UUID.hyphenated().to_string();
+            let oversized = "x".repeat(DeviceName::LONGEST + 1);
+            let objects: ManagedObjects = [
+                device_entry(
+                    "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_10",
+                    "AA:BB:CC:DD:EE:10",
+                    "evil\x1b[31m",
+                    true,
+                    &[uuid.as_str()],
+                ),
+                device_entry(
+                    "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_11",
+                    "AA:BB:CC:DD:EE:11",
+                    &oversized,
+                    true,
+                    &[uuid.as_str()],
+                ),
+            ]
+            .into_iter()
+            .collect();
+
+            let found = parse_found_devices(&objects);
+            assert_eq!(
+                found,
+                vec![
+                    FoundDevice {
+                        name: "AA:BB:CC:DD:EE:10".to_owned(),
+                        address: "AA:BB:CC:DD:EE:10".parse().expect("address"),
+                    },
+                    FoundDevice {
+                        name: "AA:BB:CC:DD:EE:11".to_owned(),
+                        address: "AA:BB:CC:DD:EE:11".parse().expect("address"),
+                    },
+                ]
+            );
+        }
     }
 }
 
@@ -422,6 +499,7 @@ mod windows_rfcomm {
     use windows::core::{GUID, HSTRING};
 
     use super::FoundDevice;
+    use crate::ipc::device::DeviceName;
     use crate::ipc::pairing::{BluetoothAddress, RFCOMM_UUID};
     use crate::ipc::stream;
 
@@ -499,9 +577,9 @@ mod windows_rfcomm {
             .Name()
             .ok()
             .map(|name| name.to_string_lossy())
-            .filter(|name| !name.trim().is_empty())
-            .or_else(|| (!fallback_name.trim().is_empty()).then_some(fallback_name))
-            .unwrap_or_else(|| address.to_string());
+            .and_then(|name| DeviceName::parse(&name).ok())
+            .or_else(|| DeviceName::parse(&fallback_name).ok())
+            .map_or_else(|| address.to_string(), |name| name.as_str().to_owned());
         Some(FoundDevice { name, address })
     }
 

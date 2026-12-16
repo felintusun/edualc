@@ -152,12 +152,8 @@ fn do_pair(target: &str, code: &str, custom_name: &str) -> Result<String, String
 
     let path = servers_path()?;
     let mut servers = Servers::load(&path).map_err(|error| error.to_string())?;
-    let trimmed_name = custom_name.trim();
-    let chosen_name = if !trimmed_name.is_empty() && !trimmed_name.chars().any(char::is_control) {
-        trimmed_name.to_owned()
-    } else {
-        servers.name_for(&server.place())
-    };
+    let chosen_name =
+        Servers::valid_name(custom_name).unwrap_or_else(|| servers.name_for(&server.place()));
     servers
         .pair(chosen_name.clone(), server)
         .map_err(|error| error.to_string())?;
