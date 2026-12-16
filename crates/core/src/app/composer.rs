@@ -143,13 +143,17 @@ impl<F: Frontend> App<F> {
             // `/effort auto` and others the menu doesn't offer: Claude Code sets them itself.
             self.status.effort_stale = true;
         }
+        // The window empties the composer as it sends, so a prompt that isn't sent goes back
+        // into it.
         if !self.asks.is_empty() {
+            self.put_draft(text);
             self.chat.info("Answer the question above first.");
             self.view.scroll_to_end();
             return;
         }
         if let Some(command) = shell_command(text) {
             if !self.status.capabilities().inline_shell {
+                self.put_draft(text);
                 self.chat.info(format!(
                     "{} doesn't run shell commands.",
                     self.status.backend.agent()

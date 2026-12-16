@@ -6095,7 +6095,7 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn send_keeps_draft_while_ask_is_pending() {
+    fn send_puts_the_draft_back_while_ask_is_pending() {
         let mut test = TestApp::start(None, Settings::default());
         let proj = PathBuf::from("/tmp/proj-ask-guard");
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
@@ -6115,12 +6115,18 @@ mod tests {
 
         test.send(Event::Action(Action::Send("queued thought".to_owned())));
         assert!(test.drain_daemon().is_empty());
-        assert!(
-            !test
-                .drain_commands()
-                .iter()
-                .any(|cmd| matches!(cmd, Command::SetDraft(text) if text.is_empty()))
-        );
+        let drafts: Vec<String> = test
+            .drain_commands()
+            .into_iter()
+            .filter_map(|cmd| {
+                if let Command::SetDraft(text) = cmd {
+                    Some(text)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(drafts, ["queued thought"]);
         assert!(!test.app.chat.entries.is_empty());
     }
 
