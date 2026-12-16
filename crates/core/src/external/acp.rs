@@ -571,6 +571,35 @@ pub struct GenericArguments {
 pub struct PermissionAsked {
     pub tool_call: ToolCall,
     pub options: Vec<PermissionOption>,
+    #[serde(default, rename = "_meta")]
+    pub meta: Option<PermissionMeta>,
+}
+
+/// Optional metadata attached to `session/request_permission` (such as agy's `autoReview`).
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionMeta {
+    #[serde(default)]
+    pub antigravity: Option<AntigravityPermissionMeta>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AntigravityPermissionMeta {
+    #[serde(default)]
+    pub auto_review: Option<AutoReviewMeta>,
+}
+
+/// Metadata attached by agy 1.5.25+ when `auto` or `accept-edits` mode escalates a tool call.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoReviewMeta {
+    #[serde(default)]
+    pub decision: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub trigger: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -609,6 +638,58 @@ impl From<OptionKind> for AcpOptionKind {
             OptionKind::RejectAlways => Self::RejectAlways,
         }
     }
+}
+
+/// `initialize`'s answer, as far as Warte inspects the agent's advertised capabilities.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitializeResult {
+    #[serde(default)]
+    pub agent_capabilities: AgentCapabilities,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentCapabilities {
+    #[serde(default, alias = "session_capabilities")]
+    pub session_capabilities: SessionCapabilities,
+    #[serde(default, rename = "_meta")]
+    pub meta: Option<AgentMeta>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCapabilities {
+    #[serde(default)]
+    pub resume: Option<Value>,
+    #[serde(default)]
+    pub close: Option<Value>,
+    #[serde(default)]
+    pub fork: Option<Value>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentMeta {
+    #[serde(default)]
+    pub antigravity: Option<AntigravityCapabilities>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AntigravityCapabilities {
+    #[serde(default)]
+    pub auto_review: bool,
+    #[serde(default)]
+    pub turn_usage: bool,
+}
+
+/// `session/set_config_option`'s answer: the session's updated config options.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigOptionUpdateResult {
+    #[serde(default)]
+    pub config_options: Vec<ConfigOption>,
 }
 
 /// `session/new`'s and `session/load`'s answer, as far as it is read.
@@ -770,6 +851,10 @@ pub struct PromptUsage {
     pub output_tokens: u64,
     #[serde(default)]
     pub cached_read_tokens: u64,
+    #[serde(default)]
+    pub cached_write_tokens: u64,
+    #[serde(default)]
+    pub thought_tokens: u64,
 }
 
 /// The `jsonrpc` field of every message.
@@ -789,8 +874,12 @@ pub enum ClientCall {
     NewSession(NewSessionParams),
     #[serde(rename = "session/load")]
     LoadSession(LoadSessionParams),
+    #[serde(rename = "session/resume")]
+    ResumeSession(ResumeSessionParams),
     #[serde(rename = "session/fork")]
     ForkSession(ForkSessionParams),
+    #[serde(rename = "session/close")]
+    CloseSession(CloseSessionParams),
     #[serde(rename = "session/list")]
     ListSessions(ListSessionsParams),
     #[serde(rename = "session/delete")]
@@ -845,11 +934,27 @@ pub struct ClientInfo {
     pub version: String,
 }
 
+/// Antigravity-specific session metadata passed on `session/new`, `session/load`,
+/// `session/resume`, and `session/fork` (agy 1.5.26+ loads MCP tools lazily unless opted in).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionMeta {
+    pub antigravity: AntigravitySessionMeta,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AntigravitySessionMeta {
+    pub eager_mcp_servers: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewSessionParams {
     pub cwd: PathBuf,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionMeta>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -858,6 +963,18 @@ pub struct LoadSessionParams {
     pub session_id: String,
     pub cwd: PathBuf,
     pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionMeta>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumeSessionParams {
+    pub session_id: String,
+    pub cwd: PathBuf,
+    pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionMeta>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -865,6 +982,16 @@ pub struct LoadSessionParams {
 pub struct ForkSessionParams {
     pub session_id: String,
     pub cwd: PathBuf,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<McpServer>,
+    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<SessionMeta>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseSessionParams {
+    pub session_id: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -1017,13 +1144,16 @@ pub struct Request {
     pub call: ClientCall,
 }
 
-/// What Warte reads of `~/.gemini/antigravity-cli/settings.json`: the default model and mode.
+/// What Warte reads of `~/.gemini/antigravity-cli/settings.json`: the default model, mode, and
+/// permission policy.
 #[derive(Debug, Default, Deserialize)]
 pub struct AgyUserSettings {
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default, rename = "agentMode")]
     pub agent_mode: Option<String>,
+    #[serde(default, rename = "toolPermission")]
+    pub tool_permission: Option<String>,
 }
 
 /// What Warte reads of `~/.config/opencode/opencode.json` or `.jsonc`: the default model and

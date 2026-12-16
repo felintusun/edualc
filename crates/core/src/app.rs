@@ -804,6 +804,9 @@ pub struct Status {
     /// The effort in force, as the process last said; `None` before it has, or while the
     /// model takes none.
     pub effort: Option<wire::EffortLevel>,
+    /// Effort levels reported dynamically for the active model (ACP `configOptions`
+    /// `thought_level`); `None` when the program reports static per-model lists instead.
+    pub dynamic_effort_levels: Option<Vec<wire::EffortLevel>>,
     /// The effort picked for this session, applied again if its process restarts.
     pub effort_choice: Option<wire::EffortLevel>,
     /// The effort menu opens once the process says which levels there are: `/effort` asked for
@@ -912,6 +915,9 @@ impl Status {
     pub(crate) fn effort_levels(&self) -> &[wire::EffortLevel] {
         if !self.capabilities().effort {
             return &[];
+        }
+        if let Some(levels) = &self.dynamic_effort_levels {
+            return levels.as_slice();
         }
         self.model_position()
             .and_then(|position| self.models.get(position))

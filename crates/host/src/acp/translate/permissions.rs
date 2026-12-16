@@ -160,10 +160,29 @@ impl Translator {
             Some(Entry::Shown(shown)) => shown.drawn.clone(),
             Some(Entry::Kept(_)) | None => drawn(self.agent, &asked.tool_call),
         };
+        let auto_review_note = asked
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.antigravity.as_ref())
+            .and_then(|ag| ag.auto_review.as_ref())
+            .and_then(|review| {
+                review
+                    .reason
+                    .as_deref()
+                    .or(review.trigger.as_deref())
+                    .map(str::trim)
+                    .filter(|note| !note.is_empty())
+            })
+            .map(str::to_owned);
         let (name, input) = match drawn {
             Call::Named { name, input } => (name, input),
             // Asked about as the agent asks: the call, and the agent's choices.
-            Call::Acp(call) => {
+            Call::Acp(mut call) => {
+                if let Some(note) = &auto_review_note
+                    && !call.title.contains(note.as_str())
+                {
+                    call.title = format!("{} ({note})", call.title);
+                }
                 let request = self.local_request(crate::ids::RequestKind::AcpPermission);
                 let options = asked.options.iter().cloned().map(AcpOption::from).collect();
                 self.permissions.insert(
@@ -225,13 +244,23 @@ impl Translator {
                 tool: tool.clone(),
             },
         );
+        let mut description = asked.tool_call.title.unwrap_or_default();
+        if let Some(note) = auto_review_note
+            && !description.contains(&note)
+        {
+            if description.is_empty() {
+                description = note;
+            } else {
+                description = format!("{description} ({note})");
+            }
+        }
         effects.push(Effect::ToWindow(Event::ControlRequest {
             request_id: request,
             request: IncomingRequest::CanUseTool {
                 tool_name: name,
                 input,
                 permission_suggestions,
-                description: asked.tool_call.title.unwrap_or_default(),
+                description,
                 tool_use_id: Some(ToolUseId::from(tool)),
                 suppress_always_allow_rule: false,
             },

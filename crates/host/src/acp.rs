@@ -232,7 +232,7 @@ async fn adapt(args: Args) -> Result<(), Error> {
         agent,
         id.clone(),
         cwd.clone(),
-        start,
+        start.clone(),
         model,
         ToolServer {
             program,
@@ -240,6 +240,9 @@ async fn adapt(args: Args) -> Result<(), Error> {
             allow_spawn,
         },
     );
+    if agent == Agent::Agy && matches!(start, Start::New) {
+        translator.set_initial_mode(crate::files::agy_startup_mode());
+    }
     if let Some(parent) = spawned_by {
         translator.let_sender_in(parent);
     }
@@ -301,8 +304,16 @@ async fn adapt(args: Args) -> Result<(), Error> {
             said = hearing.recv() => said,
         };
         let Some(said) = said else { break };
-        if matches!(said, Heard::Window(None)) && agent_due.is_none() {
-            agent_due = Some(tokio::time::Instant::now() + GRACE);
+        if matches!(said, Heard::Window(None)) {
+            if agent_due.is_none() {
+                agent_due = Some(tokio::time::Instant::now() + GRACE);
+            }
+            // Tell agents that advertise `session/close` to end the session cleanly (stopping
+            // subagents and flushing state) before closing stdin.
+            let closing = translator.closing();
+            out.carry_out(&mut translator, closing).await;
+            out.agent = None;
+            continue;
         }
         if let Heard::ToolDone(call, answer, spawned_peer) = said {
             if let Some(peer) = spawned_peer {
@@ -873,10 +884,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_agents_load_their_sessions_and_opencode_forks() {
+    fn agents_load_and_fork_according_to_capabilities() {
         assert!(Agent::Opencode.loads_sessions());
         assert!(Agent::Opencode.can_fork());
         assert!(Agent::Agy.loads_sessions());
-        assert!(!Agent::Agy.can_fork());
+        assert!(Agent::Agy.can_fork());
+        assert!(Agent::Cursor.loads_sessions());
+        assert!(!Agent::Cursor.can_fork());
     }
 }

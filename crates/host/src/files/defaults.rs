@@ -126,6 +126,10 @@ trait ProgramSettings: 'static {
     fn path(claude: &ClaudeHome) -> Result<PathBuf, ProgramDefaultError>;
     /// Returns the model and mode `saved` holds, as written.
     fn saved(saved: Self::Saved) -> (Option<String>, Option<String>);
+    /// Encodes a mode picked in Settings for the program's file (`None` removes the key).
+    fn encode_mode(mode: Option<String>) -> Option<String> {
+        clean(mode)
+    }
     /// Asks the program for the models it offers.
     fn models() -> impl Future<Output = Result<Vec<DefaultOption>, ProbeError>> + Send;
     /// Returns the modes it offers, asking it where they aren't fixed.
@@ -179,7 +183,26 @@ impl ProgramSettings for Agy {
     }
 
     fn saved(saved: AgyUserSettings) -> (Option<String>, Option<String>) {
-        (saved.model, saved.agent_mode)
+        // agy 1.5.20+ defaults to Auto when `agentMode` is absent and writes `""` for Default.
+        let mode = saved.agent_mode.map(|mode| {
+            let trimmed = mode.trim();
+            if trimmed.is_empty() {
+                "default".to_owned()
+            } else {
+                trimmed.to_owned()
+            }
+        });
+        (saved.model, mode)
+    }
+
+    fn encode_mode(mode: Option<String>) -> Option<String> {
+        clean(mode).map(|mode| {
+            if mode == "default" {
+                String::new()
+            } else {
+                mode
+            }
+        })
     }
 
     async fn models() -> Result<Vec<DefaultOption>, ProbeError> {
@@ -408,7 +431,7 @@ fn write_default_at<Program: ProgramSettings>(
             edit_settings(path, Program::MODEL, clean(model).as_deref())
         }
         ProgramDefaultChange::Mode(mode) => {
-            edit_settings(path, Program::MODE, clean(mode).as_deref())
+            edit_settings(path, Program::MODE, Program::encode_mode(mode).as_deref())
         }
     }
 }
@@ -573,6 +596,43 @@ fn claude_modes() -> Vec<DefaultOption> {
         .collect()
 }
 
+/// Returns the mode a new `agy acp` session should start in to match `agy`'s own CLI behavior.
+///
+/// `agy acp`'s `session/new` always initializes sessions in `"default"` mode even when
+/// `~/.gemini/antigravity-cli/settings.json` saves `"agentMode": "auto"` or leaves `agentMode`
+/// unset (where `agy` CLI 1.5.20+ defaults to Auto unless `toolPermission` is `"strict"`).
+pub(crate) fn agy_startup_mode() -> Option<String> {
+    let claude = ClaudeHome::of_user()?;
+    let path = Agy::path(&claude).ok()?;
+    let saved = match read_settings::<AgyUserSettings>(&path) {
+        Ok(saved) => saved.unwrap_or_default(),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't read agy settings for initial mode");
+            return None;
+        }
+    };
+    Some(agy_startup_mode_from(&saved))
+}
+
+fn agy_startup_mode_from(saved: &AgyUserSettings) -> String {
+    if let Some(mode) = &saved.agent_mode {
+        let trimmed = mode.trim();
+        return if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("default") {
+            "default".to_owned()
+        } else {
+            trimmed.to_owned()
+        };
+    }
+    if saved
+        .tool_permission
+        .as_deref()
+        .is_some_and(|perm| perm.trim().eq_ignore_ascii_case("strict"))
+    {
+        return "default".to_owned();
+    }
+    "auto".to_owned()
+}
+
 fn agy_modes() -> Vec<DefaultOption> {
     [
         ("default", "Default", "Asks before edits and commands"),
@@ -581,7 +641,11 @@ fn agy_modes() -> Vec<DefaultOption> {
             "Accept edits",
             "Edits without asking, asks before commands",
         ),
-        ("auto", "Auto", "Approves edits and safe sandboxed commands"),
+        (
+            "auto",
+            "Auto",
+            "Approve edits and safe commands; ask before irreversible actions.",
+        ),
         ("plan", "Plan", "Reads and plans before editing"),
     ]
     .into_iter()
@@ -1031,7 +1095,50 @@ mod tests {
         );
         let raw = std::fs::read_to_string(&path).expect("raw");
         assert!(raw.contains("/work/app"), "{raw}");
+
+        // Choosing Default writes `"agentMode": ""` (matching agy's `/config`), which reads back
+        // as `"default"`, whereas clearing it removes the key so agy defaults to Auto.
+        write_default_at::<Agy>(
+            &path,
+            ProgramDefaultChange::Mode(Some("default".to_owned())),
+        )
+        .expect("set default mode");
+        let raw = std::fs::read_to_string(&path).expect("raw");
+        assert!(raw.contains(r#""agentMode": """#), "{raw}");
+        assert_eq!(
+            read_saved_at::<Agy>(&path).expect("read").1.as_deref(),
+            Some("default")
+        );
+
+        write_default_at::<Agy>(&path, ProgramDefaultChange::Mode(None)).expect("clear mode");
+        assert_eq!(read_saved_at::<Agy>(&path).expect("read").1, None);
         std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn agy_startup_mode_matches_cli_defaults() {
+        assert_eq!(agy_startup_mode_from(&AgyUserSettings::default()), "auto");
+        assert_eq!(
+            agy_startup_mode_from(&AgyUserSettings {
+                tool_permission: Some("strict".to_owned()),
+                ..AgyUserSettings::default()
+            }),
+            "default"
+        );
+        assert_eq!(
+            agy_startup_mode_from(&AgyUserSettings {
+                agent_mode: Some(String::new()),
+                ..AgyUserSettings::default()
+            }),
+            "default"
+        );
+        assert_eq!(
+            agy_startup_mode_from(&AgyUserSettings {
+                agent_mode: Some("accept-edits".to_owned()),
+                ..AgyUserSettings::default()
+            }),
+            "accept-edits"
+        );
     }
 
     #[test]

@@ -133,7 +133,7 @@ impl Backend {
             },
             Self::Agy => Capabilities {
                 transcripts: true,
-                fork: false,
+                fork: true,
                 side_questions: false,
                 inline_shell: false,
                 plan_limits: true,
@@ -145,8 +145,7 @@ impl Backend {
                 deferred_mode_switch: true,
                 editable_queue: true,
                 delete_session: true,
-                // agy names a model with its effort, as a model of its own.
-                effort: false,
+                effort: true,
                 rename: false,
             },
             Self::Opencode => Capabilities {
@@ -379,7 +378,8 @@ mod tests {
         assert!(!claude_key.delete_session);
 
         let agy = Backend::Agy.capabilities(SignInWith::Account);
-        assert!(!agy.fork);
+        assert!(agy.fork);
+        assert!(agy.effort);
         assert!(!agy.side_questions);
         assert!(!agy.inline_shell);
         assert!(agy.plan_limits);

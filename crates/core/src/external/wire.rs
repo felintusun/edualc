@@ -651,6 +651,10 @@ pub enum System {
     Commands {
         commands: Vec<CommandInfo>,
     },
+    /// The session's title, updated live (ACP `session_info_update`).
+    SessionTitle {
+        title: String,
+    },
     /// What runs in the background now (subagents, shell commands, monitors), all of it,
     /// whenever that changes. Their tool calls are done by then, so nothing else shows them.
     BackgroundTasksChanged {
@@ -1140,7 +1144,7 @@ impl EffortLevel {
     pub fn description(&self) -> &str {
         match self {
             Self::Known(effort) => effort.description(),
-            Self::Unknown(_) => "As Claude Code names it",
+            Self::Unknown(_) => "As the program names it",
         }
     }
 }
@@ -1185,6 +1189,14 @@ pub struct AppliedSettings {
     /// `None` while the model takes no effort.
     #[serde(default)]
     pub effort: Option<EffortLevel>,
+    /// The effort levels the active model takes, when the program reports them dynamically per
+    /// model (ACP `configOptions` `thought_level`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "effortLevels"
+    )]
+    pub effort_levels: Option<Vec<EffortLevel>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

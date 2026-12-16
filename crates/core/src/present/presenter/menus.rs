@@ -160,11 +160,26 @@ impl<F: Frontend> Presenter<F> {
             Modes::Program {
                 current: Some(mode),
                 ..
-            } if mode.to_string().eq_ignore_ascii_case("plan") => PermissionKind::Plan,
+            } => program_permission_kind(&mode.to_string()),
             // What a program's own mode lets through is the program's to say.
-            Modes::Claude(Some(Mode::Unknown(_))) | Modes::Program { .. } => {
+            Modes::Claude(Some(Mode::Unknown(_))) | Modes::Program { current: None, .. } => {
                 PermissionKind::Unknown
             }
         };
+    }
+}
+
+/// Maps a program's mode id (such as agy's `default`, `accept-edits`, `auto`, `plan`) to the
+/// closest composer icon and tint; unrecognized ids stay `Unknown`.
+fn program_permission_kind(mode: &str) -> PermissionKind {
+    match mode.to_ascii_lowercase().as_str() {
+        "default" => PermissionKind::Default,
+        "accept-edits" | "accept_edits" | "acceptedits" => PermissionKind::AcceptEdits,
+        "auto" => PermissionKind::Auto,
+        "plan" => PermissionKind::Plan,
+        "bypass" | "bypass-permissions" | "bypass_permissions" | "bypasspermissions" => {
+            PermissionKind::Bypass
+        }
+        _ => PermissionKind::Unknown,
     }
 }

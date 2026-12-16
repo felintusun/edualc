@@ -346,8 +346,9 @@ mod tests {
     }
 
     #[test]
-    fn opencode_allows_fork_while_agy_refuses_it() {
+    fn opencode_and_agy_allow_fork_while_cursor_refuses_it() {
         assert!(crate::provider::Backend::Opencode.can_fork());
-        assert!(!crate::provider::Backend::Agy.can_fork());
+        assert!(crate::provider::Backend::Agy.can_fork());
+        assert!(!crate::provider::Backend::Cursor.can_fork());
     }
 }

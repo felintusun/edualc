@@ -313,6 +313,7 @@ impl Session {
                     applied: AppliedSettings {
                         model: Some(self.model.clone()),
                         effort: Some(self.effort.clone()),
+                        effort_levels: None,
                     },
                 };
                 self.out.respond(request_id, &answer);

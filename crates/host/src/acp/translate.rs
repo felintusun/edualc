@@ -21,9 +21,10 @@ use crate::external::acp::{
 use crate::external::agy;
 use crate::external::tool_input::{StartSessionInput, Todo, TodoStatus, TodoWriteInput};
 use crate::external::wire::{
-    self, Account, ApiMessage, AssistantError, CommandInfo, ContentBlock, ControlResponse,
-    IncomingRequest, Initialized, ModeId, ModelInfo, ModelUsage, ProgramMode, ProgramModes,
-    ResultKind, System, ToolName, TurnResult, Usage, UserContent, UserLine,
+    self, Account, ApiMessage, AppliedSettings, AssistantError, CommandInfo, ContentBlock,
+    ControlResponse, Effort, EffortLevel, IncomingRequest, Initialized, ModeId, ModelInfo,
+    ModelUsage, ProgramMode, ProgramModes, ResultKind, SettingsAnswer, System, ToolName,
+    TurnResult, Usage, UserContent, UserLine,
 };
 use crate::ids::{MessageId, RequestId, SessionId, ToolUseId};
 use crate::sessions::LiveStatus;
@@ -138,11 +139,18 @@ enum Asked {
         request: Option<RequestId>,
         model: String,
     },
-    /// One of the agent's modes, for the window's request.
+    /// One of the agent's modes, for the window's request (or `None` for the startup default).
     Mode {
-        request: RequestId,
+        request: Option<RequestId>,
         mode: String,
     },
+    /// A reasoning effort level (`thought_level` config option), for the window's request.
+    Effort {
+        request: RequestId,
+        effort: EffortLevel,
+    },
+    /// Clean session close (`session/close`) as the adapter shuts down.
+    Close,
     Prompt,
 }
 
@@ -176,12 +184,25 @@ pub struct Translator {
     start: Start,
     tool: ToolServer,
     phase: Phase,
-    /// The model asked for, then the one in use.
+    /// Capabilities advertised by the agent in `initialize`.
+    can_resume: bool,
+    can_close: bool,
+    /// Explicit `--model` requested at launch, applied once the session opens.
+    requested_model: Option<String>,
+    /// The model in use.
     model: Option<String>,
     models: Vec<acp::Model>,
     /// The id of the model's option, for an agent that sets models in `configOptions`
-    /// (opencode 2.3.0).
+    /// (opencode 2.3.0, agy 1.5+).
     model_config_id: Option<String>,
+    /// The id of the reasoning effort option (`thought_level`), its offered levels, and the
+    /// current level for the active model.
+    thought_level_config_id: Option<String>,
+    thought_levels: Vec<EffortLevel>,
+    thought_level: Option<EffortLevel>,
+    /// Initial mode to apply on a fresh session when the agent's `session/new` ignores its own
+    /// settings file (agy acp starts every new session in `"default"`).
+    initial_mode: Option<String>,
     /// The agent's modes, as it opened the session with them.
     modes: Vec<acp::SessionMode>,
     /// The mode the agent is in, by its id.
@@ -243,9 +264,16 @@ impl Translator {
             start,
             tool,
             phase: Phase::Connecting,
+            can_resume: false,
+            can_close: false,
+            requested_model: model.clone(),
             model,
             models: Vec::new(),
             model_config_id: None,
+            thought_level_config_id: None,
+            thought_levels: Vec::new(),
+            thought_level: None,
+            initial_mode: None,
             modes: Vec::new(),
             mode: None,
             mode_config_id: None,
@@ -276,6 +304,42 @@ impl Translator {
     /// Sets or clears the language the agent is asked to reply in on subsequent user prompts.
     pub(super) fn set_reply_language(&mut self, language: Option<crate::tts::SpeechLanguage>) {
         self.reply_language = language;
+    }
+
+    /// Sets the mode to apply right after `session/new` when the agent's ACP server starts every
+    /// new session in `"default"` regardless of its settings file.
+    pub(super) fn set_initial_mode(&mut self, mode: Option<String>) {
+        self.initial_mode = mode;
+    }
+
+    /// Sends `session/close` when the window closes the adapter and the agent advertised support,
+    /// so subagents and background tasks stop cleanly.
+    pub(super) fn closing(&mut self) -> Vec<Effect> {
+        if !self.can_close {
+            return Vec::new();
+        }
+        let Some(session) = self.acp_session().map(str::to_owned) else {
+            return Vec::new();
+        };
+        vec![self.request(
+            acp::ClientCall::CloseSession(acp::CloseSessionParams {
+                session_id: session,
+            }),
+            Asked::Close,
+        )]
+    }
+
+    /// Returns Antigravity session metadata opting Warte's tiny messaging MCP server into eager
+    /// tool loading (agy 1.5.26+ loads client MCP tools lazily otherwise).
+    fn session_meta(&self) -> Option<acp::SessionMeta> {
+        match self.agent {
+            Agent::Agy => Some(acp::SessionMeta {
+                antigravity: acp::AntigravitySessionMeta {
+                    eager_mcp_servers: vec!["warte".to_owned()],
+                },
+            }),
+            Agent::Opencode | Agent::Cursor => None,
+        }
     }
 
     /// Returns the session's live status for its published record.
@@ -466,11 +530,27 @@ impl Translator {
     fn answered(&mut self, asked: Asked, result: Value) -> Vec<Effect> {
         match asked {
             Asked::Initialize => {
+                if let Ok(init) = serde_json::from_value::<acp::InitializeResult>(result) {
+                    let sessions = init.agent_capabilities.session_capabilities;
+                    self.can_resume = sessions.resume.is_some();
+                    self.can_close = sessions.close.is_some();
+                }
+                let meta = self.session_meta();
                 let (call, loading) = match &self.start {
                     Start::New => (
                         acp::ClientCall::NewSession(acp::NewSessionParams {
                             cwd: self.cwd.clone(),
                             mcp_servers: self.mcp_servers(),
+                            meta,
+                        }),
+                        false,
+                    ),
+                    Start::Resume(session) if self.can_resume => (
+                        acp::ClientCall::ResumeSession(acp::ResumeSessionParams {
+                            session_id: session.clone(),
+                            cwd: self.cwd.clone(),
+                            mcp_servers: self.mcp_servers(),
+                            meta,
                         }),
                         false,
                     ),
@@ -479,6 +559,7 @@ impl Translator {
                             session_id: session.clone(),
                             cwd: self.cwd.clone(),
                             mcp_servers: self.mcp_servers(),
+                            meta,
                         }),
                         true,
                     ),
@@ -486,6 +567,8 @@ impl Translator {
                         acp::ClientCall::ForkSession(acp::ForkSessionParams {
                             session_id: session.clone(),
                             cwd: self.cwd.clone(),
+                            mcp_servers: self.mcp_servers(),
+                            meta,
                         }),
                         false,
                     ),
@@ -549,8 +632,26 @@ impl Translator {
                     permission_mode: Mode::Unknown(self.mode.clone().unwrap_or_default()),
                     cwd: self.cwd.clone(),
                 })));
-                if let Some(model) = self.model.clone() {
-                    effects.push(self.set_model_request(session, model, None));
+                if let Some(model) = self.requested_model.take() {
+                    effects.push(self.set_model_request(session.clone(), model, None));
+                } else if self.agent.reports_quotas() {
+                    effects.push(Effect::Quotas { request: None });
+                }
+                let held_sets_mode = self.held.iter().any(|command| {
+                    matches!(
+                        command,
+                        Command::ControlRequest {
+                            request: wire::ControlRequest::SetProgramMode { .. },
+                            ..
+                        }
+                    )
+                });
+                if !held_sets_mode
+                    && let Some(desired) = self.initial_mode.take()
+                    && self.mode.as_deref() != Some(desired.as_str())
+                    && self.modes.iter().any(|offered| offered.id == desired)
+                {
+                    effects.push(self.set_mode_request(session, desired, None));
                 }
                 if let Some(request) = self.initialize.take() {
                     effects.push(self.initialized(request));
@@ -562,7 +663,13 @@ impl Translator {
                 effects
             }
             Asked::Model { request, model } => {
-                self.model = Some(model);
+                if let Ok(updated) = serde_json::from_value::<acp::ConfigOptionUpdateResult>(result)
+                    && !updated.config_options.is_empty()
+                {
+                    self.apply_config_options(&updated.config_options);
+                } else {
+                    self.model = Some(model);
+                }
                 let mut effects: Vec<Effect> = request
                     .map(|request| success(request, Value::Object(Map::new())))
                     .into_iter()
@@ -578,9 +685,30 @@ impl Translator {
                 effects
             }
             Asked::Mode { request, mode } => {
-                self.mode = Some(mode);
+                if let Ok(updated) = serde_json::from_value::<acp::ConfigOptionUpdateResult>(result)
+                    && !updated.config_options.is_empty()
+                {
+                    self.apply_config_options(&updated.config_options);
+                }
+                self.mode = Some(mode.clone());
+                match request {
+                    Some(request) => vec![success(request, Value::Object(Map::new()))],
+                    None => vec![Effect::ToWindow(Event::System(System::ProgramMode {
+                        mode: ModeId::from(mode),
+                    }))],
+                }
+            }
+            Asked::Effort { request, effort } => {
+                if let Ok(updated) = serde_json::from_value::<acp::ConfigOptionUpdateResult>(result)
+                    && !updated.config_options.is_empty()
+                {
+                    self.apply_config_options(&updated.config_options);
+                } else {
+                    self.thought_level = Some(effort);
+                }
                 vec![success(request, Value::Object(Map::new()))]
             }
+            Asked::Close => Vec::new(),
             Asked::Prompt => match serde_json::from_value::<Prompted>(result) {
                 Ok(prompted) => self.turn_ended(Some(&prompted), None),
                 Err(error) => {
@@ -603,13 +731,30 @@ impl Translator {
                 request: Some(request),
                 ..
             }
-            | Asked::Mode { request, .. } => {
+            | Asked::Mode {
+                request: Some(request),
+                ..
+            }
+            | Asked::Effort { request, .. } => {
                 vec![failure(request.clone(), message)]
             }
             Asked::Model { request: None, .. } => {
                 tracing::warn!(message, agent = %self.agent, "the agent didn't take the model");
                 Vec::new()
             }
+            Asked::Mode {
+                request: None,
+                mode,
+            } => {
+                tracing::warn!(
+                    message,
+                    mode,
+                    agent = %self.agent,
+                    "the agent didn't take the initial mode"
+                );
+                Vec::new()
+            }
+            Asked::Close => Vec::new(),
             Asked::Prompt if self.agent.sign_in_refused(error) => {
                 self.turn_ended(None, Some(Failure::SignIn(message)))
             }
@@ -659,7 +804,11 @@ impl Translator {
                     display_name: model.name.clone(),
                     resolved_model: String::new(),
                     description: String::new(),
-                    effort_levels: Vec::new(),
+                    effort_levels: if self.model.as_deref() == Some(model.model_id.as_str()) {
+                        self.thought_levels.clone()
+                    } else {
+                        Vec::new()
+                    },
                 })
                 .collect(),
             commands: self
@@ -897,7 +1046,40 @@ impl Translator {
             }
             wire::ControlRequest::SetProgramMode { mode } => {
                 let mode = mode.to_string();
-                vec![self.set_mode_request(session, mode, request_id)]
+                vec![self.set_mode_request(session, mode, Some(request_id))]
+            }
+            wire::ControlRequest::GetSettings
+                if self.agent == Agent::Agy || self.thought_level_config_id.is_some() =>
+            {
+                let answer = SettingsAnswer {
+                    applied: AppliedSettings {
+                        model: self.model.clone(),
+                        effort: self.thought_level.clone(),
+                        effort_levels: Some(self.thought_levels.clone()),
+                    },
+                };
+                vec![success_as(request_id, &answer)]
+            }
+            wire::ControlRequest::ApplyFlagSettings { settings }
+                if self.agent == Agent::Agy || self.thought_level_config_id.is_some() =>
+            {
+                match self.thought_level_config_id.clone() {
+                    Some(config_id) => vec![self.request(
+                        acp::ClientCall::SetConfigOption(acp::SetConfigOptionParams {
+                            session_id: session,
+                            config_id,
+                            value: settings.effort.to_string(),
+                        }),
+                        Asked::Effort {
+                            request: request_id,
+                            effort: settings.effort,
+                        },
+                    )],
+                    None => vec![failure(
+                        request_id,
+                        "the model in use takes no effort level",
+                    )],
+                }
             }
             wire::ControlRequest::SetPermissionMode { .. } => {
                 vec![failure(
@@ -1111,7 +1293,12 @@ impl Translator {
 
     /// Asks for another mode, with `session/set_config_option` for an agent that sets modes in
     /// `configOptions`, else with `session/set_mode`.
-    fn set_mode_request(&mut self, session: String, mode: String, request: RequestId) -> Effect {
+    fn set_mode_request(
+        &mut self,
+        session: String,
+        mode: String,
+        request: Option<RequestId>,
+    ) -> Effect {
         let call = match &self.mode_config_id {
             Some(config_id) => acp::ClientCall::SetConfigOption(acp::SetConfigOptionParams {
                 session_id: session,
@@ -1126,10 +1313,11 @@ impl Translator {
         self.request(call, Asked::Mode { request, mode })
     }
 
-    /// Reads models and modes from `configOptions`, for an agent that sends them there rather
-    /// than in `Opened`. Returns the new mode if the mode changed.
+    /// Reads models, modes, and reasoning effort (`thought_level`) from `configOptions`, for an
+    /// agent that sends them there rather than in `Opened`. Returns the new mode if it changed.
     fn apply_config_options(&mut self, options: &[ConfigOption]) -> Option<String> {
         let mut mode_changed = None;
+        let mut saw_thought_level = false;
         for option in options {
             let category = option.category.as_deref();
             if category == Some("model") || (category.is_none() && option.id == "model") {
@@ -1149,9 +1337,30 @@ impl Translator {
                 if !models.is_empty() {
                     self.models = models;
                 }
-                if self.model.is_none() {
-                    self.model.clone_from(&option.current_value);
+                if let Some(current) = &option.current_value {
+                    let current_known = self
+                        .model
+                        .as_deref()
+                        .is_some_and(|model| self.models.iter().any(|item| item.model_id == model));
+                    if self.requested_model.is_none() || !current_known {
+                        self.model = Some(current.clone());
+                    }
                 }
+            } else if category == Some("thought_level")
+                || (category.is_none() && option.id == "thought_level")
+            {
+                saw_thought_level = true;
+                self.thought_level_config_id = Some(option.id.clone());
+                self.thought_levels = option
+                    .choices()
+                    .into_iter()
+                    .map(|choice| parse_effort(&choice.value))
+                    .collect();
+                self.thought_level = option
+                    .current_value
+                    .as_deref()
+                    .filter(|value| !value.is_empty())
+                    .map(parse_effort);
             } else if category == Some("mode") || (category.is_none() && option.id == "mode") {
                 self.mode_config_id = Some(option.id.clone());
                 let modes: Vec<acp::SessionMode> = option
@@ -1177,6 +1386,13 @@ impl Translator {
                     mode_changed = Some(current.clone());
                 }
             }
+        }
+        // Switching to a model without reasoning effort (such as Orchestrator) omits
+        // `thought_level` from `configOptions`: clear the previous model's levels.
+        if !options.is_empty() && !saw_thought_level {
+            self.thought_level_config_id = None;
+            self.thought_levels.clear();
+            self.thought_level = None;
         }
         mode_changed
     }
@@ -1234,7 +1450,13 @@ impl Translator {
                     Vec::new()
                 };
             }
-            // The agent keeps the title; `session/list` gives it.
+            Change::SessionInfoUpdate { title: Some(title) }
+                if matches!(self.phase, Phase::Ready(_)) && !title.trim().is_empty() =>
+            {
+                return vec![Effect::ToWindow(Event::System(System::SessionTitle {
+                    title,
+                }))];
+            }
             Change::SessionInfoUpdate { .. } => return Vec::new(),
             Change::AgentMessageChunk { .. }
             | Change::AgentThoughtChunk { .. }
@@ -1424,7 +1646,7 @@ impl Translator {
                 .and_then(|prompted| prompted.usage.as_ref())
                 .map_or_default(|used| Usage {
                     input_tokens: used.input_tokens,
-                    cache_creation_input_tokens: 0,
+                    cache_creation_input_tokens: used.cached_write_tokens,
                     cache_read_input_tokens: used.cached_read_tokens,
                     output_tokens: used.output_tokens,
                 }),
@@ -1486,6 +1708,13 @@ fn unreadable_from_window(line: &str, error: &serde_json::Error) -> Vec<Effect> 
     }
     tracing::warn!(%error, "a command from the window that can't be read: dropped");
     Vec::new()
+}
+
+fn parse_effort(value: &str) -> EffortLevel {
+    match value.to_ascii_lowercase().parse::<Effort>() {
+        Ok(known) => EffortLevel::Known(known),
+        Err(_) => EffortLevel::Unknown(value.to_owned()),
+    }
 }
 
 fn command_info(command: AvailableCommand) -> CommandInfo {
@@ -3661,5 +3890,222 @@ mod tests {
             text: "Too late".to_owned(),
         }));
         assert!(stale.is_empty());
+    }
+
+    #[test]
+    fn agy_applies_initial_auto_mode_thought_level_resume_close_and_title() {
+        let mut t = Translator::new(
+            Agent::Agy,
+            SessionId::try_from(ID.to_owned()).expect("an id"),
+            PathBuf::from("/work"),
+            Start::New,
+            None,
+            ToolServer {
+                program: PathBuf::from("/usr/bin/warten"),
+                socket: PathBuf::from("/run/user/1000/warte-agy/tool.sock"),
+                allow_spawn: true,
+            },
+        );
+        t.set_initial_mode(Some("auto".to_owned()));
+        t.start();
+        let after_init = t.agent_said(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                    "protocolVersion": 1,
+                    "agentCapabilities": {
+                        "sessionCapabilities": {
+                            "resume": {},
+                            "close": {},
+                            "fork": {}
+                        }
+                    }
+                }
+            })
+            .to_string(),
+        );
+        let new_req = agent_lines(&after_init)
+            .into_iter()
+            .find(|line| line.get("method") == Some(&json!("session/new")))
+            .expect("session/new request");
+        assert_eq!(
+            new_req.pointer("/params/_meta/antigravity/eagerMcpServers"),
+            Some(&json!(["warte"]))
+        );
+
+        let opened = t.agent_said(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "result": {
+                    "sessionId": "agy-s1",
+                    "models": {
+                        "currentModelId": "gemini-4-neon-high",
+                        "availableModels": [
+                            {"modelId": "gemini-4-neon-high", "name": "Gemini 4 Neon (High)"}
+                        ]
+                    },
+                    "modes": {
+                        "currentModeId": "default",
+                        "availableModes": [
+                            {"id": "default", "name": "Default"},
+                            {"id": "auto", "name": "Auto"}
+                        ]
+                    },
+                    "configOptions": [
+                        {
+                            "id": "model",
+                            "category": "model",
+                            "currentValue": "gemini-4-neon",
+                            "options": [
+                                {"value": "gemini-4-neon", "name": "Gemini 4 Neon"},
+                                {"value": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"}
+                            ]
+                        },
+                        {
+                            "id": "thought_level",
+                            "category": "thought_level",
+                            "currentValue": "high",
+                            "options": [
+                                {"value": "low", "name": "Low"},
+                                {"value": "medium", "name": "Medium"},
+                                {"value": "high", "name": "High"},
+                                {"value": "xhigh", "name": "Extra"}
+                            ]
+                        },
+                        {
+                            "id": "mode",
+                            "category": "mode",
+                            "currentValue": "default",
+                            "options": [
+                                {"value": "default", "name": "Default"},
+                                {"value": "auto", "name": "Auto"}
+                            ]
+                        }
+                    ]
+                }
+            })
+            .to_string(),
+        );
+        // No redundant set_model when no --model was requested; startup mode switches to auto.
+        let set_mode = agent_lines(&opened)
+            .into_iter()
+            .find(|line| line.get("method") == Some(&json!("session/set_config_option")))
+            .expect("initial mode switch");
+        assert_eq!(set_mode.pointer("/params/configId"), Some(&json!("mode")));
+        assert_eq!(set_mode.pointer("/params/value"), Some(&json!("auto")));
+        let mode_rpc = set_mode.get("id").and_then(Value::as_u64).expect("rpc id");
+        let mode_ok = t.agent_said(&format!(
+            r#"{{"jsonrpc":"2.0","id":{mode_rpc},"result":{{}}}}"#
+        ));
+        assert!(mode_ok.iter().any(|effect| matches!(
+            effect,
+            Effect::ToWindow(Event::System(System::ProgramMode { mode }))
+                if mode.to_string() == "auto"
+        )));
+
+        // GetSettings reports normalized base model, active effort, and dynamic effort levels.
+        let settings = t.window_said(&asks("s1", ControlRequest::GetSettings));
+        let answer = settings
+            .iter()
+            .find_map(|effect| {
+                if let Effect::ToWindow(Event::ControlAnswered(ControlResponse::Success {
+                    response,
+                    ..
+                })) = effect
+                {
+                    serde_json::from_value::<SettingsAnswer>(response.clone()).ok()
+                } else {
+                    None
+                }
+            })
+            .expect("settings answer");
+        assert_eq!(answer.applied.model.as_deref(), Some("gemini-4-neon"));
+        assert_eq!(
+            answer.applied.effort,
+            Some(EffortLevel::Known(Effort::High))
+        );
+        assert_eq!(
+            answer.applied.effort_levels.as_deref(),
+            Some(
+                &[
+                    EffortLevel::Known(Effort::Low),
+                    EffortLevel::Known(Effort::Medium),
+                    EffortLevel::Known(Effort::High),
+                    EffortLevel::Known(Effort::Xhigh),
+                ][..]
+            )
+        );
+
+        // ApplyFlagSettings updates thought_level through session/set_config_option.
+        let set_effort = t.window_said(&asks(
+            "e1",
+            ControlRequest::ApplyFlagSettings {
+                settings: wire::FlagSettings {
+                    effort: EffortLevel::Known(Effort::Xhigh),
+                },
+            },
+        ));
+        let effort_req = agent_lines(&set_effort)
+            .into_iter()
+            .find(|line| line.get("method") == Some(&json!("session/set_config_option")))
+            .expect("thought_level request");
+        assert_eq!(
+            effort_req.pointer("/params/configId"),
+            Some(&json!("thought_level"))
+        );
+        assert_eq!(effort_req.pointer("/params/value"), Some(&json!("xhigh")));
+
+        // session_info_update emits System::SessionTitle live.
+        let titled = t.agent_said(
+            &json!({
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {
+                    "sessionId": "agy-s1",
+                    "update": {
+                        "sessionUpdate": "session_info_update",
+                        "title": "Fix agy auto mode"
+                    }
+                }
+            })
+            .to_string(),
+        );
+        assert!(titled.iter().any(|effect| matches!(
+            effect,
+            Effect::ToWindow(Event::System(System::SessionTitle { title }))
+                if title == "Fix agy auto mode"
+        )));
+
+        // Closing sends session/close when advertised.
+        let closed = t.closing();
+        assert!(
+            agent_lines(&closed)
+                .iter()
+                .any(|line| line.get("method") == Some(&json!("session/close")))
+        );
+
+        // Resume uses session/resume when advertised by initialize.
+        let mut resumed = translator(Start::Resume("agy-s1".to_owned()));
+        resumed.start();
+        let after_resume_init = resumed.agent_said(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                    "protocolVersion": 1,
+                    "agentCapabilities": {
+                        "sessionCapabilities": { "resume": {} }
+                    }
+                }
+            })
+            .to_string(),
+        );
+        assert!(
+            agent_lines(&after_resume_init)
+                .iter()
+                .any(|line| line.get("method") == Some(&json!("session/resume")))
+        );
     }
 }

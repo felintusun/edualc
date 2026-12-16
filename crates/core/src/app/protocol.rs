@@ -408,6 +408,13 @@ impl<F: Frontend> App<F> {
                 self.set_commands(commands);
                 self.redraw.menus = true;
             }
+            System::SessionTitle { title } => {
+                let title = title.trim();
+                if !title.is_empty() {
+                    self.status.title = Some(title.to_owned());
+                    self.redraw.sessions = true;
+                }
+            }
             System::Other => {}
         }
     }
@@ -561,11 +568,16 @@ impl<F: Frontend> App<F> {
             }
             (Request::Settings, Ok(answer)) => match SettingsAnswer::deserialize(&answer) {
                 Ok(settings) => {
-                    // Behind a pipe the model is named only as the first turn starts.
+                    // Behind a pipe the model is named only as the first turn starts; ACP agents
+                    // also normalize the model id to their `configOptions` value.
                     if let Some(model) = settings.applied.model
-                        && self.status.model.is_empty()
+                        && (self.status.model.is_empty()
+                            || self.status.models.iter().any(|item| item.value == model))
                     {
                         self.status.model = model;
+                    }
+                    if let Some(levels) = settings.applied.effort_levels {
+                        self.status.dynamic_effort_levels = Some(levels);
                     }
                     self.effort_told(settings.applied.effort);
                 }

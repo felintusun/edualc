@@ -214,6 +214,7 @@ impl<F: Frontend> App<F> {
         self.status.modes = Modes::of(backend);
         self.status.mode_choice = None;
         self.status.effort = None;
+        self.status.dynamic_effort_levels = None;
         self.status.effort_choice = None;
         self.status.effort_menu_asked = false;
         self.status.effort_stale = false;
