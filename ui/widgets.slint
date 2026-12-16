@@ -870,30 +870,35 @@ export component AgentCount inherits HorizontalLayout {
     }
 }
 
-// What a session runs, beside its title: agy, opencode, Cursor, or Claude Code with the API key;
-// nothing for Claude Code on your own sign-in. Drawn only: the enclosing row's label speaks it.
+// What a session runs, beside its title: Claude, agy, opencode, or Cursor (with a key icon when
+// Claude Code uses an API key). Drawn only: the enclosing row's label speaks it.
 export component ProgramMark inherits VerticalLayout {
     in property <Program> program;
     alignment: center;
-    if root.program == Program.agy || root.program == Program.opencode || root.program == Program.cursor: Rectangle {
+    Rectangle {
         border-radius: Theme.radius-s;
         border-width: 1px;
         border-color: Theme.control-border;
         HorizontalLayout {
             padding-left: Theme.space-xs;
             padding-right: Theme.space-xs;
+            spacing: Theme.space-xs / 2;
+            if root.program == Program.claude-api-key: Icon {
+                source: @image-url("@lucide/key-round.svg");
+                width: Theme.icon-small;
+                tint: Theme.text-tertiary;
+                y: (parent.height - self.height) / 2;
+            }
             Text {
-                text: root.program == Program.agy ? "agy" : root.program == Program.opencode ? "opencode" : "Cursor";
+                text: root.program == Program.agy ? "agy"
+                    : root.program == Program.opencode ? "opencode"
+                    : root.program == Program.cursor ? "Cursor"
+                    : "Claude";
                 font-size: 1rem * Theme.caption;
                 color: Theme.text-tertiary;
                 vertical-alignment: center;
                 accessible-role: none;
             }
         }
-    }
-    if root.program == Program.claude-api-key: Icon {
-        source: @image-url("@lucide/key-round.svg");
-        width: Theme.icon-small;
-        tint: Theme.text-tertiary;
     }
 }

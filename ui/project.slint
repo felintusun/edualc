@@ -173,7 +173,8 @@ component RunningRow inherits Rectangle {
     property <string> program-said: root.entry.program == Program.agy ? ", agy"
         : root.entry.program == Program.opencode ? ", opencode"
         : root.entry.program == Program.cursor ? ", Cursor"
-        : root.entry.program == Program.claude-api-key ? ", with the API key" : "";
+        : root.entry.program == Program.claude-api-key ? ", Claude with the API key"
+        : ", Claude";
     height: Theme.row-tall;
 
     // The agent-count button sits beside the row button rather than inside it so assistive
@@ -247,7 +248,7 @@ component EarlierButton inherits Pressable {
     in property <SessionRow> entry;
     min-width: 0px;
     selected: root.entry.selected;
-    accessible-label: root.entry.title + (root.entry.program == Program.agy ? ", agy" : root.entry.program == Program.opencode ? ", opencode" : root.entry.program == Program.cursor ? ", Cursor" : "") + ", " + root.entry.age + (root.entry.worktree != "" ? ", in the worktree " + root.entry.worktree : "");
+    accessible-label: root.entry.title + (root.entry.program == Program.agy ? ", agy" : root.entry.program == Program.opencode ? ", opencode" : root.entry.program == Program.cursor ? ", Cursor" : root.entry.program == Program.claude-api-key ? ", Claude with the API key" : ", Claude") + ", " + root.entry.age + (root.entry.worktree != "" ? ", in the worktree " + root.entry.worktree : "");
     clicked => { Sessions.open(root.entry.id); }
     HorizontalLayout {
         padding-left: Theme.space-m;
