@@ -112,39 +112,55 @@ export component OpenFolderDialog inherits Rectangle {
                 text: "No recent folders yet.";
                 wrap: word-wrap;
             }
-            if Sessions.projects.length > 0: ListView {
+            // Up and Down go from folder to folder.
+            if Sessions.projects.length > 0: FocusScope {
                 vertical-stretch: 1;
                 min-height: 0px;
                 preferred-height: min(Sessions.projects.length * Theme.row-tall, 8 * Theme.row-tall);
-                for project in Sessions.projects: Pressable {
-                    height: Theme.row-tall;
-                    accessible-label: project.name;
-                    accessible-description: "\{project.path}, \{project.age}";
-                    clicked => { Sessions.open-project(project.path); }
-                    HorizontalLayout {
-                        padding-left: Theme.space-s;
-                        padding-right: Theme.space-s;
-                        spacing: Theme.space-s;
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-                            min-width: 0px;
-                            Text {
-                                text: project.name;
-                                color: Theme.text;
-                                overflow: elide;
-                                accessible-role: none;
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                key-pressed(event) => {
+                    if event.text == Key.DownArrow {
+                        Focus.step(true);
+                        return accept;
+                    }
+                    if event.text == Key.UpArrow {
+                        Focus.step(false);
+                        return accept;
+                    }
+                    return reject;
+                }
+                ListView {
+                    for project in Sessions.projects: Pressable {
+                        height: Theme.row-tall;
+                        accessible-label: project.name;
+                        accessible-description: "\{project.path}, \{project.age}";
+                        clicked => { Sessions.open-project(project.path); }
+                        HorizontalLayout {
+                            padding-left: Theme.space-s;
+                            padding-right: Theme.space-s;
+                            spacing: Theme.space-s;
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                Text {
+                                    text: project.name;
+                                    color: Theme.text;
+                                    overflow: elide;
+                                    accessible-role: none;
+                                }
+                                Caption {
+                                    text: project.shown;
+                                    overflow: elide;
+                                    accessible-role: none;
+                                }
                             }
                             Caption {
-                                text: project.shown;
-                                overflow: elide;
+                                text: project.age;
+                                vertical-alignment: center;
                                 accessible-role: none;
                             }
-                        }
-                        Caption {
-                            text: project.age;
-                            vertical-alignment: center;
-                            accessible-role: none;
                         }
                     }
                 }

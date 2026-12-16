@@ -56,76 +56,121 @@ component SessionMenu inherits Rectangle {
         width: 220px;
         height: items.preferred-height;
         close-policy: close-on-click-outside;
+        forward-focus: copy-item;
         FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            // The choices in order: copy, open folder, open in, end, delete.
+            function shown(choice: int) -> bool {
+                return choice == 0 || (choice == 1 && Nav.machine == "")
+                    || (choice == 2 && Preferences.open-in != "")
+                    || (choice == 3 && root.entry.can-end)
+                    || (choice == 4 && root.entry.can-delete);
+            }
+            function focused-choice() -> int {
+                return copy-item.focused ? 0 : folder-item.focused ? 1 : editor-item.focused ? 2
+                    : end-item.focused ? 3 : delete-item.focused ? 4 : -1;
+            }
+            // Focuses the next choice shown, `by` 1 or -1, round past either end. Copy is always
+            // shown, so five steps find one.
+            function move(by: int) {
+                let from = self.focused-choice();
+                let start = from == -1 ? (by > 0 ? 4 : 0) : from;
+                let one = Math.mod(start + by + 5, 5);
+                let two = Math.mod(one + by + 5, 5);
+                let three = Math.mod(two + by + 5, 5);
+                let four = Math.mod(three + by + 5, 5);
+                let next = self.shown(one) ? one : self.shown(two) ? two : self.shown(three) ? three
+                    : self.shown(four) ? four : 0;
+                if next == 0 {
+                    copy-item.focus();
+                } else if next == 1 {
+                    folder-item.focus();
+                } else if next == 2 {
+                    editor-item.focus();
+                } else if next == 3 {
+                    end-item.focus();
+                } else {
+                    delete-item.focus();
+                }
+            }
             key-pressed(event) => {
                 if event.text == Key.Escape {
                     menu.close();
                     return accept;
                 }
+                if event.text == Key.DownArrow {
+                    self.move(1);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    self.move(-1);
+                    return accept;
+                }
                 return reject;
             }
-        }
-        Rectangle {
-            background: Theme.surface-raised;
-            border-radius: Theme.radius-m;
-            border-width: 1px;
-            border-color: Theme.control-border;
-            drop-shadow-blur: 12px;
-            drop-shadow-color: Theme.shadow;
-            items := VerticalLayout {
-                padding: Theme.space-xs;
-                spacing: 2px;
-                SessionMenuItem {
-                    text: "Copy name";
-                    icon: @image-url("@lucide/copy.svg");
-                    clicked => {
-                        menu.close();
-                        Clipboard.copy(root.entry.title);
+            Rectangle {
+                background: Theme.surface-raised;
+                border-radius: Theme.radius-m;
+                border-width: 1px;
+                border-color: Theme.control-border;
+                drop-shadow-blur: 12px;
+                drop-shadow-color: Theme.shadow;
+                items := VerticalLayout {
+                    padding: Theme.space-xs;
+                    spacing: 2px;
+                    copy-item := SessionMenuItem {
+                        text: "Copy name";
+                        icon: @image-url("@lucide/copy.svg");
+                        clicked => {
+                            menu.close();
+                            Clipboard.copy(root.entry.title);
+                        }
                     }
-                }
-                // The folder is on wartend's machine, which may not be this window's.
-                SessionMenuItem {
-                    visible: Nav.machine == "";
-                    height: Nav.machine == "" ? Theme.row : 0px;
-                    text: "Open folder";
-                    icon: @image-url("@lucide/folder-open.svg");
-                    clicked => {
-                        menu.close();
-                        Sessions.open-folder(root.entry.id);
+                    // The folder is on wartend's machine, which may not be this window's.
+                    folder-item := SessionMenuItem {
+                        visible: Nav.machine == "";
+                        height: Nav.machine == "" ? Theme.row : 0px;
+                        text: "Open folder";
+                        icon: @image-url("@lucide/folder-open.svg");
+                        clicked => {
+                            menu.close();
+                            Sessions.open-folder(root.entry.id);
+                        }
                     }
-                }
-                SessionMenuItem {
-                    visible: Preferences.open-in != "";
-                    height: Preferences.open-in != "" ? Theme.row : 0px;
-                    text: Preferences.open-in;
-                    icon: @image-url("@lucide/code.svg");
-                    clicked => {
-                        menu.close();
-                        Sessions.open-in-editor(root.entry.id);
+                    editor-item := SessionMenuItem {
+                        visible: Preferences.open-in != "";
+                        height: Preferences.open-in != "" ? Theme.row : 0px;
+                        text: Preferences.open-in;
+                        icon: @image-url("@lucide/code.svg");
+                        clicked => {
+                            menu.close();
+                            Sessions.open-in-editor(root.entry.id);
+                        }
                     }
-                }
-                // Not under an `if`: there, Slint 1.20 reads the parent's properties in a popup
-                // as empty.
-                SessionMenuItem {
-                    visible: root.entry.can-end;
-                    height: root.entry.can-end ? Theme.row : 0px;
-                    text: "End session";
-                    icon: @image-url("@lucide/circle-stop.svg");
-                    tint: Theme.danger-text;
-                    clicked => {
-                        menu.close();
-                        Sessions.end(root.entry.id);
+                    // Not under an `if`: there, Slint 1.20 reads the parent's properties in a
+                    // popup as empty.
+                    end-item := SessionMenuItem {
+                        visible: root.entry.can-end;
+                        height: root.entry.can-end ? Theme.row : 0px;
+                        text: "End session";
+                        icon: @image-url("@lucide/circle-stop.svg");
+                        tint: Theme.danger-text;
+                        clicked => {
+                            menu.close();
+                            Sessions.end(root.entry.id);
+                        }
                     }
-                }
-                SessionMenuItem {
-                    visible: root.entry.can-delete;
-                    height: root.entry.can-delete ? Theme.row : 0px;
-                    text: "Delete session…";
-                    icon: @image-url("@lucide/trash.svg");
-                    tint: Theme.danger-text;
-                    clicked => {
-                        menu.close();
-                        Sessions.request-delete(root.entry.id);
+                    delete-item := SessionMenuItem {
+                        visible: root.entry.can-delete;
+                        height: root.entry.can-delete ? Theme.row : 0px;
+                        text: "Delete session…";
+                        icon: @image-url("@lucide/trash.svg");
+                        tint: Theme.danger-text;
+                        clicked => {
+                            menu.close();
+                            Sessions.request-delete(root.entry.id);
+                        }
                     }
                 }
             }

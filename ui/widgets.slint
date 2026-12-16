@@ -48,10 +48,16 @@ export component Caption inherits Text {
 export component KeyPress inherits FocusScope {
     in property <length> ring-radius: Theme.radius-s;
     callback pressed;
+    // The Menu key or Shift+F10, as the secondary button.
+    callback menu-pressed;
     focus-on-click: false;
     key-pressed(event) => {
         if event.text == Key.Return || event.text == " " {
             root.pressed();
+            return accept;
+        }
+        if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+            root.menu-pressed();
             return accept;
         }
         return reject;
@@ -276,6 +282,7 @@ export component Pressable inherits Rectangle {
         enabled: root.enabled && root.tab-stop;
         ring-radius: root.border-radius;
         pressed => { root.clicked(); }
+        menu-pressed => { root.right-clicked(); }
     }
     // Focused when asked (`focus()`).
     forward-focus: keys;

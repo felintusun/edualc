@@ -15,7 +15,7 @@ import { NewProjectDialog } from "newproject.slint";
 import { PeekPanel } from "peek.slint";
 import { PlanReview } from "plan.slint";
 import { ProjectPage } from "project.slint";
-import { Choice, SettingsPanel } from "settings.slint";
+import { Choice, ChoiceList, SettingsPanel } from "settings.slint";
 import { SidePanel } from "side.slint";
 import { OpenFolderDialog, StartPage } from "start.slint";
 import { ContextMeter, TasksChip, TopBar } from "topbar.slint";
@@ -47,6 +47,9 @@ component NeedsYouPopover inherits Rectangle {
     property <bool> always-focused: false;
     property <int> focus-deny-serial: 0;
     property <bool> deny-focused: false;
+    // Nothing to approve: Open session takes the focus, when it is made or already there.
+    property <bool> open-pending: false;
+    property <int> focus-open-serial: 0;
     property <FocusArea> fence-area: Nav.view == PlaceView.session ? FocusArea.writing : FocusArea.page;
 
     function arm-and-focus() {
@@ -288,15 +291,23 @@ component NeedsYouPopover inherits Rectangle {
                 }
                 // One persistent FocusScope across can-approve transitions so focus never drops to
                 // the window behind the popover when an approved request is followed by a question.
+                // It is the safe place the focus starts on before an approval, not a Tab stop: Tab
+                // from it goes on to the answers.
                 FocusScope {
                     property <int> grab: root.grab-serial;
                     focus-on-click: false;
+                    focus-on-tab-navigation: false;
                     init => { self.take(); }
                     changed grab => { self.take(); }
                     function take() {
                         if root.grab-pending {
                             root.grab-pending = false;
-                            self.focus();
+                            if root.current.can-approve {
+                                self.focus();
+                            } else {
+                                root.open-pending = true;
+                                root.focus-open-serial += 1;
+                            }
                         }
                     }
                     key-pressed(event) => {
@@ -378,6 +389,15 @@ component NeedsYouPopover inherits Rectangle {
                             alignment: start;
                             spacing: Theme.space-s;
                             TextButton {
+                                property <int> take-focus: root.focus-open-serial;
+                                function take() {
+                                    if root.open-pending {
+                                        root.open-pending = false;
+                                        self.focus();
+                                    }
+                                }
+                                init => { self.take(); }
+                                changed take-focus => { self.take(); }
                                 text: root.current.attached ? "Watch session" : "Open session";
                                 primary: true;
                                 clicked => { root.open-current(); }
@@ -2281,28 +2301,6 @@ component ApiKeySessionDialog inherits Rectangle {
     clip: true;
     // Clicks on the dialog stay with it.
     TouchArea { }
-    FocusScope {
-        init => { self.focus(); }
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                Sessions.api-key-dialog = false;
-                return accept;
-            }
-            if event.text == Key.Return {
-                root.start();
-                return accept;
-            }
-            if event.text == Key.UpArrow {
-                root.picked = max(0, root.picked - 1);
-                return accept;
-            }
-            if event.text == Key.DownArrow {
-                root.picked = min(root.models.length - 1, root.picked + 1);
-                return accept;
-            }
-            return reject;
-        }
-    }
     content := VerticalLayout {
         padding: Theme.space-l;
         spacing: Theme.space-s;
@@ -2350,12 +2348,16 @@ component ApiKeySessionDialog inherits Rectangle {
                 Caption {
                     text: "Model";
                 }
-                for model[index] in root.models: Choice {
-                    title: model.title;
-                    detail: model.detail;
-                    chosen: index == root.picked;
-                    tab-stop: false;
-                    clicked => { root.picked = index; }
+                ChoiceList {
+                    count: root.models.length;
+                    picked <=> root.picked;
+                    start => { root.start(); }
+                    for model[index] in root.models: Choice {
+                        title: model.title;
+                        detail: model.detail;
+                        chosen: index == root.picked;
+                        clicked => { root.picked = index; }
+                    }
                 }
             }
         }
@@ -2414,28 +2416,6 @@ component NewSessionDialog inherits Rectangle {
     clip: true;
     // Clicks on the dialog stay with it.
     TouchArea { }
-    FocusScope {
-        init => { self.focus(); }
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                Sessions.new-session-dialog = false;
-                return accept;
-            }
-            if event.text == Key.Return {
-                root.start();
-                return accept;
-            }
-            if event.text == Key.UpArrow {
-                root.picked = max(0, root.picked - 1);
-                return accept;
-            }
-            if event.text == Key.DownArrow {
-                root.picked = max(0, min(Sessions.new-programs.length - 1, root.picked + 1));
-                return accept;
-            }
-            return reject;
-        }
-    }
     content := VerticalLayout {
         padding: Theme.space-l;
         spacing: Theme.space-s;
@@ -2483,12 +2463,16 @@ component NewSessionDialog inherits Rectangle {
                     text: "None of Claude Code, agy, opencode and Cursor's CLI is on PATH.";
                     wrap: word-wrap;
                 }
-                for item[index] in Sessions.new-programs: Choice {
-                    title: item.title;
-                    detail: item.detail;
-                    chosen: index == root.picked;
-                    tab-stop: false;
-                    clicked => { root.picked = index; }
+                ChoiceList {
+                    count: Sessions.new-programs.length;
+                    picked <=> root.picked;
+                    start => { root.start(); }
+                    for item[index] in Sessions.new-programs: Choice {
+                        title: item.title;
+                        detail: item.detail;
+                        chosen: index == root.picked;
+                        clicked => { root.picked = index; }
+                    }
                 }
             }
         }
@@ -2544,28 +2528,6 @@ component CleanupDialog inherits Rectangle {
     drop-shadow-color: Theme.shadow;
     clip: true;
     TouchArea { }
-    FocusScope {
-        init => { self.focus(); }
-        key-pressed(event) => {
-            if event.text == Key.Escape {
-                Sessions.cleanup-dialog = false;
-                return accept;
-            }
-            if event.text == Key.Return {
-                root.start();
-                return accept;
-            }
-            if event.text == Key.UpArrow {
-                root.picked = max(0, root.picked - 1);
-                return accept;
-            }
-            if event.text == Key.DownArrow {
-                root.picked = min(max(0, Sessions.cleanup-choices.length - 1), root.picked + 1);
-                return accept;
-            }
-            return reject;
-        }
-    }
     content := VerticalLayout {
         padding: Theme.space-l;
         spacing: Theme.space-s;
@@ -2610,12 +2572,16 @@ component CleanupDialog inherits Rectangle {
                 Caption {
                     text: "Program";
                 }
-                for item[index] in Sessions.cleanup-choices: Choice {
-                    title: item.title;
-                    detail: item.detail;
-                    chosen: index == root.picked;
-                    tab-stop: false;
-                    clicked => { root.picked = index; }
+                ChoiceList {
+                    count: Sessions.cleanup-choices.length;
+                    picked <=> root.picked;
+                    start => { root.start(); }
+                    for item[index] in Sessions.cleanup-choices: Choice {
+                        title: item.title;
+                        detail: item.detail;
+                        chosen: index == root.picked;
+                        clicked => { root.picked = index; }
+                    }
                 }
             }
         }
@@ -3452,6 +3418,11 @@ export component AppWindow inherits Window {
                 } else if Nav.view != PlaceView.machines {
                     Sessions.new-session-dialog = true;
                 }
+                return accept;
+            }
+            if event.modifiers.control && (event.text == "o" || event.text == "O") && Nav.view == PlaceView.start && Nav.machine == "" && !root.modal-open {
+                Sessions.refresh-projects();
+                root.open-folder-open = true;
                 return accept;
             }
             // F6 and Shift+F6 go from area to area; Ctrl+K filters the page or opens the session switcher.

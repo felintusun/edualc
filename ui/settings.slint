@@ -8,12 +8,24 @@ import { DoctorRow, FocusArea, HanLanguage, PeerMessages, Program, SendKey, Sign
 import { Focus, Machines, Nav, Preferences, Session } from "state.slint";
 import { AreaFence, Caption, Field, Icon, IconButton, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 
-// One of a dialog's choices (used by New session, Model picker, and Cleanup dialogs in app.slint).
+// One of a dialog's choices (used by New session, Model picker, and Cleanup dialogs in app.slint),
+// in a `ChoiceList`. The chosen one is the list's Tab stop and has the focus.
 export component Choice inherits Pressable {
     in property <string> title;
     in property <string> detail;
     in property <bool> chosen;
     selected: root.chosen;
+    tab-stop: root.chosen;
+    init => {
+        if root.chosen {
+            self.focus();
+        }
+    }
+    changed chosen => {
+        if root.chosen {
+            self.focus();
+        }
+    }
     accessible-role: radio-button;
     accessible-checkable: true;
     accessible-checked: root.chosen;
@@ -46,6 +58,39 @@ export component Choice inherits Pressable {
                 min-width: 0px;
             }
         }
+    }
+}
+
+// A dialog's `Choice`s, `count` of them: Up and Down choose the one before or after, and Enter
+// on one starts.
+export component ChoiceList inherits FocusScope {
+    in property <int> count;
+    in-out property <int> picked;
+    callback start;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    // Before the choice's own Enter, which only chooses it.
+    capture-key-pressed(event) => {
+        if event.text == Key.Return {
+            root.start();
+            return accept;
+        }
+        return reject;
+    }
+    key-pressed(event) => {
+        if event.text == Key.UpArrow {
+            root.picked = max(0, root.picked - 1);
+            return accept;
+        }
+        if event.text == Key.DownArrow {
+            root.picked = max(0, min(root.count - 1, root.picked + 1));
+            return accept;
+        }
+        return reject;
+    }
+    VerticalLayout {
+        spacing: Theme.space-s;
+        @children
     }
 }
 
@@ -260,6 +305,24 @@ component DoctorLine inherits HorizontalLayout {
     }
 }
 
+// The page tabs' keys: the arrow keys go to the page before (Up, Left) or after (Down, Right).
+component TabKeys inherits FocusScope {
+    callback step(int);
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    key-pressed(event) => {
+        if event.text == Key.UpArrow || event.text == Key.LeftArrow {
+            root.step(-1);
+            return accept;
+        }
+        if event.text == Key.DownArrow || event.text == Key.RightArrow {
+            root.step(1);
+            return accept;
+        }
+        return reject;
+    }
+}
+
 export component SettingsPanel inherits Rectangle {
     in property <bool> maximized;
     callback toggle-maximized;
@@ -299,15 +362,29 @@ export component SettingsPanel inherits Rectangle {
         }
     }
 
-    // The focus comes in as it opens, and Tab goes round within it: what is typed must not go
-    // to the composer it covers.
+    // The page's tab is the tabs' one Tab stop. It takes the focus when it is made or chosen
+    // while this is set.
+    property <bool> tab-pending;
+    // The index of the tab that last had the focus.
+    property <int> focused-tab;
+
+    // Goes to the page `by` tabs on from the focused tab, round past either end, with the focus
+    // on its tab.
+    function step-tab(by: int) {
+        let count = root.tabs.length;
+        root.tab-pending = true;
+        root.select-tab(root.tabs[Math.mod(root.focused-tab + by + count, count)].tab);
+    }
+
+    // The focus comes in as it opens, on the page's tab, and Tab goes round within it: what is
+    // typed must not go to the composer it covers.
     init => {
         if Preferences.open-to-speech {
             root.shown-tab = SettingsTab.speech;
             Preferences.open-to-speech = false;
         }
-        first-fence.focus();
-        Focus.step(true);
+        Focus.area = FocusArea.conversation;
+        root.tab-pending = true;
     }
     first-fence := AreaFence {
         area: FocusArea.conversation;
@@ -363,67 +440,34 @@ export component SettingsPanel inherits Rectangle {
 
         // A narrow window shows the tabs as icons, and the label of the one chosen.
         if !root.wide: VerticalLayout {
-            HorizontalLayout {
-                padding-left: Theme.space-l;
-                padding-right: Theme.space-l;
-                padding-top: Theme.space-s;
-                padding-bottom: Theme.space-s;
-                spacing: Theme.space-xs;
-                alignment: start;
-                accessible-role: tab-list;
-                for entry[index] in root.tabs: Pressable {
-                    height: 34px;
-                    selected: entry.tab == root.shown-tab;
-                    tooltip: entry.tab == root.shown-tab ? "" : entry.label;
-                    border-width: entry.tab == root.shown-tab ? 1px : 0px;
-                    border-color: entry.tab == root.shown-tab ? Theme.accent.with-alpha(0.45) : transparent;
-                    accessible-role: tab;
-                    accessible-label: entry.label;
-                    accessible-item-selectable: true;
-                    accessible-item-selected: entry.tab == root.shown-tab;
-                    accessible-item-index: index;
-                    accessible-item-count: root.tabs.length;
-                    clicked => { root.select-tab(entry.tab); }
-                    HorizontalLayout {
-                        padding-left: Theme.space-s + 2px;
-                        padding-right: Theme.space-s;
-                        spacing: Theme.space-s;
-                        Icon {
-                            source: entry.icon;
-                            width: Theme.icon-small;
-                            tint: entry.tab == root.shown-tab ? Theme.accent : Theme.text-tertiary;
-                            y: (parent.height - self.height) / 2;
-                        }
-                        if entry.tab == root.shown-tab: Text {
-                            text: entry.label;
-                            font-size: 1rem * Theme.small;
-                            font-weight: 600;
-                            color: Theme.text;
-                            vertical-alignment: center;
-                            accessible-role: none;
-                        }
-                    }
-                }
-            }
-            RowDivider {}
-        }
-
-        // Main body: left navigation sidebar (on wide windows) + centered scrollable settings page.
-        HorizontalLayout {
-            vertical-stretch: 1;
-            min-height: 0px;
-
-            if root.wide: Rectangle {
-                width: 196px;
-                background: Theme.surface;
-                VerticalLayout {
-                    padding: Theme.space-m;
-                    spacing: 4px;
+            TabKeys {
+                step(by) => { root.step-tab(by); }
+                HorizontalLayout {
+                    padding-left: Theme.space-l;
+                    padding-right: Theme.space-l;
+                    padding-top: Theme.space-s;
+                    padding-bottom: Theme.space-s;
+                    spacing: Theme.space-xs;
                     alignment: start;
                     accessible-role: tab-list;
                     for entry[index] in root.tabs: Pressable {
+                        function take() {
+                            if self.selected && root.tab-pending {
+                                root.tab-pending = false;
+                                self.focus();
+                            }
+                        }
+                        init => { self.take(); }
+                        changed selected => { self.take(); }
+                        changed focused => {
+                            if self.focused {
+                                root.focused-tab = index;
+                            }
+                        }
+                        tab-stop: self.selected;
                         height: 34px;
                         selected: entry.tab == root.shown-tab;
+                        tooltip: entry.tab == root.shown-tab ? "" : entry.label;
                         border-width: entry.tab == root.shown-tab ? 1px : 0px;
                         border-color: entry.tab == root.shown-tab ? Theme.accent.with-alpha(0.45) : transparent;
                         accessible-role: tab;
@@ -443,13 +487,80 @@ export component SettingsPanel inherits Rectangle {
                                 tint: entry.tab == root.shown-tab ? Theme.accent : Theme.text-tertiary;
                                 y: (parent.height - self.height) / 2;
                             }
-                            Text {
+                            if entry.tab == root.shown-tab: Text {
                                 text: entry.label;
                                 font-size: 1rem * Theme.small;
-                                font-weight: entry.tab == root.shown-tab ? 600 : 400;
-                                color: entry.tab == root.shown-tab ? Theme.text : Theme.text-secondary;
+                                font-weight: 600;
+                                color: Theme.text;
                                 vertical-alignment: center;
                                 accessible-role: none;
+                            }
+                        }
+                    }
+                }
+            }
+            RowDivider {}
+        }
+
+        // Main body: left navigation sidebar (on wide windows) + centered scrollable settings page.
+        HorizontalLayout {
+            vertical-stretch: 1;
+            min-height: 0px;
+
+            if root.wide: Rectangle {
+                width: 196px;
+                background: Theme.surface;
+                TabKeys {
+                    step(by) => { root.step-tab(by); }
+                    VerticalLayout {
+                        padding: Theme.space-m;
+                        spacing: 4px;
+                        alignment: start;
+                        accessible-role: tab-list;
+                        for entry[index] in root.tabs: Pressable {
+                            function take() {
+                                if self.selected && root.tab-pending {
+                                    root.tab-pending = false;
+                                    self.focus();
+                                }
+                            }
+                            init => { self.take(); }
+                            changed selected => { self.take(); }
+                            changed focused => {
+                                if self.focused {
+                                    root.focused-tab = index;
+                                }
+                            }
+                            tab-stop: self.selected;
+                            height: 34px;
+                            selected: entry.tab == root.shown-tab;
+                            border-width: entry.tab == root.shown-tab ? 1px : 0px;
+                            border-color: entry.tab == root.shown-tab ? Theme.accent.with-alpha(0.45) : transparent;
+                            accessible-role: tab;
+                            accessible-label: entry.label;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: entry.tab == root.shown-tab;
+                            accessible-item-index: index;
+                            accessible-item-count: root.tabs.length;
+                            clicked => { root.select-tab(entry.tab); }
+                            HorizontalLayout {
+                                padding-left: Theme.space-s + 2px;
+                                padding-right: Theme.space-s;
+                                spacing: Theme.space-s;
+                                Icon {
+                                    source: entry.icon;
+                                    width: Theme.icon-small;
+                                    tint: entry.tab == root.shown-tab ? Theme.accent : Theme.text-tertiary;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                Text {
+                                    text: entry.label;
+                                    font-size: 1rem * Theme.small;
+                                    font-weight: entry.tab == root.shown-tab ? 600 : 400;
+                                    color: entry.tab == root.shown-tab ? Theme.text : Theme.text-secondary;
+                                    vertical-alignment: center;
+                                    accessible-role: none;
+                                }
                             }
                         }
                     }

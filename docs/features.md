@@ -161,7 +161,8 @@ Opening `warten` without a folder opens the start page:
   recent output.
 - **New project…** (**Ctrl+N** on the start page) makes a new folder in your projects folder (you
   set it in Settings) and opens a new session in it.
-  **Open a folder…** lets you pick any recent folder, or type a path.
+  **Open a folder…** (**Ctrl+O** on the start page) lets you pick any recent folder, or type a
+  path.
 
 ## Sessions
 
@@ -430,6 +431,9 @@ continue a Claude Code session while a key is kept, Warte asks which of the two 
   Project, and opens the session switcher inside a session. **Alt+N** opens or closes the inline
   approval popover when another session waits for you. **Alt+Left** or **Alt+Up** navigates
   back to the project or start page.
+- **In a list of choices** (a menu, the themes, the settings pages, the programs in New session,
+  the recent folders) Up and Down move through it. The **Menu** key or **Shift+F10** on a
+  session's row opens its menu.
 - **In the conversation,** the arrow keys, Page Up, Page Down, Home and End scroll.
 - **When a session asks for permission,** focus enters the prompt card safely (never directly on
   Allow, so a stray Enter won't approve anything), unless you're writing a draft. Press **Tab** (or
