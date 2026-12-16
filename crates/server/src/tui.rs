@@ -457,6 +457,8 @@ mod tests {
             id,
             name: DeviceName::parse(name).expect("a device's name"),
             joined: SystemTime::now(),
+            transport: None,
+            last_seen: None,
             lines,
         }
     }

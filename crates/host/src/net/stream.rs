@@ -117,7 +117,11 @@ where
     // A device's proof is answered: a refused one pairs again, rather than trying again.
     let proof = matches!(opened, Some(Opening::Device(_)));
     let entry = match opened {
-        Some(opening) => access.open(opening, PROTOCOL).await,
+        Some(opening) => {
+            access
+                .open(opening, PROTOCOL, ipc::TransportKind::Bluetooth)
+                .await
+        }
         None => Entry::Refused,
     };
     let admitted = match entry {

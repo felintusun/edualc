@@ -114,6 +114,24 @@ impl From<DeviceName> for String {
     }
 }
 
+/// How a paired device last reached wartend.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TransportKind {
+    Network,
+    Bluetooth,
+}
+
+impl std::fmt::Display for TransportKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Network => f.write_str("network"),
+            Self::Bluetooth => f.write_str("Bluetooth"),
+        }
+    }
+}
+
 /// A device paired with wartend, as this machine's windows list it.
 #[cfg_attr(test, derive(bolero::TypeGenerator))]
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -123,6 +141,11 @@ pub struct Device {
     pub name: DeviceName,
     #[cfg_attr(test, generator(super::generate::system_time()))]
     pub joined: SystemTime,
+    /// How it last reached wartend, if known (absent for devices paired before this was recorded).
+    pub transport: Option<TransportKind>,
+    /// When it last connected or paired, if known.
+    #[cfg_attr(test, generator(super::generate::optional_system_time()))]
+    pub last_seen: Option<SystemTime>,
     /// How many of its lines are open now.
     pub lines: u32,
 }

@@ -40,7 +40,9 @@ mod token;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ws;
 pub use code::{NotAShortCode, NotASlot, ShortCode, Slot};
-pub use device::{Device, DeviceId, DeviceName, DevicesRefused, Invited, NotADeviceName};
+pub use device::{
+    Device, DeviceId, DeviceName, DevicesRefused, Invited, NotADeviceName, TransportKind,
+};
 pub use token::{
     Admission, Auth, Join, JoinCode, Joined, OPENING_REFUSED, Opening, Pair, PairAnswer,
     PairOutcome, PairProof, PairRefused, PakeMessage, Token,
@@ -166,7 +168,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 81;
+pub const PROTOCOL: u32 = 82;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.

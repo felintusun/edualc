@@ -1503,18 +1503,35 @@ fn capitalized(text: &str) -> String {
     })
 }
 
-/// Returns a paired device's second line: whether it is connected, and how long ago it joined.
+/// Returns a paired device's second line: its transport, whether it is connected, and when it
+/// was last seen or paired.
 fn device_detail(device: &crate::ipc::Device) -> String {
-    let connected = match device.lines {
-        0 => "Not connected".to_owned(),
-        1 => "Connected".to_owned(),
-        lines => format!("Connected on {lines} lines"),
-    };
-    let joined = match crate::sessions::age(Some(device.joined)).as_str() {
-        "now" => "paired just now".to_owned(),
-        age => format!("paired {age} ago"),
-    };
-    format!("{connected} · {joined}")
+    let mut parts = Vec::new();
+    if let Some(transport) = device.transport {
+        parts.push(transport.to_string());
+    }
+    match device.lines {
+        0 => {
+            if let Some(seen) = device.last_seen {
+                let age = crate::sessions::age(Some(seen));
+                parts.push(if age == "now" {
+                    "last seen just now".to_owned()
+                } else {
+                    format!("last seen {age} ago")
+                });
+            } else {
+                let age = crate::sessions::age(Some(device.joined));
+                parts.push(if age == "now" {
+                    "paired just now".to_owned()
+                } else {
+                    format!("paired {age} ago")
+                });
+            }
+        }
+        1 => parts.push("connected now".to_owned()),
+        lines => parts.push(format!("connected on {lines} lines")),
+    }
+    parts.join(" · ")
 }
 
 fn stat(label: &str, value: String, detail: String, fraction: f32) -> StatRow {

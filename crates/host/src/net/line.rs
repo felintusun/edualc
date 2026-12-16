@@ -20,7 +20,7 @@ use crate::ipc::pairing::Fingerprint;
 use crate::ipc::pake::Answering;
 use crate::ipc::{
     self, Deframer, DeviceId, DeviceName, FromDaemon, Joined, MAX_FRAME, Opening, PROTOCOL, Pair,
-    PairAnswer, PairOutcome, PairProof, PairRefused, ToDaemon,
+    PairAnswer, PairOutcome, PairProof, PairRefused, ToDaemon, TransportKind,
 };
 
 /// How long a line has to say its opening.
@@ -78,6 +78,7 @@ pub(super) struct Pairing {
     answer: PairAnswer,
     claim: Claim,
     name: DeviceName,
+    transport: TransportKind,
 }
 
 impl Pairing {
@@ -93,9 +94,10 @@ impl Pairing {
             answering,
             claim,
             name,
+            transport,
             ..
         } = self;
-        claim.prove(answering, proof, name).await
+        claim.prove(answering, proof, name, transport).await
     }
 }
 
@@ -121,7 +123,12 @@ impl Access {
     }
 
     /// Returns what a line that says `opening` first, in `protocol`, comes to.
-    pub(super) async fn open(&self, opening: Opening, protocol: u32) -> Entry {
+    pub(super) async fn open(
+        &self,
+        opening: Opening,
+        protocol: u32,
+        transport: TransportKind,
+    ) -> Entry {
         if opening.protocol() != protocol {
             return Entry::Refused;
         }
@@ -134,13 +141,13 @@ impl Access {
                 Opening::Device(auth),
             ) => {
                 let device = auth.device;
-                match devices.admit(auth, protocol, *fingerprint).await {
+                match devices.admit(auth, protocol, *fingerprint, transport).await {
                     Some(kept) => Entry::In(Admitted::Device { device, kept }),
                     None => Entry::Refused,
                 }
             }
             (Gate::Devices { devices, .. }, Opening::Join(join)) => devices
-                .join(join)
+                .join(join, transport)
                 .await
                 .map_or(Entry::Refused, Entry::Joined),
             (
@@ -165,6 +172,7 @@ impl Access {
                         answer,
                         claim,
                         name,
+                        transport,
                     }),
                     // Not a guess anyone can learn from, but no honest window sends it: the
                     // claim, dropped, spends the code as a wrong one.
@@ -300,7 +308,7 @@ fn origin_matches_host(origin: &str, host: &str) -> bool {
 /// Lets a line in, tells a device that joined, or closes it; then carries a line let in.
 async fn carry(mut socket: WebSocket, heard: Option<Hearing>, protocol: u32, access: Access) {
     let entry = match before_in::<Opening>(&mut socket).await {
-        Ok(opening) => access.open(opening, protocol).await,
+        Ok(opening) => access.open(opening, protocol, TransportKind::Network).await,
         Err(Unadmitted::Refused) => Entry::Refused,
         // Not closed as refused: a window told so pairs again, and a slow network is no reason.
         Err(Unadmitted::Silent) => {

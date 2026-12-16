@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use super::pairing::{Place, Server};
 
@@ -33,6 +34,8 @@ pub enum Error {
         "{0:?} is the name of another wartend already: choose another, or forget that one first"
     )]
     Taken(String),
+    #[error("a machine's name cannot be empty")]
+    EmptyName,
 }
 
 /// What the file holds.
@@ -44,6 +47,9 @@ pub struct Servers {
     default: Option<String>,
     #[serde(default)]
     servers: BTreeMap<String, Server>,
+    /// When this machine last reached each paired wartend.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    last_reached: BTreeMap<String, SystemTime>,
 }
 
 impl Servers {
@@ -113,9 +119,57 @@ impl Servers {
     /// Forgets the wartend paired as `name`; if it was the default, another becomes it.
     pub fn forget(&mut self, name: &str) {
         self.servers.remove(name);
+        self.last_reached.remove(name);
         if self.default.as_deref() == Some(name) {
             self.default = self.servers.keys().next().cloned();
         }
+    }
+
+    /// Renames the wartend paired as `from` to `to`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `to` is blank, `from` isn't paired, or another wartend already has `to`.
+    pub fn rename(&mut self, from: &str, to: &str) -> Result<String, Error> {
+        let to = to.trim();
+        if to.is_empty() || to.chars().any(char::is_control) {
+            return Err(Error::EmptyName);
+        }
+        if !self.servers.contains_key(from) {
+            return Err(Error::Unknown(
+                from.to_owned(),
+                self.servers.keys().cloned().collect::<Vec<_>>().join(", "),
+            ));
+        }
+        if from == to {
+            return Ok(to.to_owned());
+        }
+        if self.servers.contains_key(to) {
+            return Err(Error::Taken(to.to_owned()));
+        }
+        if let Some(server) = self.servers.remove(from) {
+            self.servers.insert(to.to_owned(), server);
+        }
+        if let Some(when) = self.last_reached.remove(from) {
+            self.last_reached.insert(to.to_owned(), when);
+        }
+        if self.default.as_deref() == Some(from) {
+            self.default = Some(to.to_owned());
+        }
+        Ok(to.to_owned())
+    }
+
+    /// Records that this machine reached the wartend paired as `name` now.
+    pub fn record_reached(&mut self, name: &str) {
+        if self.servers.contains_key(name) {
+            self.last_reached.insert(name.to_owned(), SystemTime::now());
+        }
+    }
+
+    /// Returns when this machine last reached the wartend paired as `name`, if recorded.
+    #[must_use]
+    pub fn last_reached(&self, name: &str) -> Option<SystemTime> {
+        self.last_reached.get(name).copied()
     }
 
     /// Lists those paired, by name.
@@ -297,5 +351,32 @@ mod tests {
         let back: Servers = serde_json::from_str(&text).expect("read back");
         assert_eq!(back.chosen(None).ok(), servers.chosen(None).ok());
         assert!(serde_json::from_str::<Servers>(r#"{"servers": {}, "extra": 1}"#).is_err());
+    }
+
+    #[test]
+    fn rename_and_last_reached_follow_the_server() {
+        let mut servers = Servers::default();
+        servers
+            .pair("a".to_owned(), pairing("a"))
+            .expect("paired a");
+        servers
+            .pair("b".to_owned(), pairing("b"))
+            .expect("paired b");
+        servers.record_reached("b");
+        assert!(servers.last_reached("b").is_some());
+        assert!(matches!(servers.rename("b", "   "), Err(Error::EmptyName)));
+        assert!(matches!(
+            servers.rename("b", "a"),
+            Err(Error::Taken(name)) if name == "a"
+        ));
+        assert_eq!(
+            servers.rename("b", " notebook ").expect("renamed"),
+            "notebook"
+        );
+        assert_eq!(servers.default_name(), Some("notebook"));
+        assert!(servers.last_reached("notebook").is_some());
+        assert!(servers.last_reached("b").is_none());
+        servers.forget("notebook");
+        assert!(servers.last_reached("notebook").is_none());
     }
 }

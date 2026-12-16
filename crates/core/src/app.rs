@@ -6463,6 +6463,8 @@ mod tests {
             id,
             name: ipc::DeviceName::parse(name).expect("a device's name"),
             joined: web_time::SystemTime::now(),
+            transport: Some(ipc::TransportKind::Network),
+            last_seen: None,
             lines,
         };
         let laptop = ipc::DeviceId::default().next();

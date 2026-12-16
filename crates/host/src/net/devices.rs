@@ -12,7 +12,7 @@ use crate::ipc::pairing::Fingerprint;
 use crate::ipc::pake::Answering;
 use crate::ipc::{
     Auth, Device, DeviceId, DeviceName, DevicesRefused, Invited, Join, JoinCode, Joined, PROTOCOL,
-    PairOutcome, PairProof, PairRefused, ShortCode, Slot, Token, Unkept,
+    PairOutcome, PairProof, PairRefused, ShortCode, Slot, Token, TransportKind, Unkept,
 };
 
 /// How long a join code is taken after it is made.
@@ -69,6 +69,7 @@ impl Claim {
         answering: Answering,
         proof: PairProof,
         name: DeviceName,
+        transport: TransportKind,
     ) -> PairOutcome {
         let (reply, answer) = oneshot::channel();
         let ask = Ask::Prove {
@@ -76,6 +77,7 @@ impl Claim {
             answering,
             proof,
             name,
+            transport,
             reply,
         };
         if self.keeper.send(ask).await.is_err() {
@@ -114,10 +116,12 @@ enum Ask {
         auth: Auth,
         protocol: u32,
         fingerprint: Fingerprint,
+        transport: TransportKind,
         reply: oneshot::Sender<Option<Kept>>,
     },
     Join {
         join: Join,
+        transport: TransportKind,
         reply: oneshot::Sender<Option<Joined>>,
     },
     Claim {
@@ -129,6 +133,7 @@ enum Ask {
         answering: Answering,
         proof: PairProof,
         name: DeviceName,
+        transport: TransportKind,
         reply: oneshot::Sender<PairOutcome>,
     },
     Abandoned {
@@ -164,12 +169,14 @@ impl Devices {
         auth: Auth,
         protocol: u32,
         fingerprint: Fingerprint,
+        transport: TransportKind,
     ) -> Option<Kept> {
         let (reply, answer) = oneshot::channel();
         let ask = Ask::Admit {
             auth,
             protocol,
             fingerprint,
+            transport,
             reply,
         };
         self.0.send(ask).await.ok()?;
@@ -177,9 +184,16 @@ impl Devices {
     }
 
     /// Takes `join`'s code, once, and returns the new device's id and token.
-    pub(crate) async fn join(&self, join: Join) -> Option<Joined> {
+    pub(crate) async fn join(&self, join: Join, transport: TransportKind) -> Option<Joined> {
         let (reply, answer) = oneshot::channel();
-        self.0.send(Ask::Join { join, reply }).await.ok()?;
+        self.0
+            .send(Ask::Join {
+                join,
+                transport,
+                reply,
+            })
+            .await
+            .ok()?;
         answer.await.ok().flatten()
     }
 
@@ -249,6 +263,10 @@ struct Joiner {
     id: DeviceId,
     name: DeviceName,
     joined: SystemTime,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transport: Option<TransportKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_seen: Option<SystemTime>,
     token: Token,
 }
 
@@ -347,17 +365,26 @@ impl Keeper {
                     auth,
                     protocol,
                     fingerprint,
+                    transport,
                     reply,
-                } => answer(reply, self.admit(&auth, protocol, fingerprint)),
-                Ask::Join { join, reply } => answer(reply, self.join(join, now)),
+                } => answer(reply, self.admit(&auth, protocol, fingerprint, transport)),
+                Ask::Join {
+                    join,
+                    transport,
+                    reply,
+                } => answer(reply, self.join(join, transport, now)),
                 Ask::Claim { slot, reply } => answer(reply, self.claim(slot, now)),
                 Ask::Prove {
                     pairing,
                     answering,
                     proof,
                     name,
+                    transport,
                     reply,
-                } => answer(reply, self.prove(pairing, answering, proof, &name, now)),
+                } => answer(
+                    reply,
+                    self.prove(pairing, answering, proof, &name, transport, now),
+                ),
                 Ask::Abandoned { pairing } => self.abandoned(pairing, now),
                 Ask::Invite { reply } => answer(reply, self.invite(now)),
                 Ask::List { reply } => answer(reply, self.list()),
@@ -366,23 +393,35 @@ impl Keeper {
         }
     }
 
-    fn admit(&mut self, auth: &Auth, protocol: u32, fingerprint: Fingerprint) -> Option<Kept> {
-        let registry = self.registry.as_ref().ok()?;
+    fn admit(
+        &mut self,
+        auth: &Auth,
+        protocol: u32,
+        fingerprint: Fingerprint,
+        transport: TransportKind,
+    ) -> Option<Kept> {
+        let registry = self.registry.as_mut().ok()?;
         let joiner = registry
             .devices
-            .iter()
+            .iter_mut()
             .find(|joiner| joiner.id == auth.device)?;
         if !auth.verifies(&joiner.token, protocol, fingerprint) {
             return None;
         }
+        joiner.transport = Some(transport);
+        joiner.last_seen = Some(SystemTime::now());
+        let id = joiner.id;
+        if let Err(error) = write(&self.path, registry) {
+            tracing::warn!(%error, device = %id, "couldn't save when a device was last seen");
+        }
         let lines = self
             .lines
-            .entry(joiner.id)
+            .entry(id)
             .or_insert_with(|| watch::Sender::new(()));
         Some(Kept(lines.subscribe()))
     }
 
-    fn join(&mut self, join: Join, now: Instant) -> Option<Joined> {
+    fn join(&mut self, join: Join, transport: TransportKind, now: Instant) -> Option<Joined> {
         let Join {
             protocol,
             code: offered,
@@ -397,7 +436,7 @@ impl Keeper {
             .codes
             .iter()
             .position(|waiting| waiting.code == offered)?;
-        let joined = self.keep(&name)?;
+        let joined = self.keep(&name, transport)?;
         self.taken(taken);
         Some(joined)
     }
@@ -427,6 +466,7 @@ impl Keeper {
         answering: Answering,
         proof: PairProof,
         name: &DeviceName,
+        transport: TransportKind,
         now: Instant,
     ) -> PairOutcome {
         if self.guard.blocked(now).is_some() {
@@ -446,7 +486,7 @@ impl Keeper {
             self.wrong(&code, now);
             return PairOutcome::WrongCode;
         };
-        match self.keep(name) {
+        match self.keep(name, transport) {
             Some(joined) => {
                 self.taken(claimed);
                 PairOutcome::Joined { proof, joined }
@@ -513,7 +553,7 @@ impl Keeper {
     }
 
     /// Keeps a new device by `name`, and returns its id and token.
-    fn keep(&mut self, name: &DeviceName) -> Option<Joined> {
+    fn keep(&mut self, name: &DeviceName, transport: TransportKind) -> Option<Joined> {
         let registry = self.registry.as_ref().ok()?;
         let token = match random(TOKEN_BYTES) {
             Ok(token) => Token::new(token),
@@ -524,11 +564,14 @@ impl Keeper {
         };
         let id = registry.last.next();
         let mut joined = registry.clone();
+        let seen = SystemTime::now();
         joined.last = id;
         joined.devices.push(Joiner {
             id,
             name: name.clone(),
-            joined: SystemTime::now(),
+            joined: seen,
+            transport: Some(transport),
+            last_seen: Some(seen),
             token: token.clone(),
         });
         if let Err(error) = write(&self.path, &joined) {
@@ -589,6 +632,8 @@ impl Keeper {
             id: joiner.id,
             name: joiner.name.clone(),
             joined: joiner.joined,
+            transport: joiner.transport,
+            last_seen: joiner.last_seen,
             lines: self.lines.get(&joiner.id).map_or(0, |lines| {
                 u32::try_from(lines.receiver_count()).unwrap_or(u32::MAX)
             }),
@@ -719,14 +764,23 @@ mod tests {
         let now = Instant::now();
         let code = invited(&mut keeper, now);
         let joined = keeper
-            .join(joining(code.clone()), now)
+            .join(joining(code.clone()), TransportKind::Network, now)
             .expect("the code joins");
         assert!(
             keeper
-                .admit(&proof(&joined), PROTOCOL, fingerprint())
+                .admit(
+                    &proof(&joined),
+                    PROTOCOL,
+                    fingerprint(),
+                    TransportKind::Network
+                )
                 .is_some()
         );
-        assert_eq!(keeper.join(joining(code), now), None, "taken already");
+        assert_eq!(
+            keeper.join(joining(code), TransportKind::Network, now),
+            None,
+            "taken already"
+        );
         let listed = keeper.list().expect("the devices");
         assert_eq!(
             listed.iter().map(|device| device.id).collect::<Vec<_>>(),
@@ -759,7 +813,14 @@ mod tests {
             Err(refused) => return PairOutcome::Refused(refused),
         };
         let (answering, proof) = proved(&claimed, tried);
-        keeper.prove(pairing, answering, proof, &laptop(), now)
+        keeper.prove(
+            pairing,
+            answering,
+            proof,
+            &laptop(),
+            TransportKind::Network,
+            now,
+        )
     }
 
     fn joined(outcome: PairOutcome) -> Joined {
@@ -789,14 +850,22 @@ mod tests {
         let joined = joined(pair_laptop(&mut keeper, &invited.short, now));
         assert!(
             keeper
-                .admit(&proof(&joined), PROTOCOL, fingerprint())
+                .admit(
+                    &proof(&joined),
+                    PROTOCOL,
+                    fingerprint(),
+                    TransportKind::Network
+                )
                 .is_some()
         );
         assert_eq!(
             pair_laptop(&mut keeper, &invited.short, now),
             PairOutcome::Refused(PairRefused::NoCode)
         );
-        assert_eq!(keeper.join(joining(invited.code), now), None);
+        assert_eq!(
+            keeper.join(joining(invited.code), TransportKind::Network, now),
+            None
+        );
     }
 
     #[test]
@@ -813,7 +882,14 @@ mod tests {
         );
         let (answering, proof) = proved(&right, &right);
         assert!(matches!(
-            keeper.prove(first, answering, proof, &laptop(), now),
+            keeper.prove(
+                first,
+                answering,
+                proof,
+                &laptop(),
+                TransportKind::Network,
+                now
+            ),
             PairOutcome::Joined { .. }
         ));
     }
@@ -853,7 +929,14 @@ mod tests {
             let (pairing, _) = keeper.claim(right.slot(), now).expect("claimed");
             let (answering, proof) = proved(&right, &other_than(&right));
             assert_eq!(
-                keeper.prove(pairing, answering, proof, &laptop(), now),
+                keeper.prove(
+                    pairing,
+                    answering,
+                    proof,
+                    &laptop(),
+                    TransportKind::Network,
+                    now,
+                ),
                 PairOutcome::WrongCode
             );
             keeper.abandoned(pairing, now);
@@ -874,7 +957,14 @@ mod tests {
         }
         let (answering, proof) = proved(&right, &right);
         assert_eq!(
-            keeper.prove(pairing, answering, proof, &laptop(), now),
+            keeper.prove(
+                pairing,
+                answering,
+                proof,
+                &laptop(),
+                TransportKind::Network,
+                now,
+            ),
             PairOutcome::Refused(PairRefused::Blocked)
         );
         assert_eq!(keeper.list(), Ok(Vec::new()), "no device kept");
@@ -912,7 +1002,9 @@ mod tests {
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
         let invited = keeper.invite(now).expect("codes");
-        keeper.join(joining(invited.code), now).expect("joined");
+        keeper
+            .join(joining(invited.code), TransportKind::Network, now)
+            .expect("joined");
         assert_eq!(
             claimed(&mut keeper, invited.short.slot(), now),
             Err(PairRefused::NoCode)
@@ -961,7 +1053,10 @@ mod tests {
             claimed(&mut keeper, waiting.short.slot(), now),
             Err(PairRefused::Blocked)
         );
-        assert_eq!(keeper.join(joining(waiting.code), now), None);
+        assert_eq!(
+            keeper.join(joining(waiting.code), TransportKind::Network, now),
+            None
+        );
         let later = now + BLOCKED_FOR - Duration::from_secs(1);
         assert!(matches!(
             keeper.invite(later),
@@ -1028,12 +1123,16 @@ mod tests {
         let now = Instant::now();
         let code = invited(&mut keeper, now);
         assert_eq!(
-            keeper.join(joining(code.clone()), now),
+            keeper.join(joining(code.clone()), TransportKind::Network, now),
             None,
             "nowhere to keep the device"
         );
         std::fs::create_dir_all(&folder).expect("the folder");
-        assert!(keeper.join(joining(code), now).is_some());
+        assert!(
+            keeper
+                .join(joining(code), TransportKind::Network, now)
+                .is_some()
+        );
     }
 
     #[test]
@@ -1042,7 +1141,10 @@ mod tests {
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
         let code = invited(&mut keeper, now);
-        assert_eq!(keeper.join(joining(code), now + CODE_LASTS), None);
+        assert_eq!(
+            keeper.join(joining(code), TransportKind::Network, now + CODE_LASTS),
+            None
+        );
     }
 
     #[test]
@@ -1052,7 +1154,10 @@ mod tests {
         let now = Instant::now();
         invited(&mut keeper, now);
         let made_up = JoinCode::new("0123456789abcdef0123456789abcdef".to_owned());
-        assert_eq!(keeper.join(joining(made_up), now), None);
+        assert_eq!(
+            keeper.join(joining(made_up), TransportKind::Network, now),
+            None
+        );
     }
 
     #[test]
@@ -1063,9 +1168,16 @@ mod tests {
         let oldest = invited(&mut keeper, now);
         let newer: Vec<JoinCode> = (1..MOST_CODES).map(|_| invited(&mut keeper, now)).collect();
         let newest = invited(&mut keeper, now);
-        assert_eq!(keeper.join(joining(oldest), now), None);
+        assert_eq!(
+            keeper.join(joining(oldest), TransportKind::Network, now),
+            None
+        );
         for code in newer.into_iter().chain([newest]) {
-            assert!(keeper.join(joining(code), now).is_some());
+            assert!(
+                keeper
+                    .join(joining(code), TransportKind::Network, now)
+                    .is_some()
+            );
         }
     }
 
@@ -1075,9 +1187,13 @@ mod tests {
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
         let first = invited(&mut keeper, now);
-        let first = keeper.join(joining(first), now).expect("joined");
+        let first = keeper
+            .join(joining(first), TransportKind::Network, now)
+            .expect("joined");
         let second = invited(&mut keeper, now);
-        let second = keeper.join(joining(second), now).expect("joined");
+        let second = keeper
+            .join(joining(second), TransportKind::Network, now)
+            .expect("joined");
         assert_ne!(first.device, second.device);
 
         let wrong_token = Auth::bind(
@@ -1095,11 +1211,20 @@ mod tests {
         );
         let older_protocol = Auth::bind(first.device, &first.token, PROTOCOL - 1, fingerprint());
         for refused in [wrong_token, others_token, other_certificate, older_protocol] {
-            assert!(keeper.admit(&refused, PROTOCOL, fingerprint()).is_none());
+            assert!(
+                keeper
+                    .admit(&refused, PROTOCOL, fingerprint(), TransportKind::Network)
+                    .is_none()
+            );
         }
         assert!(
             keeper
-                .admit(&proof(&first), PROTOCOL, fingerprint())
+                .admit(
+                    &proof(&first),
+                    PROTOCOL,
+                    fingerprint(),
+                    TransportKind::Network
+                )
                 .is_some()
         );
     }
@@ -1110,9 +1235,16 @@ mod tests {
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
         let code = invited(&mut keeper, now);
-        let joined = keeper.join(joining(code), now).expect("joined");
+        let joined = keeper
+            .join(joining(code), TransportKind::Network, now)
+            .expect("joined");
         let mut line = keeper
-            .admit(&proof(&joined), PROTOCOL, fingerprint())
+            .admit(
+                &proof(&joined),
+                PROTOCOL,
+                fingerprint(),
+                TransportKind::Network,
+            )
             .expect("let in");
         assert!(matches!(line.0.has_changed(), Ok(false)), "not cut yet");
         let lines: Vec<u32> = keeper
@@ -1129,7 +1261,12 @@ mod tests {
         line.forgotten().await;
         assert!(
             keeper
-                .admit(&proof(&joined), PROTOCOL, fingerprint())
+                .admit(
+                    &proof(&joined),
+                    PROTOCOL,
+                    fingerprint(),
+                    TransportKind::Network
+                )
                 .is_none()
         );
         assert_eq!(keeper.list(), Ok(Vec::new()));
@@ -1143,16 +1280,31 @@ mod tests {
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
         let code = invited(&mut keeper, now);
-        let joined = keeper.join(joining(code), now).expect("joined");
+        let joined = keeper
+            .join(joining(code), TransportKind::Network, now)
+            .expect("joined");
 
         let mut again = Keeper::load(scratch.devices(), true);
         assert!(
             again
-                .admit(&proof(&joined), PROTOCOL, fingerprint())
+                .admit(
+                    &proof(&joined),
+                    PROTOCOL,
+                    fingerprint(),
+                    TransportKind::Bluetooth
+                )
                 .is_some()
         );
+        let listed = again.list().expect("listed");
+        assert_eq!(
+            listed.first().and_then(|device| device.transport),
+            Some(TransportKind::Bluetooth)
+        );
+        assert!(listed.first().and_then(|device| device.last_seen).is_some());
         let code = invited(&mut again, now);
-        let next = again.join(joining(code), now).expect("joined");
+        let next = again
+            .join(joining(code), TransportKind::Network, now)
+            .expect("joined");
         assert!(next.device > joined.device, "an id isn't given twice");
     }
 
@@ -1162,10 +1314,14 @@ mod tests {
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
         let code = invited(&mut keeper, now);
-        let forgotten = keeper.join(joining(code), now).expect("joined");
+        let forgotten = keeper
+            .join(joining(code), TransportKind::Network, now)
+            .expect("joined");
         keeper.forget(forgotten.device).expect("forgotten");
         let code = invited(&mut keeper, now);
-        let next = keeper.join(joining(code), now).expect("joined");
+        let next = keeper
+            .join(joining(code), TransportKind::Network, now)
+            .expect("joined");
         assert!(next.device > forgotten.device);
     }
 
@@ -1195,7 +1351,12 @@ mod tests {
         };
         assert!(
             keeper
-                .admit(&proof(&someone), PROTOCOL, fingerprint())
+                .admit(
+                    &proof(&someone),
+                    PROTOCOL,
+                    fingerprint(),
+                    TransportKind::Network
+                )
                 .is_none()
         );
     }
@@ -1208,7 +1369,9 @@ mod tests {
         let mut keeper = Keeper::load(scratch.devices(), true);
         let now = Instant::now();
         let code = invited(&mut keeper, now);
-        keeper.join(joining(code), now).expect("joined");
+        keeper
+            .join(joining(code), TransportKind::Network, now)
+            .expect("joined");
         let mode = std::fs::metadata(scratch.devices())
             .expect("kept")
             .permissions()
