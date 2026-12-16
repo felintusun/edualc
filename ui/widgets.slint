@@ -232,6 +232,7 @@ export component Pressable inherits Rectangle {
     // Shown while the pointer rests on it, for a Pressable that shows less than its name.
     in property <string> tooltip;
     out property <bool> hovered: touch.has-hover;
+    out property <bool> focused: keys.has-focus;
     callback clicked;
     // The secondary button, for a menu of what else can be done with it.
     callback right-clicked;
@@ -271,11 +272,13 @@ export component Pressable inherits Rectangle {
         double: false;
     }
     @children
-    KeyPress {
+    keys := KeyPress {
         enabled: root.enabled && root.tab-stop;
         ring-radius: root.border-radius;
         pressed => { root.clicked(); }
     }
+    // Focused when asked (`focus()`).
+    forward-focus: keys;
 }
 
 // A button that is only an icon, its label as the tooltip.
@@ -285,6 +288,7 @@ export component IconButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <length> icon-size: Theme.icon;
     in property <color> tint: Theme.text-secondary;
+    out property <bool> focused: keys.has-focus;
     callback clicked;
     accessible-role: button;
     accessible-label: root.label;
@@ -317,11 +321,13 @@ export component IconButton inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
     }
-    KeyPress {
+    keys := KeyPress {
         enabled: root.enabled;
         ring-radius: root.border-radius;
         pressed => { root.clicked(); }
     }
+    // Focused when asked (`focus()`).
+    forward-focus: keys;
 }
 
 // A button with a label (and maybe an icon); `primary` for what is expected.

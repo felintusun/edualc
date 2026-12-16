@@ -106,6 +106,16 @@ export component CommentEditor inherits Rectangle {
 component SectionRow inherits HorizontalLayout {
     in property <PlanSection> section;
     in property <int> index;
+    // The editor kept or dropped its comment, taking the focus with it: the part's comment
+    // button takes it back.
+    property <bool> refocus;
+    property <bool> editing: root.section.editing;
+    changed editing => {
+        if !self.editing && self.refocus {
+            self.refocus = false;
+            comment-button.focus();
+        }
+    }
     spacing: Theme.space-s;
     VerticalLayout {
         horizontal-stretch: 1;
@@ -155,13 +165,19 @@ component SectionRow inherits HorizontalLayout {
         if root.section.editing: CommentEditor {
             text: root.section.comment;
             about: root.section.excerpt;
-            save(text) => { Prompt.set-comment(root.index, text); }
-            cancel => { Prompt.cancel-comment(); }
+            save(text) => {
+                root.refocus = true;
+                Prompt.set-comment(root.index, text);
+            }
+            cancel => {
+                root.refocus = true;
+                Prompt.cancel-comment();
+            }
         }
     }
     VerticalLayout {
         alignment: start;
-        IconButton {
+        comment-button := IconButton {
             icon: root.section.comment == "" ? @image-url("@lucide/message-square-plus.svg") : @image-url("@lucide/message-square-text.svg");
             label: (root.section.comment == "" ? "Comment on: " : "Edit the comment on: ") + root.section.excerpt;
             tint: root.section.comment == "" ? Theme.text-faint : Theme.accent;

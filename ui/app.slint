@@ -1554,6 +1554,7 @@ component EditArea inherits Rectangle {
     in property <bool> narrow: false;
     in property <bool> compact-menus: false;
     out property <string> preedit-text: input.preedit-text;
+    out property <bool> writing: input.has-focus;
     property <PermissionKind> mode: Session.mode;
     property <CjkChars> han-cjk: {
         language: Preferences.han-language == HanLanguage.japanese ? Cjk.japanese
@@ -2084,11 +2085,31 @@ component EditArea inherits Rectangle {
 
 // In place of the composer while a session another process runs is shown.
 // Before a session starts in a folder not trusted yet: what the folder would run there.
+// Makes a bar shown in the composer's place the writing area's home: `take` is called as the
+// bar comes, or as F6 asks for the area, while the focus waits for a home there.
+component WritingHome {
+    callback take;
+    property <int> wanted: Focus.wanted-serial;
+    changed wanted => { self.offer(); }
+    init => { self.offer(); }
+    function offer() {
+        if Focus.pending && Focus.wanted == FocusArea.writing && Prompt.kind == PromptKind.none {
+            Focus.pending = false;
+            root.take();
+        }
+    }
+}
+
 component TrustBar inherits Rectangle {
     border-radius: Theme.radius-l;
     border-width: 1px;
     border-color: Theme.warning;
     background: Theme.card;
+    // Bumped for the button that takes the focus, made inside its `if`.
+    property <int> home-serial;
+    WritingHome {
+        take => { root.home-serial += 1; }
+    }
     VerticalLayout {
         padding: Theme.space-m;
         spacing: Theme.space-s;
@@ -2158,18 +2179,23 @@ component TrustBar inherits Rectangle {
             alignment: LayoutAlignment.end;
             spacing: Theme.space-s;
             // The folder picker shows this window's machine, not wartend's.
-            if Nav.machine == "": other := TextButton {
-                text: "Open another folder";
-                init => {
+            if Nav.machine == "": TextButton {
+                property <int> home: root.home-serial;
+                changed home => { self.take(); }
+                init => { self.take(); }
+                function take() {
                     if Session.program == "agy" || Session.program == "Cursor CLI" {
                         self.focus();
                     }
                 }
+                text: "Open another folder";
                 clicked => { Sessions.browse-project(); }
             }
             // The focus comes here as the question shows, never to "Trust this folder": a stray
             // Enter never trusts an untrusted folder.
-            if Session.program == "Claude Code" || Session.program == "opencode": without := TextButton {
+            if Session.program == "Claude Code" || Session.program == "opencode": TextButton {
+                property <int> home: root.home-serial;
+                changed home => { self.focus(); }
                 text: "Start without its settings";
                 init => { self.focus(); }
                 clicked => { Session.start-without-folder-settings(); }
@@ -2190,6 +2216,9 @@ component ClaudeTrustBar inherits Rectangle {
     border-width: 1px;
     border-color: Theme.divider;
     background: Theme.card;
+    WritingHome {
+        take => { not-for-claude.focus(); }
+    }
     VerticalLayout {
         padding: Theme.space-m;
         spacing: Theme.space-s;
@@ -2213,7 +2242,7 @@ component ClaudeTrustBar inherits Rectangle {
             flex-wrap: FlexboxLayoutWrap.wrap;
             alignment: LayoutAlignment.end;
             spacing: Theme.space-s;
-            TextButton {
+            not-for-claude := TextButton {
                 text: "Not for this folder";
                 clicked => { Session.not-for-claude-code(); }
             }
@@ -2803,6 +2832,9 @@ component SignInChoiceBar inherits Rectangle {
     border-width: 1px;
     border-color: Theme.control-border;
     background: Theme.card;
+    WritingHome {
+        take => { own-sign-in.focus(); }
+    }
     VerticalLayout {
         padding: Theme.space-m;
         spacing: Theme.space-s;
@@ -2827,7 +2859,7 @@ component SignInChoiceBar inherits Rectangle {
             flex-wrap: FlexboxLayoutWrap.wrap;
             alignment: LayoutAlignment.start;
             spacing: Theme.space-s;
-            TextButton {
+            own-sign-in := TextButton {
                 text: "Your sign-in";
                 primary: true;
                 clicked => { Sessions.continue-with(SignInWith.account); }
@@ -2850,6 +2882,9 @@ component SignInBar inherits Rectangle {
     border-width: 1px;
     border-color: Theme.warning;
     background: Theme.card;
+    WritingHome {
+        take => { try-again.focus(); }
+    }
     VerticalLayout {
         padding: Theme.space-m;
         spacing: Theme.space-s;
@@ -2906,7 +2941,7 @@ component SignInBar inherits Rectangle {
                 text: "Not now";
                 clicked => { Session.dismiss-sign-in(); }
             }
-            TextButton {
+            try-again := TextButton {
                 text: "Try again";
                 primary: true;
                 clicked => { Session.try-sign-in-again(); }
@@ -2921,6 +2956,17 @@ component WatchBar inherits Rectangle {
     border-width: 1px;
     border-color: Theme.divider;
     background: Theme.card;
+    // Going to its window starts nothing, so the focus goes there rather than to the copy.
+    property <int> home-serial;
+    WritingHome {
+        take => {
+            if Session.can-go-to-window {
+                root.home-serial += 1;
+            } else {
+                continue-here.focus();
+            }
+        }
+    }
     VerticalLayout {
         padding: Theme.space-m;
         spacing: Theme.space-s;
@@ -2945,14 +2991,23 @@ component WatchBar inherits Rectangle {
             alignment: LayoutAlignment.end;
             spacing: Theme.space-s;
             if Session.can-go-to-window: TextButton {
+                property <int> home: root.home-serial;
+                changed home => { self.focus(); }
+                // Made after the bar asked for it.
+                init => {
+                    if root.home-serial > 0 {
+                        self.focus();
+                    }
+                }
                 text: "Go to its window";
                 has-icon: true;
                 icon: @image-url("@lucide/app-window.svg");
                 clicked => { Session.go-to-window(); }
             }
-            TextButton {
+            continue-here := TextButton {
                 text: "Continue here as a copy";
                 enabled: Session.can-fork;
+                focusable-when-disabled: true;
                 primary: Session.can-fork;
                 label: Session.can-fork ? "Continue here as a copy" : Session.agent-name + " sessions can't be copied";
                 has-icon: true;
@@ -2997,7 +3052,31 @@ export component AppWindow inherits Window {
     }
 
     property <int> focus-serial: Composer.focus-serial;
-    changed focus-serial => { composer.focus-end(); }
+    changed focus-serial => { root.focus-writing(); }
+
+    // Brings the focus to the composer, or where it is hidden (made taller, a watched session, a
+    // folder not yet trusted) to what the writing area shows in its place. A hidden item loses
+    // the focus at the next key, which leaves the window's shortcuts nothing to hear them.
+    function focus-writing() {
+        if Nav.view != PlaceView.session {
+            return;
+        }
+        if composer.visible {
+            composer.focus-end();
+        } else {
+            root.go-to(FocusArea.writing);
+        }
+    }
+
+    // Brings the focus back to the area's home once what had it is gone: a dialog or panel
+    // closed with what was focused in it.
+    function focus-home() {
+        if Nav.view == PlaceView.session {
+            root.focus-writing();
+        } else {
+            root.go-to(FocusArea.page);
+        }
+    }
 
     property <bool> switcher-open;
     property <bool> new-project-open;
@@ -3067,6 +3146,18 @@ export component AppWindow inherits Window {
     changed width => { self.update-breakpoints(); }
     changed rem-unit => { self.update-breakpoints(); }
     property <bool> modal-open: Lightbox.open || Preferences.open || (MarkdownPreview.open && MarkdownPreview.layout != PreviewLayout.docked) || Usage.open || Theme.picker-open || Nav.needs-you-open || root.new-project-open || root.open-folder-open || root.switcher-open || Sessions.new-session-dialog || Sessions.api-key-dialog || Sessions.cleanup-dialog || Sessions.delete-title != "";
+    // What had the focus in a dialog or panel goes with it.
+    changed modal-open => {
+        if !self.modal-open {
+            root.focus-home();
+        }
+    }
+    property <bool> changes-open: Changes.open;
+    changed changes-open => {
+        if !self.changes-open {
+            root.focus-home();
+        }
+    }
     property <int> switcher-serial: Nav.switcher-serial;
     property <int> new-project-serial: Nav.new-project-serial;
     property <PlaceView> current-view: Nav.view;
@@ -3726,6 +3817,8 @@ export component AppWindow inherits Window {
                         }
                     }
                     transcript := ListView {
+                        // Covered by the plan or the changes, its controls are out of Tab's way.
+                        visible: !Changes.open && !(Prompt.kind == PromptKind.plan && Prompt.reviewing);
                         // Follow new output only while the end is in view, so reading back
                         // isn't interrupted. Opening a session starts at the end.
                         property <bool> follow: true;
@@ -4129,10 +4222,17 @@ export component AppWindow inherits Window {
                     tallest-dragged: column.height * 80%;
                     narrow: root.tight;
                     compact-menus: root.compact-menus;
-                    // Back from being made taller: the writing goes on here.
+                    // Back from being made taller: the writing goes on here. Hidden while it
+                    // has the focus (made taller, the session now only watched), what takes its
+                    // place takes it. Its session may have been left meanwhile, and a page
+                    // shown takes the focus itself.
                     changed visible => {
-                        if self.visible {
-                            self.focus-end();
+                        if Nav.view == PlaceView.session {
+                            if self.visible {
+                                self.focus-end();
+                            } else if self.writing {
+                                root.go-to(FocusArea.writing);
+                            }
                         }
                     }
                 }

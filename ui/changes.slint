@@ -129,6 +129,17 @@ component DiffRowView inherits VerticalLayout {
     in property <DiffRow> diff-line;
     in property <int> index;
     in property <length> number-width;
+    // The editor kept or dropped its comment, taking the focus with it: the line's comment
+    // button, made inside its `if`, takes it back.
+    property <bool> refocus;
+    property <int> refocus-serial;
+    property <bool> editing: root.diff-line.editing;
+    changed editing => {
+        if !self.editing && self.refocus {
+            self.refocus = false;
+            self.refocus-serial += 1;
+        }
+    }
     band := Rectangle {
         background: root.diff-line.kind == DiffRowKind.added ? Theme.added
             : root.diff-line.kind == DiffRowKind.removed ? Theme.removed
@@ -174,6 +185,8 @@ component DiffRowView inherits VerticalLayout {
                 alignment: start;
                 width: 22px;
                 if root.diff-line.kind != DiffRowKind.gap: IconButton {
+                    property <int> refocus: root.refocus-serial;
+                    changed refocus => { self.focus(); }
                     icon: root.diff-line.comment == "" ? @image-url("@lucide/message-square-plus.svg") : @image-url("@lucide/message-square-text.svg");
                     label: (root.diff-line.comment == "" ? "Comment on line " : "Edit the comment on line ") + (root.diff-line.new != "" ? root.diff-line.new : root.diff-line.old);
                     tint: root.diff-line.comment == "" ? Theme.text-tertiary : Theme.accent;
@@ -218,8 +231,14 @@ component DiffRowView inherits VerticalLayout {
     if root.diff-line.editing: CommentEditor {
         text: root.diff-line.comment;
         about: root.diff-line.text;
-        save(text) => { Changes.set-comment(root.index, text); }
-        cancel => { Changes.cancel-comment(); }
+        save(text) => {
+            root.refocus = true;
+            Changes.set-comment(root.index, text);
+        }
+        cancel => {
+            root.refocus = true;
+            Changes.cancel-comment();
+        }
     }
 }
 
