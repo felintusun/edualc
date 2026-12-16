@@ -422,6 +422,7 @@ impl ToSlint for present::PlaceView {
             Self::Start => slint_ui::PlaceView::Start,
             Self::Project => slint_ui::PlaceView::Project,
             Self::Session => slint_ui::PlaceView::Session,
+            Self::Machines => slint_ui::PlaceView::Machines,
         }
     }
 }
@@ -1076,6 +1077,38 @@ impl ToSlint for present::PreviewLockViolation {
         slint_ui::PreviewLockViolation {
             excerpt: self.excerpt.to_slint(images),
             source: self.source.to_slint(images),
+        }
+    }
+}
+
+impl ToSlint for present::MachineRow {
+    type Slint = slint_ui::MachineRow;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::MachineRow {
+            name: self.name.to_slint(images),
+            detail: self.detail.to_slint(images),
+            is_local: self.is_local.to_slint(images),
+            current: self.current.to_slint(images),
+        }
+    }
+}
+
+impl ToSlint for present::FoundBluetoothRow {
+    type Slint = slint_ui::FoundBluetoothRow;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::FoundBluetoothRow {
+            name: self.name.to_slint(images),
+            address: self.address.to_slint(images),
+        }
+    }
+}
+
+impl ToSlint for present::InviteAddressRow {
+    type Slint = slint_ui::InviteAddressRow;
+    fn to_slint(&self, images: &Drawing) -> Self::Slint {
+        slint_ui::InviteAddressRow {
+            kind: self.kind.to_slint(images),
+            address: self.address.to_slint(images),
         }
     }
 }
@@ -2189,21 +2222,6 @@ pub(super) fn apply_preferences(
     if old.is_none_or(|old| old.can_open_config != new.can_open_config) {
         global.set_can_open_config(new.can_open_config.to_slint(images));
     }
-    if old.is_none_or(|old| old.devices_loading != new.devices_loading) {
-        global.set_devices_loading(new.devices_loading.to_slint(images));
-    }
-    match old {
-        Some(old) if old.devices != new.devices => {
-            if let Some(model) = resync(&global.get_devices(), &old.devices, &new.devices, images) {
-                global.set_devices(model);
-            }
-        }
-        Some(_) => {}
-        None => global.set_devices(new.devices.to_slint(images)),
-    }
-    if old.is_none_or(|old| old.devices_note != new.devices_note) {
-        global.set_devices_note(new.devices_note.to_slint(images));
-    }
     match old {
         Some(old) if old.program_defaults != new.program_defaults => {
             if let Some(model) = resync(
@@ -2263,5 +2281,116 @@ pub(super) fn apply_usage(
     }
     if old.is_none_or(|old| old.active_tab != new.active_tab) {
         global.set_active_tab(new.active_tab.to_slint(images));
+    }
+}
+
+/// Brings the `Machines` global in line with `new`, setting what differs from `old` (all,
+/// for none).
+pub(super) fn apply_machines(
+    window: &AppWindow,
+    old: Option<&present::Machines>,
+    new: &present::Machines,
+    images: &Drawing,
+) {
+    let global = window.global::<slint_ui::Machines>();
+    if old.is_none_or(|old| old.local_name != new.local_name) {
+        global.set_local_name(new.local_name.to_slint(images));
+    }
+    if old.is_none_or(|old| old.can_switch != new.can_switch) {
+        global.set_can_switch(new.can_switch.to_slint(images));
+    }
+    if old.is_none_or(|old| old.is_local != new.is_local) {
+        global.set_is_local(new.is_local.to_slint(images));
+    }
+    match old {
+        Some(old) if old.servers != new.servers => {
+            if let Some(model) = resync(&global.get_servers(), &old.servers, &new.servers, images) {
+                global.set_servers(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_servers(new.servers.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.busy != new.busy) {
+        global.set_busy(new.busy.to_slint(images));
+    }
+    if old.is_none_or(|old| old.note != new.note) {
+        global.set_note(new.note.to_slint(images));
+    }
+    if old.is_none_or(|old| old.bluetooth_supported != new.bluetooth_supported) {
+        global.set_bluetooth_supported(new.bluetooth_supported.to_slint(images));
+    }
+    if old.is_none_or(|old| old.can_open_bluetooth_settings != new.can_open_bluetooth_settings) {
+        global.set_can_open_bluetooth_settings(new.can_open_bluetooth_settings.to_slint(images));
+    }
+    if old.is_none_or(|old| old.scanning_bluetooth != new.scanning_bluetooth) {
+        global.set_scanning_bluetooth(new.scanning_bluetooth.to_slint(images));
+    }
+    match old {
+        Some(old) if old.found_bluetooth != new.found_bluetooth => {
+            if let Some(model) = resync(
+                &global.get_found_bluetooth(),
+                &old.found_bluetooth,
+                &new.found_bluetooth,
+                images,
+            ) {
+                global.set_found_bluetooth(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_found_bluetooth(new.found_bluetooth.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.bluetooth_note != new.bluetooth_note) {
+        global.set_bluetooth_note(new.bluetooth_note.to_slint(images));
+    }
+    if old.is_none_or(|old| old.pair_error != new.pair_error) {
+        global.set_pair_error(new.pair_error.to_slint(images));
+    }
+    if old.is_none_or(|old| old.devices_loading != new.devices_loading) {
+        global.set_devices_loading(new.devices_loading.to_slint(images));
+    }
+    match old {
+        Some(old) if old.devices != new.devices => {
+            if let Some(model) = resync(&global.get_devices(), &old.devices, &new.devices, images) {
+                global.set_devices(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_devices(new.devices.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.devices_note != new.devices_note) {
+        global.set_devices_note(new.devices_note.to_slint(images));
+    }
+    if old.is_none_or(|old| old.inviting != new.inviting) {
+        global.set_inviting(new.inviting.to_slint(images));
+    }
+    if old.is_none_or(|old| old.invite_short != new.invite_short) {
+        global.set_invite_short(new.invite_short.to_slint(images));
+    }
+    if old.is_none_or(|old| old.invite_countdown != new.invite_countdown) {
+        global.set_invite_countdown(new.invite_countdown.to_slint(images));
+    }
+    match old {
+        Some(old) if old.invite_addresses != new.invite_addresses => {
+            if let Some(model) = resync(
+                &global.get_invite_addresses(),
+                &old.invite_addresses,
+                &new.invite_addresses,
+                images,
+            ) {
+                global.set_invite_addresses(model);
+            }
+        }
+        Some(_) => {}
+        None => global.set_invite_addresses(new.invite_addresses.to_slint(images)),
+    }
+    if old.is_none_or(|old| old.invite_qr != new.invite_qr) {
+        global.set_invite_qr(new.invite_qr.to_slint(images));
+    }
+    if old.is_none_or(|old| old.invite_note != new.invite_note) {
+        global.set_invite_note(new.invite_note.to_slint(images));
+    }
+    if old.is_none_or(|old| old.invite_joined != new.invite_joined) {
+        global.set_invite_joined(new.invite_joined.to_slint(images));
     }
 }

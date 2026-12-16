@@ -5,7 +5,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Motion, Theme } from "theme.slint";
 import { DoctorRow, FocusArea, HanLanguage, PeerMessages, Program, SendKey, SignInState } from "types.slint";
-import { Focus, Nav, Preferences, Session } from "state.slint";
+import { Focus, Machines, Nav, Preferences, Session } from "state.slint";
 import { AreaFence, Caption, Field, Icon, IconButton, MenuButton, Pressable, Small, TextButton, Title } from "widgets.slint";
 
 // One of a dialog's choices (used by New session, Model picker, and Cleanup dialogs in app.slint).
@@ -296,9 +296,6 @@ export component SettingsPanel inherits Rectangle {
         }
         if tab == SettingsTab.doctor {
             Preferences.load-doctor();
-        }
-        if tab == SettingsTab.daemon {
-            Preferences.load-devices();
         }
     }
 
@@ -1189,25 +1186,18 @@ export component SettingsPanel inherits Rectangle {
                             }
                         }
                         SettingsGroup {
-                            heading: "Devices";
-                            for device[index] in Preferences.devices: VerticalLayout {
-                                if index > 0: RowDivider {}
-                                SettingRow {
-                                    title: device.name;
-                                    detail: device.detail;
-                                    TextButton {
-                                        text: "Forget";
-                                        danger: true;
-                                        horizontal-stretch: 0;
-                                        label: "Forget " + device.name;
-                                        clicked => { Preferences.forget-device(index); }
+                            heading: "Devices and pairing";
+                            SettingRow {
+                                title: "Paired machines and devices";
+                                detail: "Switch between wartends, pair another computer, or pair a phone with this machine.";
+                                TextButton {
+                                    text: "Open Machines";
+                                    horizontal-stretch: 0;
+                                    clicked => {
+                                        root.close();
+                                        Machines.open();
                                     }
                                 }
-                            }
-                            if Preferences.devices.length == 0 || Preferences.devices-note != "": WideSettingRow {
-                                detail: Preferences.devices-loading ? "Looking…"
-                                    : Preferences.devices-note != "" ? Preferences.devices-note
-                                    : "None paired. Run wartend --pair on this machine to pair one.";
                             }
                         }
                     }

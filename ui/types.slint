@@ -422,7 +422,7 @@ export struct LineBreak {
 }
 
 // Which shell level the window currently shows.
-export enum PlaceView { start, project, session }
+export enum PlaceView { start, project, session, machines }
 
 // How the user answered a waiting tool approval from the "need you" popover.
 export enum ApprovalDecision { allow-once, allow-always, reject }
@@ -575,4 +575,24 @@ export struct PreviewOutlineItem {
 export struct PreviewLockViolation {
     excerpt: string,
     source: string,
+}
+
+// A wartend this window knows: this machine's, or one paired with it.
+export struct MachineRow {
+    name: string,
+    detail: string,
+    is-local: bool,
+    current: bool,
+}
+
+// A machine paired with this one in OS Bluetooth settings that offers wartend's service.
+export struct FoundBluetoothRow {
+    name: string,
+    address: string,
+}
+
+// One address a device can reach this machine's wartend at, carrying the join code.
+export struct InviteAddressRow {
+    kind: string,
+    address: string,
 }

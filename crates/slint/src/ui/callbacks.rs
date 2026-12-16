@@ -10,9 +10,9 @@ use crate::app::{Action, Event, PermissionMode, SessionTarget};
 use crate::cjk::CjkLanguage;
 use crate::generated::{
     AppWindow, Appearance, ApprovalDecision, ChangeLayout, ChangeScope, Changes, Clipboard,
-    Composer, Focus, HanLanguage, LineBreak, Look, MarkdownPreview, Nav, Peek, PeerMessages,
-    Preferences, PreviewAnnotationKind, PreviewLayout, PreviewMode, Program, ProjectSort, Prompt,
-    SendKey, Session, Sessions, Side, SignInWith, Theme, Transcript, Usage,
+    Composer, Focus, HanLanguage, LineBreak, Look, Machines, MarkdownPreview, Nav, Peek,
+    PeerMessages, Preferences, PreviewAnnotationKind, PreviewLayout, PreviewMode, Program,
+    ProjectSort, Prompt, SendKey, Session, Sessions, Side, SignInWith, Theme, Transcript, Usage,
 };
 use crate::ids::{RequestId, SessionId};
 use crate::ipc::HostedId;
@@ -334,13 +334,40 @@ pub(crate) fn wire(window: &AppWindow, events: &Sender<Event>) {
         .on_open_config(actions.on(|| Action::OpenConfig));
     window
         .global::<Preferences>()
-        .on_load_devices(actions.on(|| Action::LoadDevices));
-    window
-        .global::<Preferences>()
-        .on_forget_device(actions.on_index(Action::ForgetDevice));
-    window
-        .global::<Preferences>()
         .on_shut_down(actions.on(|| Action::ShutDown));
+
+    let machines = window.global::<Machines>();
+    machines.on_open(actions.on(|| Action::OpenMachines));
+    machines.on_connect(actions.on_text(Action::ConnectMachine));
+    machines.on_connect_local(actions.on(|| Action::ConnectLocalMachine));
+    machines.on_rename_server({
+        let actions = actions.clone();
+        move |from, to| {
+            actions.send(Action::RenameMachine {
+                from: from.into(),
+                to: to.into(),
+            });
+        }
+    });
+    machines.on_forget_server(actions.on_text(Action::ForgetMachine));
+    machines.on_scan_bluetooth(actions.on(|| Action::ScanBluetooth));
+    machines.on_open_bluetooth_settings(actions.on(|| Action::OpenBluetoothSettings));
+    machines.on_pair_machine({
+        let actions = actions.clone();
+        move |target, code, name| {
+            actions.send(Action::PairMachine {
+                target: target.into(),
+                code: code.into(),
+                name: name.into(),
+            });
+        }
+    });
+    machines.on_load_devices(actions.on(|| Action::LoadDevices));
+    machines.on_forget_device(actions.on_index(Action::ForgetDevice));
+    machines.on_request_invite(actions.on(|| Action::RequestInvite));
+    machines.on_clear_invite(actions.on(|| Action::ClearInvite));
+    machines.on_copy_address(actions.on_text(Action::CopyAddress));
+    machines.on_refresh(actions.on(|| Action::RefreshMachines));
     window.global::<Preferences>().on_choose_han_language({
         let actions = actions.clone();
         move |language| {

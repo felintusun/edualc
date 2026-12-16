@@ -3,6 +3,7 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+mod machines;
 #[cfg(target_os = "macos")]
 mod macos;
 mod stt;
@@ -87,6 +88,13 @@ impl Desk {
             Seat::RemoveSpeechModel(model) => {
                 spawn_speech_model_task(model, SpeechModelAction::Remove, self.events.clone());
             }
+            Seat::ScanBluetooth => machines::scan_bluetooth(self.events.clone()),
+            Seat::PairMachine { target, code, name } => {
+                machines::pair_machine(target, code, name, self.events.clone());
+            }
+            Seat::ResolveInvite { served, invited } => {
+                machines::resolve_invite(served, invited, self.events.clone());
+            }
             other @ (Seat::OpenUrl(_)
             | Seat::Notify { .. }
             | Seat::PasteImage
@@ -94,7 +102,11 @@ impl Desk {
             | Seat::FocusWindowOf { .. }
             | Seat::OpenFolder(_)
             | Seat::OpenInEditor { .. }
-            | Seat::KeepSetting(_)) => {
+            | Seat::KeepSetting(_)
+            | Seat::LoadMachines
+            | Seat::RenameMachine { .. }
+            | Seat::ForgetMachine(_)
+            | Seat::OpenBluetoothSettings) => {
                 if self.orders.send(other).is_err() {
                     tracing::warn!("the window's desktop thread is gone");
                 }
@@ -116,7 +128,7 @@ fn serve(taken: &mpsc::Receiver<Seat>, events: &async_channel::Sender<Event>) {
     };
     platform::init();
     while let Ok(seat) = taken.recv() {
-        if let Some(event) = runtime.block_on(done(seat))
+        if let Some(event) = runtime.block_on(done(seat, events))
             && events.send_blocking(event).is_err()
         {
             return;
@@ -125,7 +137,7 @@ fn serve(taken: &mpsc::Receiver<Seat>, events: &async_channel::Sender<Event>) {
 }
 
 /// Does `seat`; returns what the app is told of it.
-async fn done(seat: Seat) -> Option<Event> {
+async fn done(seat: Seat, events: &async_channel::Sender<Event>) -> Option<Event> {
     match seat {
         Seat::OpenUrl(link) => open_url(&link).await.err().map(Event::SeatFailed),
         Seat::Notify { summary, body } => {
@@ -155,13 +167,31 @@ async fn done(seat: Seat) -> Option<Event> {
         Seat::KeepSetting(change) => crate::settings::change(change)
             .err()
             .map(|error| Event::SettingsNotKept(error.to_string())),
+        Seat::LoadMachines => {
+            machines::load_machines(events);
+            None
+        }
+        Seat::RenameMachine { from, to } => {
+            machines::rename_machine(&from, &to, events);
+            None
+        }
+        Seat::ForgetMachine(name) => {
+            machines::forget_machine(&name, events);
+            None
+        }
+        Seat::OpenBluetoothSettings => machines::open_bluetooth_settings()
+            .err()
+            .map(Event::SeatFailed),
         Seat::Speak { .. }
         | Seat::StopSpeaking
         | Seat::StartDictation { .. }
         | Seat::StopDictation { .. }
         | Seat::CancelDictation
         | Seat::DownloadSpeechModel(_)
-        | Seat::RemoveSpeechModel(_) => None,
+        | Seat::RemoveSpeechModel(_)
+        | Seat::ScanBluetooth
+        | Seat::PairMachine { .. }
+        | Seat::ResolveInvite { .. } => None,
     }
 }
 

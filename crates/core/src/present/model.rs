@@ -315,6 +315,7 @@ pub enum PlaceView {
     Start,
     Project,
     Session,
+    Machines,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -738,6 +739,26 @@ pub struct PreviewLockViolation {
     pub source: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MachineRow {
+    pub name: String,
+    pub detail: String,
+    pub is_local: bool,
+    pub current: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FoundBluetoothRow {
+    pub name: String,
+    pub address: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InviteAddressRow {
+    pub kind: String,
+    pub address: String,
+}
+
 /// The `Session` global's state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Session {
@@ -1004,9 +1025,6 @@ pub struct Preferences {
     pub doctor_stt: Vec<DoctorRow>,
     pub doctor_files: Vec<DoctorRow>,
     pub can_open_config: bool,
-    pub devices_loading: bool,
-    pub devices: Vec<DeviceRow>,
-    pub devices_note: String,
     pub program_defaults: Vec<ProgramDefaultRow>,
 }
 
@@ -1020,4 +1038,31 @@ pub struct Usage {
     pub sections: Vec<StatSection>,
     pub tabs: Vec<UsageTab>,
     pub active_tab: i32,
+}
+
+/// The `Machines` global's state.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Machines {
+    pub local_name: String,
+    pub can_switch: bool,
+    pub is_local: bool,
+    pub servers: Vec<MachineRow>,
+    pub busy: bool,
+    pub note: String,
+    pub bluetooth_supported: bool,
+    pub can_open_bluetooth_settings: bool,
+    pub scanning_bluetooth: bool,
+    pub found_bluetooth: Vec<FoundBluetoothRow>,
+    pub bluetooth_note: String,
+    pub pair_error: String,
+    pub devices_loading: bool,
+    pub devices: Vec<DeviceRow>,
+    pub devices_note: String,
+    pub inviting: bool,
+    pub invite_short: String,
+    pub invite_countdown: String,
+    pub invite_addresses: Vec<InviteAddressRow>,
+    pub invite_qr: Image,
+    pub invite_note: String,
+    pub invite_joined: String,
 }

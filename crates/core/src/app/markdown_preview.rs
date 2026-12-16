@@ -185,7 +185,7 @@ impl<F: Frontend> App<F> {
             } => {
                 let root = match &self.location {
                     Location::Session(cwd) | Location::Project(cwd) => cwd.clone(),
-                    Location::Start => std::path::PathBuf::new(),
+                    Location::Start | Location::Machines => std::path::PathBuf::new(),
                 };
                 let display_path = display_relative(
                     &path,

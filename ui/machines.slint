@@ -1,0 +1,818 @@
+// The Machines page: which wartend this window shows, pairing with another machine, and
+// (on wartend's own machine) the devices paired with it and "Pair a device".
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DeviceRow, FocusArea, FoundBluetoothRow, InviteAddressRow, MachineRow } from "types.slint";
+import { Focus, Machines, Nav } from "state.slint";
+import { AreaFence, Caption, Field, Icon, IconButton, Pressable, Small, TextButton, Title } from "widgets.slint";
+
+component SectionCard inherits Rectangle {
+    in property <string> heading;
+    in property <string> subtitle;
+    in property <bool> accented;
+    VerticalLayout {
+        spacing: Theme.space-s;
+        VerticalLayout {
+            spacing: 2px;
+            Text {
+                text: root.heading;
+                color: Theme.text;
+                font-size: 1rem * Theme.message;
+                font-weight: 600;
+            }
+            if root.subtitle != "": Caption {
+                text: root.subtitle;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle {
+            background: Theme.card;
+            border-radius: Theme.radius-l;
+            border-width: 1px;
+            border-color: root.accented ? Theme.accent : Theme.divider;
+            clip: true;
+            VerticalLayout {
+                @children
+            }
+        }
+    }
+}
+
+component CardDivider inherits Rectangle {
+    height: 1px;
+    background: Theme.divider;
+}
+
+export component MachinesPage inherits Rectangle {
+    property <bool> narrow: self.width < 40rem;
+    property <length> page-padding: root.narrow ? Theme.space-m : Theme.space-xl;
+
+    // Inline row actions on "This window shows".
+    property <string> renaming-server;
+    property <string> rename-draft;
+    property <string> forgetting-server;
+
+    // Inline confirmation on "Devices that reach this machine".
+    property <int> forgetting-device: -1;
+
+    // "Pair with another machine" form state.
+    property <bool> pairing-open;
+    property <string> pair-target;
+    property <string> pair-code;
+    property <string> pair-name;
+    property <string> auto-name;
+
+    property <int> wanted: Focus.wanted-serial;
+    property <int> focus-page: Nav.page-focus-serial;
+    changed wanted => { self.take-wanted(); }
+    changed focus-page => { page-home.focus(); }
+    init => { page-home.focus(); }
+
+    function take-wanted() {
+        if Focus.pending && Focus.wanted == FocusArea.page {
+            Focus.pending = false;
+            page-home.focus();
+        }
+    }
+
+    function open-pair-form() {
+        root.pairing-open = true;
+        root.pair-target = "";
+        root.pair-code = "";
+        root.pair-name = "";
+        root.auto-name = "";
+        root.renaming-server = "";
+        root.forgetting-server = "";
+        if Machines.bluetooth-supported {
+            Machines.scan-bluetooth();
+        }
+    }
+
+    function submit-pair() {
+        if !Machines.busy && root.pair-target != "" {
+            Machines.pair-machine(root.pair-target, root.pair-code, root.pair-name);
+        }
+    }
+
+    background: Theme.surface;
+
+    VerticalLayout {
+        page-start := AreaFence {
+            area: FocusArea.page;
+            crossed => {
+                if !Focus.going-round {
+                    Focus.going-round = true;
+                    page-end.focus();
+                    Focus.step(false);
+                }
+            }
+        }
+        // Safe non-activating focus landing spot when F6 or opening the page moves focus here.
+        page-home := FocusScope {
+            height: 0px;
+            focus-on-click: false;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: always-off;
+            HorizontalLayout {
+                padding: root.page-padding;
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    width: min(max(0px, root.width - 2 * root.page-padding), 820px);
+                    spacing: Theme.space-xl;
+                    alignment: start;
+
+                    // Page header.
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        Icon {
+                            source: @image-url("@lucide/server.svg");
+                            tint: Theme.accent;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Title {
+                            text: "Machines";
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                        }
+                        IconButton {
+                            icon: @image-url("@lucide/refresh-cw.svg");
+                            label: "Refresh";
+                            enabled: !Machines.busy;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { Machines.refresh(); }
+                        }
+                    }
+
+                    // ── Section 1: This window shows ────────────────────────────────────────
+                    if Machines.can-switch: VerticalLayout {
+                        spacing: Theme.space-m;
+                        SectionCard {
+                            heading: "This window shows";
+                            subtitle: "One wartend at a time. Switching connects this window to another machine without restarting.";
+                            for server[index] in Machines.servers: VerticalLayout {
+                                if index > 0: CardDivider {}
+                                VerticalLayout {
+                                    padding: Theme.space-m;
+                                    spacing: Theme.space-s;
+                                    HorizontalLayout {
+                                        spacing: Theme.space-m;
+                                        // Active dot (filled accent when shown now, outlined otherwise).
+                                        Rectangle {
+                                            width: 10px;
+                                            height: 10px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: 5px;
+                                            background: server.current ? Theme.accent : transparent;
+                                            border-width: server.current ? 0px : 1.5px;
+                                            border-color: Theme.text-faint;
+                                        }
+                                        // Name + detail, or inline rename field.
+                                        if root.renaming-server != server.name: VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            min-width: 0px;
+                                            spacing: 2px;
+                                            Text {
+                                                text: server.name;
+                                                color: Theme.text;
+                                                font-weight: server.current ? 600 : 500;
+                                                overflow: elide;
+                                                min-width: 0px;
+                                            }
+                                            if server.detail != "": Caption {
+                                                text: server.detail;
+                                                wrap: word-wrap;
+                                                min-width: 0px;
+                                            }
+                                        }
+                                        if root.renaming-server == server.name: HorizontalLayout {
+                                            horizontal-stretch: 1;
+                                            min-width: 0px;
+                                            spacing: Theme.space-s;
+                                            Field {
+                                                horizontal-stretch: 1;
+                                                min-width: 120px;
+                                                placeholder: "Machine name";
+                                                text <=> root.rename-draft;
+                                                init => { self.focus(); }
+                                                accepted(text) => {
+                                                    if text != "" {
+                                                        Machines.rename-server(server.name, text);
+                                                        root.renaming-server = "";
+                                                    }
+                                                }
+                                            }
+                                            TextButton {
+                                                text: "Save";
+                                                primary: true;
+                                                enabled: root.rename-draft != "";
+                                                horizontal-stretch: 0;
+                                                y: (parent.height - self.height) / 2;
+                                                clicked => {
+                                                    Machines.rename-server(server.name, root.rename-draft);
+                                                    root.renaming-server = "";
+                                                }
+                                            }
+                                            TextButton {
+                                                text: "Cancel";
+                                                horizontal-stretch: 0;
+                                                y: (parent.height - self.height) / 2;
+                                                clicked => { root.renaming-server = ""; }
+                                            }
+                                        }
+                                        // Row actions (when not renaming).
+                                        if root.renaming-server != server.name: HorizontalLayout {
+                                            spacing: Theme.space-xs;
+                                            horizontal-stretch: 0;
+                                            if server.current: Small {
+                                                text: "shown now";
+                                                color: Theme.accent;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                            }
+                                            if !server.current: TextButton {
+                                                text: Machines.busy ? "Connecting…" : "Connect";
+                                                enabled: !Machines.busy;
+                                                horizontal-stretch: 0;
+                                                y: (parent.height - self.height) / 2;
+                                                clicked => {
+                                                    root.forgetting-server = "";
+                                                    if server.is-local {
+                                                        Machines.connect-local();
+                                                    } else {
+                                                        Machines.connect(server.name);
+                                                    }
+                                                }
+                                            }
+                                            if !server.is-local: IconButton {
+                                                icon: @image-url("@lucide/pencil.svg");
+                                                icon-size: Theme.icon-small;
+                                                label: "Rename " + server.name;
+                                                enabled: !Machines.busy;
+                                                y: (parent.height - self.height) / 2;
+                                                clicked => {
+                                                    root.forgetting-server = "";
+                                                    root.rename-draft = server.name;
+                                                    root.renaming-server = server.name;
+                                                }
+                                            }
+                                            if !server.is-local: IconButton {
+                                                icon: @image-url("@lucide/trash.svg");
+                                                icon-size: Theme.icon-small;
+                                                label: "Forget " + server.name;
+                                                tint: Theme.danger-text;
+                                                enabled: !Machines.busy;
+                                                y: (parent.height - self.height) / 2;
+                                                clicked => {
+                                                    root.renaming-server = "";
+                                                    root.forgetting-server = root.forgetting-server == server.name ? "" : server.name;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    // Inline forget confirmation for paired wartends.
+                                    if root.forgetting-server == server.name && !server.is-local: Rectangle {
+                                        background: Theme.surface-raised;
+                                        border-radius: Theme.radius-m;
+                                        border-width: 1px;
+                                        border-color: Theme.danger;
+                                        VerticalLayout {
+                                            padding: Theme.space-s;
+                                            spacing: Theme.space-s;
+                                            Small {
+                                                text: "Removes this pairing and its token from this machine. This device stays listed on " + server.name + " until you forget it there too.";
+                                                color: Theme.text-secondary;
+                                                wrap: word-wrap;
+                                            }
+                                            HorizontalLayout {
+                                                alignment: end;
+                                                spacing: Theme.space-s;
+                                                TextButton {
+                                                    text: "Cancel";
+                                                    clicked => { root.forgetting-server = ""; }
+                                                }
+                                                TextButton {
+                                                    text: "Forget " + server.name;
+                                                    danger: true;
+                                                    clicked => {
+                                                        Machines.forget-server(server.name);
+                                                        root.forgetting-server = "";
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if Machines.note != "": Small {
+                            text: Machines.note;
+                            color: Theme.danger-text;
+                            wrap: word-wrap;
+                        }
+
+                        // "Pair with another machine" trigger or expanded form.
+                        if !root.pairing-open: HorizontalLayout {
+                            alignment: start;
+                            TextButton {
+                                text: "Pair with another machine";
+                                has-icon: true;
+                                icon: @image-url("@lucide/plus.svg");
+                                enabled: !Machines.busy;
+                                horizontal-stretch: 0;
+                                clicked => { root.open-pair-form(); }
+                            }
+                        }
+
+                        if root.pairing-open: Rectangle {
+                            background: Theme.card;
+                            border-radius: Theme.radius-l;
+                            border-width: 1px;
+                            border-color: Theme.divider;
+                            VerticalLayout {
+                                padding: Theme.space-l;
+                                spacing: Theme.space-m;
+                                HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Text {
+                                        text: "Pair with another machine";
+                                        color: Theme.text;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    IconButton {
+                                        icon: @image-url("@lucide/x.svg");
+                                        label: "Close";
+                                        clicked => { root.pairing-open = false; }
+                                    }
+                                }
+
+                                // Bluetooth discovery subsection.
+                                if Machines.bluetooth-supported: VerticalLayout {
+                                    spacing: Theme.space-s;
+                                    HorizontalLayout {
+                                        spacing: Theme.space-s;
+                                        Small {
+                                            text: "Found over Bluetooth";
+                                            color: Theme.text-secondary;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+                                        TextButton {
+                                            text: Machines.scanning-bluetooth ? "Looking…" : "Look again";
+                                            enabled: !Machines.scanning-bluetooth;
+                                            horizontal-stretch: 0;
+                                            clicked => { Machines.scan-bluetooth(); }
+                                        }
+                                    }
+                                    for bt in Machines.found-bluetooth: Pressable {
+                                        selected: root.pair-target == bt.address;
+                                        border-radius: Theme.radius-m;
+                                        border-width: 1px;
+                                        border-color: root.pair-target == bt.address ? Theme.accent : Theme.divider;
+                                        accessible-label: bt.name + ", " + bt.address;
+                                        clicked => {
+                                            root.pair-target = bt.address;
+                                            if root.pair-name == "" || root.pair-name == root.auto-name {
+                                                root.pair-name = bt.name;
+                                                root.auto-name = bt.name;
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            padding: Theme.space-s;
+                                            spacing: Theme.space-s;
+                                            Icon {
+                                                source: root.pair-target == bt.address
+                                                    ? @image-url("@lucide/circle-check.svg")
+                                                    : @image-url("@lucide/circle.svg");
+                                                tint: root.pair-target == bt.address ? Theme.accent : Theme.text-tertiary;
+                                                width: Theme.icon-small;
+                                                y: (parent.height - self.height) / 2;
+                                            }
+                                            Text {
+                                                text: bt.name;
+                                                color: Theme.text;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                                overflow: elide;
+                                                min-width: 0px;
+                                                accessible-role: none;
+                                            }
+                                            Caption {
+                                                text: bt.address;
+                                                vertical-alignment: center;
+                                                accessible-role: none;
+                                            }
+                                        }
+                                    }
+                                    if Machines.found-bluetooth.length == 0 && !Machines.scanning-bluetooth: FlexboxLayout {
+                                        flex-direction: FlexboxLayoutDirection.row;
+                                        flex-wrap: FlexboxLayoutWrap.wrap;
+                                        alignment: LayoutAlignment.start;
+                                        spacing: Theme.space-s;
+                                        Small {
+                                            text: Machines.bluetooth-note != ""
+                                                ? Machines.bluetooth-note
+                                                : "Not listed? Pair the two machines in your system's Bluetooth settings first.";
+                                            color: Theme.text-tertiary;
+                                            wrap: word-wrap;
+                                            vertical-alignment: center;
+                                        }
+                                        if Machines.can-open-bluetooth-settings: TextButton {
+                                            text: "Bluetooth settings";
+                                            horizontal-stretch: 0;
+                                            clicked => { Machines.open-bluetooth-settings(); }
+                                        }
+                                    }
+                                    if Machines.found-bluetooth.length > 0 && Machines.bluetooth-note != "": Caption {
+                                        text: Machines.bluetooth-note;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                if !Machines.bluetooth-supported: Small {
+                                    text: "Bluetooth from this machine isn't available here: use the network address below.";
+                                    wrap: word-wrap;
+                                }
+
+                                CardDivider {}
+
+                                // Address, Code, and Name fields.
+                                VerticalLayout {
+                                    spacing: Theme.space-s;
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        Small {
+                                            text: Machines.bluetooth-supported ? "Or by address" : "Address";
+                                            color: Theme.text-secondary;
+                                        }
+                                        Field {
+                                            placeholder: "host:port, bt://…, or paste a full address";
+                                            enabled: !Machines.busy;
+                                            text <=> root.pair-target;
+                                            accepted(_) => { root.submit-pair(); }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        Small {
+                                            text: "Code";
+                                            color: Theme.text-secondary;
+                                        }
+                                        Field {
+                                            placeholder: "7-acorn-ember (leave blank for a pasted full address)";
+                                            enabled: !Machines.busy;
+                                            text <=> root.pair-code;
+                                            accepted(_) => { root.submit-pair(); }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        Small {
+                                            text: "Name (optional)";
+                                            color: Theme.text-secondary;
+                                        }
+                                        Field {
+                                            placeholder: "Defaults to the machine's name";
+                                            enabled: !Machines.busy;
+                                            text <=> root.pair-name;
+                                            accepted(_) => { root.submit-pair(); }
+                                        }
+                                    }
+                                }
+
+                                if Machines.pair-error != "": Small {
+                                    text: Machines.pair-error;
+                                    color: Theme.danger-text;
+                                    wrap: word-wrap;
+                                }
+
+                                HorizontalLayout {
+                                    alignment: end;
+                                    spacing: Theme.space-s;
+                                    TextButton {
+                                        text: "Cancel";
+                                        enabled: !Machines.busy;
+                                        clicked => { root.pairing-open = false; }
+                                    }
+                                    TextButton {
+                                        text: Machines.busy ? "Pairing…" : "Pair";
+                                        primary: true;
+                                        enabled: !Machines.busy && root.pair-target != "";
+                                        clicked => { root.submit-pair(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ── Section 2: Devices that reach this machine ──────────────────────────
+                    if Machines.is-local: VerticalLayout {
+                        spacing: Theme.space-m;
+                        SectionCard {
+                            heading: "Devices that reach this machine";
+                            subtitle: "Phones and other computers paired with this machine's wartend.";
+                            for device[index] in Machines.devices: VerticalLayout {
+                                if index > 0: CardDivider {}
+                                VerticalLayout {
+                                    padding: Theme.space-m;
+                                    spacing: Theme.space-s;
+                                    HorizontalLayout {
+                                        spacing: Theme.space-m;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            min-width: 0px;
+                                            spacing: 2px;
+                                            Text {
+                                                text: device.name;
+                                                color: Theme.text;
+                                                font-weight: 500;
+                                                overflow: elide;
+                                                min-width: 0px;
+                                            }
+                                            if device.detail != "": Caption {
+                                                text: device.detail;
+                                                wrap: word-wrap;
+                                                min-width: 0px;
+                                            }
+                                        }
+                                        if root.forgetting-device != index: TextButton {
+                                            text: "Forget";
+                                            danger: true;
+                                            horizontal-stretch: 0;
+                                            label: "Forget " + device.name;
+                                            y: (parent.height - self.height) / 2;
+                                            clicked => { root.forgetting-device = index; }
+                                        }
+                                    }
+                                    if root.forgetting-device == index: Rectangle {
+                                        background: Theme.surface-raised;
+                                        border-radius: Theme.radius-m;
+                                        border-width: 1px;
+                                        border-color: Theme.danger;
+                                        VerticalLayout {
+                                            padding: Theme.space-s;
+                                            spacing: Theme.space-s;
+                                            Small {
+                                                text: "Cuts any open connections from " + device.name + " and stops it from connecting again.";
+                                                color: Theme.text-secondary;
+                                                wrap: word-wrap;
+                                            }
+                                            HorizontalLayout {
+                                                alignment: end;
+                                                spacing: Theme.space-s;
+                                                TextButton {
+                                                    text: "Cancel";
+                                                    clicked => { root.forgetting-device = -1; }
+                                                }
+                                                TextButton {
+                                                    text: "Forget " + device.name;
+                                                    danger: true;
+                                                    clicked => {
+                                                        Machines.forget-device(index);
+                                                        root.forgetting-device = -1;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if Machines.devices.length == 0 || Machines.devices-note != "": HorizontalLayout {
+                                padding: Theme.space-m;
+                                Small {
+                                    text: Machines.devices-loading ? "Looking…"
+                                        : Machines.devices-note != "" ? Machines.devices-note
+                                        : "No devices paired with this machine yet.";
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        // "Pair a device" button or active invitation card.
+                        if !Machines.inviting && Machines.invite-short == "" && Machines.invite-note == "" && Machines.invite-joined == "": HorizontalLayout {
+                            alignment: start;
+                            TextButton {
+                                text: "Pair a device";
+                                has-icon: true;
+                                icon: @image-url("@lucide/qr-code.svg");
+                                horizontal-stretch: 0;
+                                clicked => { Machines.request-invite(); }
+                            }
+                        }
+
+                        if Machines.inviting || Machines.invite-short != "" || Machines.invite-note != "" || Machines.invite-joined != "": Rectangle {
+                            background: Theme.card;
+                            border-radius: Theme.radius-l;
+                            border-width: 1px;
+                            border-color: Machines.invite-joined != "" ? Theme.success
+                                : Machines.invite-short != "" ? Theme.accent
+                                : Theme.divider;
+                            VerticalLayout {
+                                padding: Theme.space-l;
+                                spacing: Theme.space-m;
+
+                                if Machines.inviting: Small {
+                                    text: "Preparing a pairing code…";
+                                }
+
+                                if Machines.invite-joined != "": VerticalLayout {
+                                    spacing: Theme.space-m;
+                                    HorizontalLayout {
+                                        spacing: Theme.space-s;
+                                        Icon {
+                                            source: @image-url("@lucide/circle-check.svg");
+                                            tint: Theme.success;
+                                            y: (parent.height - self.height) / 2;
+                                        }
+                                        Text {
+                                            text: Machines.invite-joined;
+                                            color: Theme.text;
+                                            font-weight: 600;
+                                            wrap: word-wrap;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                            min-width: 0px;
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        alignment: end;
+                                        spacing: Theme.space-s;
+                                        TextButton {
+                                            text: "Pair another device";
+                                            clicked => { Machines.request-invite(); }
+                                        }
+                                        TextButton {
+                                            text: "Done";
+                                            primary: true;
+                                            clicked => { Machines.clear-invite(); }
+                                        }
+                                    }
+                                }
+
+                                if Machines.invite-joined == "" && Machines.invite-short != "": VerticalLayout {
+                                    spacing: Theme.space-m;
+                                    FlexboxLayout {
+                                        flex-direction: FlexboxLayoutDirection.row;
+                                        flex-wrap: FlexboxLayoutWrap.wrap;
+                                        alignment: LayoutAlignment.space-between;
+                                        spacing: Theme.space-l;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: Theme.space-s;
+                                            Small {
+                                                text: "Type this on the other machine";
+                                                color: Theme.text-secondary;
+                                            }
+                                            HorizontalLayout {
+                                                spacing: Theme.space-s;
+                                                Text {
+                                                    text: Machines.invite-short;
+                                                    font-family: Theme.mono;
+                                                    font-size: 1rem * Theme.display;
+                                                    font-weight: 700;
+                                                    color: Theme.text;
+                                                    vertical-alignment: center;
+                                                }
+                                                IconButton {
+                                                    icon: @image-url("@lucide/copy.svg");
+                                                    icon-size: Theme.icon-small;
+                                                    label: "Copy short code";
+                                                    y: (parent.height - self.height) / 2;
+                                                    clicked => { Machines.copy-address(Machines.invite-short); }
+                                                }
+                                            }
+                                            if Machines.invite-countdown != "": Caption {
+                                                text: Machines.invite-countdown;
+                                            }
+                                        }
+                                        if Machines.invite-qr.width > 0: VerticalLayout {
+                                            spacing: Theme.space-xs;
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 184px;
+                                                height: 184px;
+                                                border-radius: Theme.radius-m;
+                                                border-width: 1px;
+                                                border-color: Theme.divider;
+                                                clip: true;
+                                                Image {
+                                                    width: 100%;
+                                                    height: 100%;
+                                                    source: Machines.invite-qr;
+                                                    image-fit: contain;
+                                                    image-rendering: pixelated;
+                                                    accessible-role: image;
+                                                    accessible-label: "Pairing QR code";
+                                                }
+                                            }
+                                            Caption {
+                                                text: "Scan with the app";
+                                                horizontal-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    if Machines.invite-addresses.length > 0: VerticalLayout {
+                                        spacing: Theme.space-s;
+                                        CardDivider {}
+                                        for addr in Machines.invite-addresses: HorizontalLayout {
+                                            spacing: Theme.space-s;
+                                            Small {
+                                                text: addr.kind;
+                                                color: Theme.text-secondary;
+                                                font-weight: 600;
+                                                width: 5.5rem;
+                                                vertical-alignment: center;
+                                            }
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                                min-width: 0px;
+                                                height: Theme.control;
+                                                background: Theme.code;
+                                                border-radius: Theme.radius-s;
+                                                HorizontalLayout {
+                                                    padding-left: Theme.space-s;
+                                                    padding-right: Theme.space-s;
+                                                    Text {
+                                                        text: addr.address;
+                                                        font-family: Theme.mono;
+                                                        font-size: 1rem * Theme.code-size;
+                                                        color: Theme.text;
+                                                        overflow: elide;
+                                                        vertical-alignment: center;
+                                                        min-width: 0px;
+                                                    }
+                                                }
+                                            }
+                                            TextButton {
+                                                text: "Copy";
+                                                horizontal-stretch: 0;
+                                                y: (parent.height - self.height) / 2;
+                                                label: "Copy " + addr.kind + " address";
+                                                clicked => { Machines.copy-address(addr.address); }
+                                            }
+                                        }
+                                    }
+
+                                    if Machines.invite-note != "": Small {
+                                        text: Machines.invite-note;
+                                        color: Theme.warning-text;
+                                        wrap: word-wrap;
+                                    }
+
+                                    HorizontalLayout {
+                                        alignment: end;
+                                        spacing: Theme.space-s;
+                                        TextButton {
+                                            text: "Done";
+                                            clicked => { Machines.clear-invite(); }
+                                        }
+                                    }
+                                }
+
+                                if !Machines.inviting && Machines.invite-joined == "" && Machines.invite-short == "" && Machines.invite-note != "": VerticalLayout {
+                                    spacing: Theme.space-m;
+                                    Small {
+                                        text: Machines.invite-note;
+                                        color: Theme.warning-text;
+                                        wrap: word-wrap;
+                                    }
+                                    HorizontalLayout {
+                                        alignment: end;
+                                        spacing: Theme.space-s;
+                                        TextButton {
+                                            text: "Try again";
+                                            clicked => { Machines.request-invite(); }
+                                        }
+                                        TextButton {
+                                            text: "Close";
+                                            clicked => { Machines.clear-invite(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        page-end := AreaFence {
+            area: FocusArea.page;
+            crossed => {
+                if !Focus.going-round {
+                    Focus.going-round = true;
+                    page-start.focus();
+                    Focus.step(true);
+                }
+            }
+        }
+    }
+}

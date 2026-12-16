@@ -306,7 +306,7 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
 }
 
 /// Returns where desktop `warten` keeps its paired remote `wartend`s.
-fn servers_path() -> Result<PathBuf, String> {
+pub(crate) fn servers_path() -> Result<PathBuf, String> {
     // macOS and Windows have no state folder: the local data folder, as for Warte's state.
     dirs::state_dir()
         .or_else(dirs::data_local_dir)

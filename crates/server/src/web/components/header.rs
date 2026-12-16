@@ -128,6 +128,7 @@ pub fn Header() -> Element {
                 h1 { class: "header-title",
                     match nav.view {
                         PlaceView::Start => "Projects".to_owned(),
+                        PlaceView::Machines => "Machines".to_owned(),
                         PlaceView::Project => nav.project_name.clone(),
                         PlaceView::Session => title,
                     }

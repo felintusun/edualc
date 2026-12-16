@@ -1,7 +1,7 @@
 // What the window shows and does, by area: Rust sets these (`window.global::<…>()`) and takes
 // the callbacks; the components read them where they're shown.
 
-import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DeviceRow, DictationState, DiffLine, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, HanLanguage, ImageChip, LineBreak, MenuItem, OpenItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, PreviewAnnotation, PreviewAnnotationKind, PreviewLayout, PreviewLockViolation, PreviewMode, PreviewOutlineItem, PreviewSection, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, SpeechState, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
+import { Activity, ApprovalDecision, CardSessionItem, ChangedFile, ChangeLayout, ChangeReview, ChangeScope, CommandItem, DeviceRow, DictationState, DiffLine, DoctorRow, ComposerSize, DiffRow, Entry, FocusArea, FoundBluetoothRow, HanLanguage, ImageChip, InviteAddressRow, LineBreak, MachineRow, MenuItem, OpenItem, PeekStep, PeerMessages, PermissionKind, PlaceView, PlanSection, PreviewAnnotation, PreviewAnnotationKind, PreviewLayout, PreviewLockViolation, PreviewMode, PreviewOutlineItem, PreviewSection, Program, ProgramChoice, ProgramDefaultRow, ProjectCard, ProjectItem, ProjectSort, PromptKind, Question, QueuedItem, SendKey, SessionRow, SideExchange, SideView, SignInState, SignInWith, SpeechState, StatSection, SwitcherItem, TaskItem, TaskKind, UsageTab, WaitingItem } from "types.slint";
 
 // The CLI process and the conversation it holds.
 export global Session {
@@ -629,12 +629,6 @@ export global Preferences {
     in property <bool> can-open-config;
     callback load-doctor;
     callback open-config;
-    // The devices paired with wartend, and why wartend doesn't list them or didn't forget one.
-    in property <bool> devices-loading;
-    in property <[DeviceRow]> devices;
-    in property <string> devices-note;
-    callback load-devices;
-    callback forget-device(int);
     // Each program's own default model and mode, kept in its own settings file.
     in property <[ProgramDefaultRow]> program-defaults;
     callback load-program-defaults;
@@ -677,6 +671,61 @@ export global Usage {
     in property <int> active-tab;
     callback select-tab(int);
     callback close;
+    callback refresh;
+}
+
+// The Machines page: which wartend this window shows, pairing with another, and (on wartend's
+// own machine) the devices that reach it and "Pair a device".
+export global Machines {
+    // This machine's own name (hostname), shown on its row and in the top bar.
+    in property <string> local-name;
+    // Whether this frontend can switch wartends or pair with another (desktop only).
+    in property <bool> can-switch;
+    // Whether this window reaches wartend on its own machine.
+    in property <bool> is-local: true;
+    // The wartends this window knows: this machine first, then paired ones.
+    in property <[MachineRow]> servers;
+    // A connection or pairing attempt is in progress.
+    in property <bool> busy;
+    // Error or status note on the "This window shows" section.
+    in property <string> note;
+
+    // Pairing with another machine:
+    in property <bool> bluetooth-supported;
+    // On Windows, a button opens ms-settings:bluetooth.
+    in property <bool> can-open-bluetooth-settings;
+    in property <bool> scanning-bluetooth;
+    in property <[FoundBluetoothRow]> found-bluetooth;
+    in property <string> bluetooth-note;
+    in property <string> pair-error;
+
+    // Devices paired with this machine's wartend:
+    in property <bool> devices-loading;
+    in property <[DeviceRow]> devices;
+    in property <string> devices-note;
+
+    // "Pair a device" (on wartend's own machine):
+    in property <bool> inviting;
+    in property <string> invite-short;
+    in property <string> invite-countdown;
+    in property <[InviteAddressRow]> invite-addresses;
+    in property <image> invite-qr;
+    in property <string> invite-note;
+    in property <string> invite-joined;
+
+    callback open;
+    callback connect(string);
+    callback connect-local;
+    callback rename-server(string, string);
+    callback forget-server(string);
+    callback scan-bluetooth;
+    callback open-bluetooth-settings;
+    callback pair-machine(string, string, string);
+    callback load-devices;
+    callback forget-device(int);
+    callback request-invite;
+    callback clear-invite;
+    callback copy-address(string);
     callback refresh;
 }
 

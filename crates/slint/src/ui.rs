@@ -695,6 +695,10 @@ impl Frontend for SlintFrontend {
         model::apply_usage(&self.window, old, usage, &self.drawing);
     }
 
+    fn machines(&mut self, old: Option<&present::Machines>, machines: &present::Machines) {
+        model::apply_machines(&self.window, old, machines, &self.drawing);
+    }
+
     fn transcript(&mut self, old: Option<&present::Transcript>, transcript: &present::Transcript) {
         model::apply_transcript(&self.window, old, transcript, &self.drawing);
     }
@@ -887,6 +891,21 @@ impl Frontend for SlintFrontend {
             #[cfg(target_arch = "wasm32")]
             Command::PopOut { session, .. } => {
                 tracing::debug!(%session, "the browser demo has one window");
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Command::SwitchLocal => self.windows.switch(crate::windows::SwitchTarget::Local),
+            #[cfg(target_arch = "wasm32")]
+            Command::SwitchLocal => {
+                tracing::debug!("the browser demo stays on its demo daemon");
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Command::SwitchServer(name) => {
+                self.windows
+                    .switch(crate::windows::SwitchTarget::Server(name));
+            }
+            #[cfg(target_arch = "wasm32")]
+            Command::SwitchServer(name) => {
+                tracing::debug!(%name, "the browser demo stays on its demo daemon");
             }
         }
     }

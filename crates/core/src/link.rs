@@ -216,10 +216,8 @@ impl Inbox {
             FromDaemon::Changed(watched) => Some(Event::Changed(watched)),
             FromDaemon::SettingsNotKept(why) => Some(Event::SettingsNotKept(why)),
             FromDaemon::SettingsRead(read) => Some(Event::DaemonSettingsRead(read)),
-            // A window asks for no join code: `wartend --pair` and its admin view do.
-            FromDaemon::Hello { .. } | FromDaemon::Spawned { .. } | FromDaemon::Invited { .. } => {
-                None
-            }
+            FromDaemon::Invited { result, .. } => Some(Event::Invited(result)),
+            FromDaemon::Hello { .. } | FromDaemon::Spawned { .. } => None,
         }
     }
 }

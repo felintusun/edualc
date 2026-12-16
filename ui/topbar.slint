@@ -3,7 +3,7 @@
 
 import { Theme } from "theme.slint";
 import { FocusArea, LiveState, PlaceView, SessionRowKind, TaskKind } from "types.slint";
-import { Focus, Nav, Peek, Preferences, Session, Sessions, Usage } from "state.slint";
+import { Focus, Machines, Nav, Peek, Preferences, Session, Sessions, Usage } from "state.slint";
 import { AreaFence, Bevel, Caption, Icon, IconButton, LiveDot, Meter, Pressable, Small, TextButton } from "widgets.slint";
 import { HeronMark } from "heron.slint";
 
@@ -380,6 +380,8 @@ export component TopBar inherits Rectangle {
                             ? "Warte - " + Session.title
                             : Nav.view == PlaceView.project && Nav.project-name != ""
                             ? "Warte - " + Nav.project-name
+                            : Nav.view == PlaceView.machines
+                            ? "Warte - Machines"
                             : "Warte";
                         color: #ffffff;
                         font-weight: 700;
@@ -448,30 +450,44 @@ export component TopBar inherits Rectangle {
                 width: 20px;
                 y: (parent.height - self.height) / 2;
             }
-            // The machine whose wartend this window reaches, where it isn't this one.
-            if Nav.machine != "": Rectangle {
+            // The machine whose wartend this window reaches; clicking opens the Machines page.
+            if Nav.machine != "" || Machines.can-switch || Machines.local-name != "": Pressable {
+                selected: Nav.view == PlaceView.machines;
                 height: Theme.chip;
                 y: (parent.height - self.height) / 2;
                 border-radius: Theme.radius-m;
                 border-width: 1px;
-                border-color: Theme.accent;
-                accessible-role: text;
-                accessible-label: "On " + Nav.machine;
+                border-color: Nav.machine != "" || Nav.view == PlaceView.machines ? Theme.accent : Theme.divider;
+                accessible-label: Nav.machine != ""
+                    ? "On " + Nav.machine + ", open Machines"
+                    : "Machines";
+                clicked => {
+                    Theme.picker-open = false;
+                    Usage.close();
+                    Nav.needs-you-open = false;
+                    Machines.open();
+                }
                 HorizontalLayout {
                     padding-left: Theme.space-s;
                     padding-right: Theme.space-s;
                     spacing: Theme.space-xs;
                     Icon {
-                        source: @image-url("@lucide/server.svg");
-                        tint: Theme.accent;
+                        source: Nav.machine != ""
+                            ? @image-url("@lucide/server.svg")
+                            : @image-url("@lucide/laptop.svg");
+                        tint: Nav.machine != "" || Nav.view == PlaceView.machines
+                            ? Theme.accent
+                            : Theme.text-secondary;
                         width: Theme.icon-small;
                         y: (parent.height - self.height) / 2;
                     }
-                    Text {
-                        text: Nav.machine;
-                        color: Theme.text;
+                    if Nav.machine != "" || !root.tight: Text {
+                        text: Nav.machine != ""
+                            ? Nav.machine
+                            : Machines.local-name != "" ? Machines.local-name : "This machine";
+                        color: Nav.machine != "" || Nav.view == PlaceView.machines ? Theme.text : Theme.text-secondary;
                         font-size: 1rem * Theme.small;
-                        font-weight: 600;
+                        font-weight: Nav.machine != "" || Nav.view == PlaceView.machines ? 600 : 400;
                         vertical-alignment: center;
                         overflow: elide;
                         min-width: min(self.preferred-width, 4rem);
@@ -516,6 +532,12 @@ export component TopBar inherits Rectangle {
                 overflow: elide;
                 min-width: min(self.preferred-width, 6rem);
                 max-width: 18rem;
+            }
+            if Nav.view == PlaceView.machines: Text {
+                text: "Machines";
+                font-weight: 600;
+                color: Theme.text;
+                vertical-alignment: center;
             }
             if Nav.view == PlaceView.session && !root.tight: Pressable {
                 height: Theme.chip;

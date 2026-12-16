@@ -121,6 +121,33 @@ pub enum Seat {
     /// Keeps a change to one of the window's keys in the `config.toml` of the machine the
     /// window runs on; `Event::SettingsNotKept` tells if it couldn't be kept.
     KeepSetting(crate::settings::Change),
+    /// Loads paired wartends from this machine's `pairings.json`; answered by
+    /// `Event::MachinesLoaded`.
+    LoadMachines,
+    /// Renames a paired wartend in `pairings.json`; answered by `Event::MachinesLoaded` or
+    /// `Event::MachineNote`.
+    RenameMachine { from: String, to: String },
+    /// Forgets a paired wartend in `pairings.json`; answered by `Event::MachinesLoaded`.
+    ForgetMachine(String),
+    /// Scans OS-paired Bluetooth machines advertising wartend's RFCOMM service; answered by
+    /// `Event::BluetoothScanned`.
+    ScanBluetooth,
+    /// Opens Windows' Bluetooth settings (`ms-settings:bluetooth`).
+    OpenBluetoothSettings,
+    /// Pairs with another wartend by pasted address or endpoint + short code, saves it to
+    /// `pairings.json`, and answers with `Event::MachinePaired`.
+    PairMachine {
+        target: String,
+        code: String,
+        name: String,
+    },
+    /// Builds the full join URLs for an active invitation using this machine's listening address,
+    /// Bluetooth adapter address, and certificate fingerprint; answered by
+    /// `Event::InviteResolved`.
+    ResolveInvite {
+        served: crate::ipc::Serving,
+        invited: crate::ipc::Invited,
+    },
 }
 
 /// What the window is told to do rather than show: state the app sets now and then (the
@@ -188,6 +215,10 @@ pub enum Command {
         folder: std::path::PathBuf,
         session: crate::ids::SessionId,
     },
+    /// Switches this window in-place to this machine's local wartend.
+    SwitchLocal,
+    /// Switches this window in-place to the paired wartend named here.
+    SwitchServer(String),
 }
 
 /// A menu beside the composer that a slash command opens.
@@ -218,6 +249,7 @@ pub trait Frontend {
         old: Option<&model::MarkdownPreview>,
         preview: &model::MarkdownPreview,
     );
+    fn machines(&mut self, old: Option<&model::Machines>, machines: &model::Machines);
     /// Shows image `key`'s pixels, or why it can't be shown.
     fn show_image(&mut self, key: ImageKey, shown: Result<&Pixels, String>);
     /// Lets go of every image but those in `shown`, after the conversation was replaced.

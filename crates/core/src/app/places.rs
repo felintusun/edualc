@@ -63,6 +63,9 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn open_start(&mut self) {
+        if matches!(&self.location, Location::Machines) {
+            self.machines.leave_page();
+        }
         if matches!(&self.location, Location::Session(_)) {
             self.leave();
             self.watch = None;
@@ -83,6 +86,9 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn enter_project(&mut self, path: PathBuf) {
+        if matches!(&self.location, Location::Machines) {
+            self.machines.leave_page();
+        }
         if matches!(&self.location, Location::Session(_)) {
             self.leave();
             self.watch = None;
@@ -108,7 +114,7 @@ impl<F: Frontend> App<F> {
     pub(super) fn back(&mut self) {
         match &self.location {
             Location::Start => {}
-            Location::Project(_) => self.open_start(),
+            Location::Project(_) | Location::Machines => self.open_start(),
             Location::Session(cwd) => self.enter_project(cwd.clone()),
         }
     }

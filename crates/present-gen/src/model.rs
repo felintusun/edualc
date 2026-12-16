@@ -9,7 +9,7 @@ use i_slint_compiler::source_path::SourcePath;
 
 /// The globals whose state the presenter owns, in no particular order: the others are the
 /// window's own.
-const PRESENTED: [&str; 12] = [
+const PRESENTED: [&str; 13] = [
     "Session",
     "Composer",
     "Sessions",
@@ -22,6 +22,7 @@ const PRESENTED: [&str; 12] = [
     "Usage",
     "Transcript",
     "MarkdownPreview",
+    "Machines",
 ];
 
 /// Properties of those globals that aren't state: the transcript's rows, which change one by one

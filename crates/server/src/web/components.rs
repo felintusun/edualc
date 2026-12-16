@@ -239,7 +239,7 @@ pub fn Window() -> Element {
     rsx! {
         div { class: "layout",
             match place() {
-                PlaceView::Start => rsx! {
+                PlaceView::Start | PlaceView::Machines => rsx! {
                     Column { pages::StartPage {} }
                 },
                 PlaceView::Project => rsx! {

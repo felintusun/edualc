@@ -287,6 +287,8 @@ impl Frontend for PageFrontend {
     ) {
     }
 
+    fn machines(&mut self, _old: Option<&model::Machines>, _machines: &model::Machines) {}
+
     fn show_image(&mut self, key: ImageKey, shown: Result<&Pixels, String>) {
         if let Ok(pixels) = shown
             && let Some(url) = object_url(pixels)
@@ -326,7 +328,14 @@ impl Frontend for PageFrontend {
             | Seat::StopDictation { .. }
             | Seat::CancelDictation
             | Seat::DownloadSpeechModel(_)
-            | Seat::RemoveSpeechModel(_) => {
+            | Seat::RemoveSpeechModel(_)
+            | Seat::LoadMachines
+            | Seat::RenameMachine { .. }
+            | Seat::ForgetMachine(_)
+            | Seat::ScanBluetooth
+            | Seat::OpenBluetoothSettings
+            | Seat::PairMachine { .. }
+            | Seat::ResolveInvite { .. } => {
                 tracing::debug!(?seat, "not offered on a page");
             }
             Seat::KeepSetting(change) => platform::keep_setting(self.view, &change),
@@ -380,7 +389,9 @@ impl Frontend for PageFrontend {
             | Command::ClearSelection
             | Command::ToggleSwitcher
             | Command::OpenNewProject
-            | Command::PopOut { .. } => {}
+            | Command::PopOut { .. }
+            | Command::SwitchLocal
+            | Command::SwitchServer(_) => {}
         }
     }
 

@@ -55,6 +55,8 @@ uuid.workspace = true
 petname = { version = "3.2", default-features = false, features = ["default-words"] }
 # The Anthropic API key on its way to the daemon, cleared from memory once dropped.
 zeroize = { version = "1.9", features = ["serde"] }
+# QR codes of join addresses shown in the Machines page ("Pair a device"), zero transitive deps.
+qrcodegen = "1.8"
 
 # What runs on Unix: sockets, file descriptors, process groups.
 [target.'cfg(unix)'.dependencies]

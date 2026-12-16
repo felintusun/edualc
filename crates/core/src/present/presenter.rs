@@ -60,6 +60,7 @@ struct Parts {
     usage: model::Usage,
     transcript: model::Transcript,
     markdown_preview: model::MarkdownPreview,
+    machines: model::Machines,
 }
 
 pub struct Presenter<F: Frontend> {
@@ -76,6 +77,7 @@ pub struct Presenter<F: Frontend> {
     usage: model::Usage,
     transcript: model::Transcript,
     markdown_preview: model::MarkdownPreview,
+    machines: model::Machines,
     /// What the frontend was told last, for telling it only what changed.
     shown: Option<Parts>,
     /// The rows of the transcript as the frontend has them.
@@ -164,6 +166,10 @@ impl<F: Frontend> Presenter<F> {
                 ..model::Transcript::default()
             },
             markdown_preview: model::MarkdownPreview::default(),
+            machines: model::Machines {
+                is_local: true,
+                ..model::Machines::default()
+            },
             shown: None,
             entries: Vec::new(),
             groups: Vec::new(),
@@ -257,7 +263,8 @@ impl<F: Frontend> Presenter<F> {
             preferences,
             usage,
             transcript,
-            markdown_preview
+            markdown_preview,
+            machines
         );
         if let Some(choice) = self.menu_choice.take() {
             self.frontend.command(Command::ModelIndex(choice.model));
@@ -702,8 +709,12 @@ impl<F: Frontend> Presenter<F> {
         self.preferences.doctor_loading = true;
     }
 
+    pub(crate) fn machines_mut(&mut self) -> &mut model::Machines {
+        &mut self.machines
+    }
+
     pub(crate) fn set_devices_loading(&mut self) {
-        self.preferences.devices_loading = true;
+        self.machines.devices_loading = true;
     }
 
     /// Shows the devices paired with wartend, or why wartend doesn't list them.
@@ -711,11 +722,11 @@ impl<F: Frontend> Presenter<F> {
         &mut self,
         devices: Result<&[crate::ipc::Device], &impl std::fmt::Display>,
     ) {
-        self.preferences.devices_loading = false;
+        self.machines.devices_loading = false;
         match devices {
             Ok(devices) => {
-                self.preferences.devices_note = String::new();
-                self.preferences.devices = devices
+                self.machines.devices_note = String::new();
+                self.machines.devices = devices
                     .iter()
                     .map(|device| model::DeviceRow {
                         name: device.name.to_string(),
@@ -724,15 +735,15 @@ impl<F: Frontend> Presenter<F> {
                     .collect();
             }
             Err(refused) => {
-                self.preferences.devices_note = capitalized(&refused.to_string());
-                self.preferences.devices = Vec::new();
+                self.machines.devices_note = capitalized(&refused.to_string());
+                self.machines.devices = Vec::new();
             }
         }
     }
 
     /// Shows why wartend didn't do what was asked of the devices.
     pub(crate) fn set_devices_note(&mut self, failure: &crate::ipc::ActFailure) {
-        self.preferences.devices_note = capitalized(&failure.to_string());
+        self.machines.devices_note = capitalized(&failure.to_string());
     }
 
     /// Shows what wartend finds, and the known editors and speech tools as found on this
@@ -2119,6 +2130,7 @@ mod tests {
             _: &model::MarkdownPreview,
         ) {
         }
+        fn machines(&mut self, _old: Option<&model::Machines>, _: &model::Machines) {}
         fn show_image(&mut self, _: ImageKey, _: Result<&Pixels, String>) {}
         fn keep_images(&mut self, _: &HashSet<ImageKey>) {}
         fn command(&mut self, command: Command) {

@@ -38,6 +38,7 @@ mod asks;
 mod changes;
 mod composer;
 mod devices;
+pub use devices::{FoundBluetooth, PairedMachine, ResolvedAddress};
 mod doctor;
 mod folder_trust;
 #[cfg_attr(target_arch = "wasm32", path = "app/web_images.rs")]
@@ -247,6 +248,32 @@ pub enum Event {
     DoctorRead(ipc::Doctor),
     /// The devices paired with wartend, or why wartend doesn't list them.
     DevicesRead(Result<Vec<ipc::Device>, ipc::DevicesRefused>),
+    /// What wartend serves besides this machine's windows.
+    ServingRead(ipc::Serving),
+    /// A join code made by wartend, or why none was made.
+    Invited(Result<ipc::Invited, ipc::DevicesRefused>),
+    /// The full join addresses built for an active invitation.
+    InviteResolved {
+        invited: ipc::Invited,
+        addresses: Result<Vec<ResolvedAddress>, String>,
+    },
+    /// One second elapsed on an active pairing invitation.
+    InviteTick,
+    /// Paired wartends loaded from this machine's `pairings.json`.
+    MachinesLoaded(Result<Vec<PairedMachine>, String>),
+    /// A paired wartend was renamed in `pairings.json`.
+    MachineRenamed {
+        from: String,
+        to: String,
+    },
+    /// A note or error from managing paired wartends.
+    MachineNote(String),
+    /// OS-paired Bluetooth machines found offering wartend's RFCOMM service.
+    BluetoothScanned(Result<Vec<FoundBluetooth>, String>),
+    /// Result of pairing with another machine (`Ok(name)` connects in-place).
+    MachinePaired(Result<String, String>),
+    /// Switching this window in-place to another wartend failed.
+    SwitchFailed(String),
     /// A Markdown file read from wartend for the Markdown review workbench.
     MarkdownFileRead {
         display_path: String,
@@ -278,18 +305,19 @@ enum Daemon {
     ShuttingDown,
 }
 
-/// Where the window is: the start page, a project's session list, or a session.
+/// Where the window is: the start page, a project's session list, a session, or Machines.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Location {
     Start,
     Project(PathBuf),
     Session(PathBuf),
+    Machines,
 }
 
 impl Location {
     fn cwd(&self) -> Option<&Path> {
         match self {
-            Self::Start => None,
+            Self::Start | Self::Machines => None,
             Self::Project(path) | Self::Session(path) => Some(path.as_path()),
         }
     }
@@ -299,6 +327,7 @@ impl Location {
             Self::Start => PlaceView::Start,
             Self::Project(_) => PlaceView::Project,
             Self::Session(_) => PlaceView::Session,
+            Self::Machines => PlaceView::Machines,
         }
     }
 }
@@ -334,6 +363,8 @@ enum Acting {
     DeleteSession(SessionId),
     /// Forgetting a device paired with wartend.
     ForgetDevice,
+    /// Asking wartend for a join code for a new device.
+    Invite,
 }
 
 /// A saved session waiting for confirmation before deletion.
@@ -654,10 +685,41 @@ pub enum Action {
     LoadDoctor,
     /// Opens `config.toml` in the editor chosen.
     OpenConfig,
-    /// Asks wartend which devices are paired with it, for Settings.
+    /// Asks wartend which devices are paired with it, for Machines.
     LoadDevices,
     /// Forgets the device at this place among those shown.
     ForgetDevice(usize),
+    /// Opens the Machines page.
+    OpenMachines,
+    /// Switches this window in-place to the paired wartend named here.
+    ConnectMachine(String),
+    /// Switches this window in-place to this machine's local wartend.
+    ConnectLocalMachine,
+    /// Renames a paired wartend in `pairings.json`.
+    RenameMachine {
+        from: String,
+        to: String,
+    },
+    /// Forgets a paired wartend in `pairings.json`.
+    ForgetMachine(String),
+    /// Scans OS-paired Bluetooth machines offering wartend's RFCOMM service.
+    ScanBluetooth,
+    /// Opens Windows' Bluetooth settings.
+    OpenBluetoothSettings,
+    /// Pairs with another machine and connects to it.
+    PairMachine {
+        target: String,
+        code: String,
+        name: String,
+    },
+    /// Asks this machine's wartend for a pairing code and QR code.
+    RequestInvite,
+    /// Dismisses the active pairing invitation card.
+    ClearInvite,
+    /// Copies a join address to the clipboard.
+    CopyAddress(String),
+    /// Refreshes the Machines page.
+    RefreshMachines,
     /// Reads each program's own default model and mode and asks each program for its options.
     LoadProgramDefaults,
     /// Writes a program's default model to its own settings file (`0` clears to program default).
@@ -1219,8 +1281,10 @@ enum Reading {
     ProgramDefaults,
     /// What wartend finds, for Settings' Doctor.
     Doctor,
-    /// The devices paired with wartend, for Settings.
+    /// The devices paired with wartend, for Machines.
     Devices,
+    /// What wartend serves besides this machine's windows.
+    Serving,
     /// A Markdown file read for the Markdown review workbench.
     MarkdownFile {
         display_path: String,
@@ -1347,6 +1411,12 @@ impl Reading {
                     return None;
                 };
                 Some(Event::DevicesRead(devices))
+            }
+            Self::Serving => {
+                let ipc::Answer::Serving(serving) = answer else {
+                    return None;
+                };
+                Some(Event::ServingRead(serving))
             }
             Self::MarkdownFile {
                 display_path,
@@ -1482,8 +1552,8 @@ pub struct App<F: Frontend> {
     /// What the keyring last said when the key was stored, removed or looked for, for the
     /// settings.
     api_key_note: String,
-    /// The devices Settings shows, in the order shown.
-    devices: Vec<ipc::DeviceId>,
+    /// Machines page state: paired wartends, devices, and active pairing invitations.
+    machines: devices::MachinesState,
     /// A Claude Code session to continue once the user picks what it signs in with.
     choosing_sign_in: Option<SessionId>,
     /// The command line's session to continue, held until the keyring was asked for a key.
@@ -1530,6 +1600,8 @@ impl<F: Frontend> App<F> {
             tts_engines: found_tts,
             stt_engines: found_stt,
             stt_recorder: found_recorder,
+            local_name,
+            can_switch,
         } = desktop_found;
         let mut view = Presenter::new(frontend, finds_windows);
         let (settings, settings_problem) = match settings {
@@ -1634,7 +1706,7 @@ impl<F: Frontend> App<F> {
             turn_refusal: None,
             api_key: ApiKeyKept::Unknown,
             api_key_note: String::new(),
-            devices: Vec::new(),
+            machines: devices::MachinesState::new(local_name, can_switch),
             choosing_sign_in: None,
             resume_after_key_check: None,
             popping_out: Vec::new(),
@@ -1649,6 +1721,7 @@ impl<F: Frontend> App<F> {
             redraw: Redraw::default(),
         };
         app.show_settings();
+        app.init_machines_view();
         app
     }
 
@@ -2024,6 +2097,18 @@ impl<F: Frontend> App<F> {
             }
             Event::DoctorRead(doctor) => self.doctor_read(&doctor),
             Event::DevicesRead(devices) => self.devices_read(&devices),
+            Event::ServingRead(served) => self.serving_read(served),
+            Event::Invited(result) => self.invited(result),
+            Event::InviteResolved { invited, addresses } => {
+                self.invite_resolved(&invited, addresses);
+            }
+            Event::InviteTick => self.invite_tick(),
+            Event::MachinesLoaded(loaded) => self.machines_loaded(loaded),
+            Event::MachineRenamed { from, to } => self.machine_renamed(&from, &to),
+            Event::MachineNote(note) => self.machine_note(note),
+            Event::BluetoothScanned(result) => self.bluetooth_scanned(result),
+            Event::MachinePaired(result) => self.machine_paired(result),
+            Event::SwitchFailed(error) => self.switch_failed(error),
             Event::MarkdownFileRead {
                 display_path,
                 fallback,
@@ -2371,6 +2456,18 @@ impl<F: Frontend> App<F> {
             }
             Action::LoadDevices => self.load_devices(),
             Action::ForgetDevice(index) => self.forget_device(index),
+            Action::OpenMachines => self.open_machines(),
+            Action::ConnectMachine(name) => self.connect_machine(name),
+            Action::ConnectLocalMachine => self.connect_local_machine(),
+            Action::RenameMachine { from, to } => self.rename_machine(from, to),
+            Action::ForgetMachine(name) => self.forget_machine(name),
+            Action::ScanBluetooth => self.scan_bluetooth(),
+            Action::OpenBluetoothSettings => self.open_bluetooth_settings(),
+            Action::PairMachine { target, code, name } => self.pair_machine(target, code, name),
+            Action::RequestInvite => self.request_invite(),
+            Action::ClearInvite => self.clear_invite(),
+            Action::CopyAddress(address) => self.copy_address(address),
+            Action::RefreshMachines => self.refresh_machines(),
             Action::LoadProgramDefaults => self.load_program_defaults(),
             Action::SetProgramDefaultModel { backend, index } => {
                 self.set_program_default_model(backend, index);
@@ -2420,6 +2517,7 @@ impl<F: Frontend> App<F> {
         let cwd = cwd_buf.as_path();
         let (project_name, project_folder, session_title, can_back) = match &self.location {
             Location::Start => (String::new(), String::new(), String::new(), false),
+            Location::Machines => (String::new(), String::new(), String::new(), true),
             Location::Project(folder) => (
                 sessions::folder_name(folder),
                 folder.to_string_lossy().into_owned(),
@@ -2784,6 +2882,10 @@ impl<F: Frontend> App<F> {
                 self.program_default_saved(backend, result);
             }
             (Some(Acting::ForgetDevice), result) => self.device_forgotten(result),
+            (Some(Acting::Invite), Err(failure)) => {
+                self.view.machines_mut().inviting = false;
+                self.view.machines_mut().invite_note = failure.to_string();
+            }
             (Some(Acting::DeleteSession(id)), result) => {
                 self.session_deleted(&id, result);
             }
@@ -2791,8 +2893,13 @@ impl<F: Frontend> App<F> {
                 tracing::warn!(%failure, "the daemon didn't do it");
                 self.fail(failure.to_string());
             }
-            // A folder picked is answered as `Picked`, a project as `Created`.
-            (Some(Acting::Desktop | Acting::Picking(_) | Acting::CreatingProject), Ok(()))
+            // A folder picked is answered as `Picked`, a project as `Created`, an invite as `Invited`.
+            (
+                Some(
+                    Acting::Desktop | Acting::Picking(_) | Acting::CreatingProject | Acting::Invite,
+                ),
+                Ok(()),
+            )
             | (None, _) => {}
             (Some(Acting::Picking(_)), Err(failure)) => {
                 self.fail(failure.to_string());
@@ -2823,7 +2930,9 @@ impl<F: Frontend> App<F> {
     fn fail(&mut self, failure: impl Into<String>) {
         match &self.location {
             Location::Session(_) => self.chat.error(failure),
-            Location::Start | Location::Project(_) => self.view.set_notice(&failure.into()),
+            Location::Start | Location::Project(_) | Location::Machines => {
+                self.view.set_notice(&failure.into());
+            }
         }
     }
 
@@ -3013,6 +3122,10 @@ pub struct Desktop {
     stt_engines: Vec<stt::Found>,
     /// The microphone audio recorder on this window's PATH, if any.
     stt_recorder: Option<stt::FoundRecorder>,
+    /// This machine's own name (hostname), shown on the Machines page and top bar.
+    local_name: String,
+    /// Whether this window can switch to another wartend or pair with one.
+    can_switch: bool,
 }
 
 /// Speech engines and microphone recorder found on the window's PATH.
@@ -3070,7 +3183,17 @@ impl Desktop {
             tts_engines: speech.tts,
             stt_engines: speech.stt,
             stt_recorder: speech.recorder,
+            local_name: String::new(),
+            can_switch: false,
         }
+    }
+
+    /// Sets this machine's display name and whether the window can switch between wartends.
+    #[must_use]
+    pub fn with_switching(mut self, local_name: String, can_switch: bool) -> Self {
+        self.local_name = local_name;
+        self.can_switch = can_switch;
+        self
     }
 
     /// Returns the browser demo's, whose text has the size most desktops have.
@@ -3085,6 +3208,8 @@ impl Desktop {
             tts_engines: Vec::new(),
             stt_engines: Vec::new(),
             stt_recorder: None,
+            local_name: String::new(),
+            can_switch: false,
         }
     }
 }
@@ -3186,6 +3311,12 @@ mod tests {
             _preview: &present::model::MarkdownPreview,
         ) {
         }
+        fn machines(
+            &mut self,
+            _old: Option<&present::model::Machines>,
+            _machines: &present::model::Machines,
+        ) {
+        }
         fn show_image(&mut self, _key: ImageKey, _shown: Result<&crate::decode::Pixels, String>) {}
         fn keep_images(&mut self, _shown: &HashSet<ImageKey>) {}
         fn command(&mut self, command: present::Command) {
@@ -3231,6 +3362,8 @@ mod tests {
                     tts_engines: Vec::new(),
                     stt_engines: Vec::new(),
                     stt_recorder: None,
+                    local_name: String::new(),
+                    can_switch: false,
                 },
                 Ok(Settings::default()),
                 Start {
@@ -4925,6 +5058,7 @@ mod tests {
     struct RecordingFrontend {
         navs: std::sync::mpsc::Sender<crate::present::model::Nav>,
         preferences: std::sync::mpsc::Sender<crate::present::model::Preferences>,
+        machines: std::sync::mpsc::Sender<crate::present::model::Machines>,
         seats: std::sync::mpsc::Sender<Seat>,
         commands: std::sync::mpsc::Sender<Command>,
     }
@@ -5010,6 +5144,15 @@ mod tests {
             _preview: &crate::present::model::MarkdownPreview,
         ) {
         }
+        fn machines(
+            &mut self,
+            _old: Option<&crate::present::model::Machines>,
+            machines: &crate::present::model::Machines,
+        ) {
+            if self.machines.send(machines.clone()).is_err() {
+                // Tests stop reading updates when the harness drops.
+            }
+        }
         fn show_image(&mut self, _key: ImageKey, _shown: Result<&Pixels, String>) {}
         fn keep_images(&mut self, _shown: &HashSet<ImageKey>) {}
         fn command(&mut self, command: Command) {
@@ -5035,6 +5178,8 @@ mod tests {
         last_nav: crate::present::model::Nav,
         preferences: std::sync::mpsc::Receiver<crate::present::model::Preferences>,
         last_preferences: crate::present::model::Preferences,
+        machines: std::sync::mpsc::Receiver<crate::present::model::Machines>,
+        last_machines: crate::present::model::Machines,
         seats: std::sync::mpsc::Receiver<Seat>,
         commands: std::sync::mpsc::Receiver<Command>,
         _events_rx: Receiver<Event>,
@@ -5071,12 +5216,14 @@ mod tests {
             let (link_tx, link_rx) = async_channel::bounded(link::QUEUE);
             let (nav_tx, nav_rx) = std::sync::mpsc::channel();
             let (pref_tx, pref_rx) = std::sync::mpsc::channel();
+            let (machines_tx, machines_rx) = std::sync::mpsc::channel();
             let (seat_tx, seat_rx) = std::sync::mpsc::channel();
             let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
             let app = App::new(
                 RecordingFrontend {
                     navs: nav_tx,
                     preferences: pref_tx,
+                    machines: machines_tx,
                     seats: seat_tx,
                     commands: cmd_tx,
                 },
@@ -5091,6 +5238,8 @@ mod tests {
                     tts_engines: Vec::new(),
                     stt_engines: Vec::new(),
                     stt_recorder: None,
+                    local_name: "kibou".to_owned(),
+                    can_switch: true,
                 },
                 Ok(settings),
                 Start {
@@ -5106,6 +5255,8 @@ mod tests {
                 last_nav: crate::present::model::Nav::default(),
                 preferences: pref_rx,
                 last_preferences: crate::present::model::Preferences::default(),
+                machines: machines_rx,
+                last_machines: crate::present::model::Machines::default(),
                 seats: seat_rx,
                 commands: cmd_rx,
                 _events_rx: events_rx,
@@ -5135,6 +5286,13 @@ mod tests {
                 self.last_preferences = next;
             }
             &self.last_preferences
+        }
+
+        fn latest_machines(&mut self) -> &crate::present::model::Machines {
+            for next in self.machines.try_iter() {
+                self.last_machines = next;
+            }
+            &self.last_machines
         }
 
         fn latest_nav(&mut self) -> &crate::present::model::Nav {
@@ -6457,7 +6615,7 @@ mod tests {
         };
         test.send(Event::Action(Action::LoadDevices));
         assert!(reads_devices(&test.drain_daemon()));
-        assert!(test.latest_preferences().devices_loading);
+        assert!(test.latest_machines().devices_loading);
 
         let device = |id: ipc::DeviceId, name: &str, lines: u32| ipc::Device {
             id,
@@ -6473,10 +6631,10 @@ mod tests {
             device(laptop, "laptop", 0),
             device(phone, "phone", 2),
         ])));
-        let preferences = test.latest_preferences().clone();
-        assert!(!preferences.devices_loading);
+        let machines = test.latest_machines().clone();
+        assert!(!machines.devices_loading);
         assert_eq!(
-            preferences
+            machines
                 .devices
                 .iter()
                 .map(|row| row.name.as_str())
@@ -6503,7 +6661,7 @@ mod tests {
             request,
             result: Err(ActFailure::Devices(ipc::DevicesRefused::Stopped)),
         });
-        assert!(!test.latest_preferences().devices_note.is_empty());
+        assert!(!test.latest_machines().devices_note.is_empty());
         assert!(!reads_devices(&test.drain_daemon()));
 
         test.send(Event::Action(Action::ForgetDevice(1)));
@@ -6527,9 +6685,9 @@ mod tests {
         });
         assert!(reads_devices(&test.drain_daemon()));
         test.send(Event::DevicesRead(Ok(vec![device(laptop, "laptop", 0)])));
-        let preferences = test.latest_preferences().clone();
-        assert_eq!(preferences.devices.len(), 1);
-        assert_eq!(preferences.devices_note, "");
+        let machines = test.latest_machines().clone();
+        assert_eq!(machines.devices.len(), 1);
+        assert_eq!(machines.devices_note, "");
 
         // A window on another machine is told why; it has nothing to forget.
         test.send(Event::Action(Action::LoadDevices));
@@ -6547,10 +6705,10 @@ mod tests {
             asked: ipc::Asked::Request(request.expect("the devices are read again")),
             why: ipc::Refused::NotThisMachine,
         });
-        assert!(!test.latest_preferences().devices_loading);
-        let preferences = test.latest_preferences().clone();
-        assert_eq!(preferences.devices, []);
-        assert!(!preferences.devices_note.is_empty());
+        assert!(!test.latest_machines().devices_loading);
+        let machines = test.latest_machines().clone();
+        assert_eq!(machines.devices, []);
+        assert!(!machines.devices_note.is_empty());
         test.send(Event::Action(Action::ForgetDevice(0)));
         assert!(!test.drain_daemon().iter().any(|sent| matches!(
             sent,
@@ -6559,6 +6717,72 @@ mod tests {
                 ..
             })
         )));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn machines_page_requests_invite_generates_qr_and_switches_in_place() {
+        let mut test = TestApp::start(None, Settings::default());
+        test.send(Event::Action(Action::OpenMachines));
+        assert_eq!(test.latest_nav().view, PlaceView::Machines);
+        assert!(
+            test.drain_seats()
+                .iter()
+                .any(|seat| matches!(seat, Seat::LoadMachines))
+        );
+
+        // Not serving: shows instructions and does not call Invite.
+        test.send(Event::Action(Action::RequestInvite));
+        assert!(!test.drain_daemon().is_empty());
+        test.send(Event::ServingRead(ipc::Serving::default()));
+        assert!(
+            test.latest_machines()
+                .invite_note
+                .contains("wartend --listen")
+        );
+
+        // Serving: asks Invite, shows short code, resolves QR code, and switches on PairMachine.
+        test.send(Event::Action(Action::RequestInvite));
+        assert!(!test.drain_daemon().is_empty());
+        test.send(Event::ServingRead(ipc::Serving {
+            network: Some("127.0.0.1:7878".parse().expect("addr")),
+            bluetooth: false,
+        }));
+        assert!(test.drain_daemon().iter().any(|sent| matches!(
+            sent,
+            ToDaemon::Local(Local::Act {
+                act: LocalAct::Invite,
+                ..
+            })
+        )));
+        let invited = ipc::Invited {
+            code: ipc::JoinCode::new("0123456789abcdef0123456789abcdef".to_owned()),
+            short: "7-acorn-ember".parse().expect("short code"),
+            until: web_time::SystemTime::now() + Duration::from_secs(300),
+        };
+        test.send(Event::Invited(Ok(invited.clone())));
+        assert_eq!(test.latest_machines().invite_short, "7-acorn-ember");
+        test.send(Event::InviteResolved {
+            invited,
+            addresses: Ok(vec![ResolvedAddress {
+                kind: "Network".to_owned(),
+                address: "https://kibou:7878/#join=0123&fingerprint=abcd".to_owned(),
+            }]),
+        });
+        assert!(matches!(
+            test.latest_machines().invite_qr,
+            crate::present::Image::Pixels(_)
+        ));
+
+        test.send(Event::Action(Action::ConnectMachine("notebook".to_owned())));
+        assert!(test.latest_machines().busy);
+        assert!(test.drain_commands().iter().any(|cmd| matches!(
+            cmd,
+            Command::SwitchServer(name) if name == "notebook"
+        )));
+        test.send(Event::SwitchFailed("unreachable".to_owned()));
+        assert!(!test.latest_machines().busy);
+        assert_eq!(test.latest_machines().note, "unreachable");
     }
 
     #[cfg(not(target_arch = "wasm32"))]

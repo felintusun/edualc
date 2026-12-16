@@ -31,6 +31,7 @@ pub mod present;
 pub mod private;
 pub mod process;
 pub mod provider;
+pub mod qr;
 pub mod repeat;
 pub mod replace;
 pub mod sanitize;

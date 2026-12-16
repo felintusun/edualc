@@ -4,11 +4,12 @@
 import { ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
 import { Activity, ApprovalDecision, Cjk, CjkChars, ComposerSize, DictationState, FocusArea, HanLanguage, LiveState, PermissionKind, PlaceView, PreviewLayout, Program, PromptKind, QueuedItem, QueuedState, SendKey, SideView, SignInWith, SpeechState, SwitcherItem, WaitingItem } from "types.slint";
-import { Changes, Clipboard, Composer, Focus, Lightbox, MarkdownPreview, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
+import { Changes, Clipboard, Composer, Focus, Lightbox, Machines, MarkdownPreview, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 import { AreaFence, Bevel, Caption, Field, Icon, IconButton, KeyPress, LiveDot, MenuButton, OverlayPanel, Pressable, Small, TextButton, Title } from "widgets.slint";
 import { ChangesPanel } from "changes.slint";
 import { DiffView, EntryView } from "transcript.slint";
 import { Heron } from "heron.slint";
+import { MachinesPage } from "machines.slint";
 import { MarkdownPreviewPanel } from "markdown_preview.slint";
 import { NewProjectDialog } from "newproject.slint";
 import { PeekPanel } from "peek.slint";
@@ -22,8 +23,8 @@ import { ThemePicker } from "theme_picker.slint";
 import { UsagePanel } from "usage.slint";
 
 export { Appearance, Look, Motion, SyntaxColours, Theme } from "theme.slint";
-export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CommandItem, DictationState, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, HanLanguage, ImageChip, Entry, EntryKind, LiveState, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, QueuedItem, QueuedState, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, SpeechState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
-export { Changes, Clipboard, Composer, Focus, MarkdownPreview, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
+export { Activity, ApprovalDecision, BlockKind, CardSessionItem, ChangedFile, ChangeKind, ChangeReview, ChangeScope, ChangeWho, Cjk, CjkChars, CommandItem, DictationState, DiffRow, DiffRowKind, ComposerSize, DiffKind, DiffLine, FoundBluetoothRow, HanLanguage, ImageChip, InviteAddressRow, Entry, EntryKind, LiveState, MachineRow, MdBlock, PeekStep, PermissionKind, PlaceView, PlanSection, ProjectCard, ProjectItem, PromptKind, Question, QuestionOption, QueuedItem, QueuedState, SendKey, SessionRow, SessionRowKind, SideExchange, SideState, SideView, SignInState, SpeechState, StatRow, StatSection, StepKind, SwitcherItem, TaskItem, TaskKind, ToolState, WaitingItem } from "types.slint";
+export { Changes, Clipboard, Composer, Focus, Machines, MarkdownPreview, Nav, Peek, Preferences, Prompt, Session, Sessions, Side, TextSelection, Transcript, Usage } from "state.slint";
 
 // Inline approval popover opened from the top bar's "N need you" badge or Alt+N. Approves or
 // rejects pending tool calls without leaving the current session; clicking the command or diff
@@ -2971,6 +2972,7 @@ export component AppWindow inherits Window {
     property <string> on-machine: Nav.machine != "" ? " — " + Nav.machine : "";
     title: Nav.view == PlaceView.start ? "Projects" + root.on-machine + " — Warte"
         : Nav.view == PlaceView.project ? Nav.project-name + root.on-machine + " — Warte"
+        : Nav.view == PlaceView.machines ? "Machines" + root.on-machine + " — Warte"
         : (Nav.session-title != "" ? Nav.session-title : Session.title) + " — " + Nav.project-name + root.on-machine + " — Warte";
     // Where windows show their own icon (X11); Wayland's come from the desktop entry.
     icon: @image-url("../assets/io.github.felintusun.warte.svg");
@@ -3356,7 +3358,7 @@ export component AppWindow inherits Window {
                 }
                 if Nav.view == PlaceView.start {
                     root.new-project-open = true;
-                } else {
+                } else if Nav.view != PlaceView.machines {
                     Sessions.new-session-dialog = true;
                 }
                 return accept;
@@ -3410,6 +3412,10 @@ export component AppWindow inherits Window {
                     open-folder-dialog => { root.open-folder-open = true; }
                 }
                 if Nav.view == PlaceView.project: ProjectPage {
+                    width: parent.width;
+                    height: parent.height;
+                }
+                if Nav.view == PlaceView.machines: MachinesPage {
                     width: parent.width;
                     height: parent.height;
                 }
