@@ -23,7 +23,7 @@ const PENDING_CONNECTIONS: usize = 32;
 const SDP_SERVICE_NAME: u32 = 0x0100;
 /// "wartend", as BlueZ's profile is named on Linux, as an SDP text string whose length follows
 /// in one byte: type 4, size index 5 (Bluetooth Core 5.4, Vol 3, Part B, 3.2–3.3).
-const SDP_NAMED_WARTEND: [u8; 9] = [(4 << 3) | 5, 7, b'e', b'd', b'u', b'a', b'l', b'c', b'd'];
+const SDP_NAMED_WARTEND: [u8; 9] = [(4 << 3) | 5, 7, b'w', b'a', b'r', b't', b'e', b'n', b'd'];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

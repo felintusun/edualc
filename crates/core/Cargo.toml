@@ -61,6 +61,10 @@ zeroize = { version = "1.9", features = ["serde"] }
 rustix.workspace = true
 libc.workspace = true
 
+# What runs on Linux: BlueZ Bluetooth RFCOMM client dialing and discovery over D-Bus.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "6", default-features = false, features = ["tokio", "proxy", "service"] }
+
 # What runs on Linux and Android: the confined image decoder (Landlock + seccomp).
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 seccompiler.workspace = true
@@ -77,6 +81,7 @@ sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 windows = { version = "0.101", features = [
     "Devices_Bluetooth",
     "Devices_Bluetooth_Rfcomm",
+    "Devices_Enumeration",
     "Foundation",
     "Foundation_Collections",
     "Networking_Sockets",

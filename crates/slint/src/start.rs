@@ -47,9 +47,9 @@ struct Args {
     #[arg(long, conflicts_with_all = ["daemon", "standalone", "server", "pair"])]
     demo: bool,
     /// Pair with a remote wartend, keep it for `--server`, and exit: by the address `wartend
-    /// --pair` prints (`https://…` or `bt://…`), or by where it is (`bt://` and its Bluetooth
-    /// address, or `host:port`) and the short code it prints (as `7-acorn-ember`). Either code
-    /// is good for one pairing within minutes.
+    /// --pair` prints (`https://…` or `bt://…`), by a short code alone (as `7-acorn-ember`, found
+    /// over Bluetooth), or by where it is (`bt://` and its Bluetooth address, or `host:port`) and
+    /// the short code. Either code is good for one pairing within minutes.
     #[arg(
         long,
         num_args = 1..=2,
@@ -326,35 +326,65 @@ enum PairError {
     Code(#[from] NotAShortCode),
     #[error(transparent)]
     Line(#[from] crate::line::Error),
+    #[error(
+        "no wartend found over Bluetooth: pair the two machines in your Bluetooth settings first \
+         and run `wartend --bluetooth` on the other machine, or pass its address"
+    )]
+    NoBluetoothFound,
+    #[error("found several wartends over Bluetooth ({0}); pass the address you want")]
+    SeveralBluetoothFound(String),
 }
 
-/// Pairs with the remote `wartend` that `--pair` names: by an address that holds a join code, or
-/// by where it is and a short code. Returns the server to reach it by from then on.
-fn paired(given: &[String]) -> Result<Server, PairError> {
+/// Pairs with the remote `wartend` that `--pair` names: by an address that holds a join code, by
+/// a short code alone (found over Bluetooth), or by where it is and a short code. Returns the
+/// server to reach it by from then on, and a suggested name if discovered over Bluetooth.
+fn paired(given: &[String]) -> Result<(Server, Option<String>), PairError> {
     match given {
         [address, code] => {
             let endpoint = Endpoint::parse(address)?;
             let code = code.parse::<ShortCode>()?;
-            Ok(crate::line::pair(endpoint, &code)?)
+            Ok((crate::line::pair(endpoint, &code)?, None))
         }
         // clap takes one or two.
-        [url, ..] => match Address::parse(url)? {
-            Address::Demo(demo) => Ok(Server::Demo(demo)),
-            Address::Invitation(invitation) => Ok(crate::line::join(invitation)?),
-        },
+        [one, ..] => {
+            if let Ok(code) = one.parse::<ShortCode>() {
+                let found = crate::line::discover_bluetooth()?;
+                return match found.as_slice() {
+                    [] => Err(PairError::NoBluetoothFound),
+                    [device] => {
+                        let server = crate::line::pair(Endpoint::Bluetooth(device.address), &code)?;
+                        Ok((server, Some(device.name.clone())))
+                    }
+                    many => {
+                        let listed = many
+                            .iter()
+                            .map(|device| format!("{} (bt://{})", device.name, device.address))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        Err(PairError::SeveralBluetoothFound(listed))
+                    }
+                };
+            }
+            match Address::parse(one)? {
+                Address::Demo(demo) => Ok((Server::Demo(demo), None)),
+                Address::Invitation(invitation) => Ok((crate::line::join(invitation)?, None)),
+            }
+        }
         [] => Err(PairingError::NoAddress.into()),
     }
 }
 
 /// Pairs with the remote `wartend` that `--pair` names, and saves it to `pairings.json`.
 fn pair_remote(given: &[String]) -> std::process::ExitCode {
-    let server = match paired(given) {
-        Ok(server) => server,
+    let (server, suggested_name) = match paired(given) {
+        Ok(paired) => paired,
         Err(error) => {
             eprintln!("warten:{error}");
             return match error {
                 PairError::Address(_) | PairError::Code(_) => std::process::ExitCode::from(2),
-                PairError::Line(_) => std::process::ExitCode::FAILURE,
+                PairError::Line(_)
+                | PairError::NoBluetoothFound
+                | PairError::SeveralBluetoothFound(_) => std::process::ExitCode::FAILURE,
             };
         }
     };
@@ -372,7 +402,9 @@ fn pair_remote(given: &[String]) -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
-    let name = servers.name_for(&server.place());
+    let name = suggested_name
+        .filter(|candidate| servers.free(candidate, &server.place()).is_ok())
+        .unwrap_or_else(|| servers.name_for(&server.place()));
     let authority = server.authority();
     if let Err(error) = servers.pair(name.clone(), server) {
         eprintln!("warten:{error}");

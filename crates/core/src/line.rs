@@ -318,6 +318,21 @@ pub fn pair(endpoint: Endpoint, code: &ShortCode) -> Result<Server, Error> {
     Ok(endpoint.joined(fingerprint, joined))
 }
 
+/// Lists OS-paired Bluetooth machines currently advertising `wartend`'s RFCOMM service.
+/// Blocking: call off the UI thread.
+///
+/// # Errors
+///
+/// Fails if Bluetooth discovery isn't supported on this platform or the system Bluetooth service
+/// can't be reached.
+pub fn discover_bluetooth() -> Result<Vec<bluetooth::FoundDevice>, Error> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(Error::Runtime)?;
+    Ok(runtime.block_on(bluetooth::discover())?)
+}
+
 /// Goes through the handshakes and the token, then takes the hello and the sessions wartend
 /// runs, which come first. Each step is bounded in time, so that a line that opens and then
 /// says nothing, as when the network changes just then, is given up rather than waited on.

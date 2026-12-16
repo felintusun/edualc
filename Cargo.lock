@@ -11778,6 +11778,7 @@ dependencies = [
  "web-time",
  "windows 0.101.0",
  "windows-sys 0.61.2",
+ "zbus 6.6.0",
  "zeroize",
 ]
 

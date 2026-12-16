@@ -66,6 +66,19 @@ pub enum Error {
         #[source]
         source: windows::core::Error,
     },
+    #[cfg(windows)]
+    #[error("couldn't look for wartend over Bluetooth: {0}")]
+    BluetoothDiscover(#[source] windows::core::Error),
+    #[cfg(target_os = "linux")]
+    #[error("couldn't reach wartend at {address} over Bluetooth: {source}")]
+    Bluez {
+        address: String,
+        #[source]
+        source: zbus::Error,
+    },
+    #[cfg(target_os = "linux")]
+    #[error("couldn't look for wartend over Bluetooth (is bluetoothd running?): {0}")]
+    BluezDiscover(#[source] zbus::Error),
 }
 
 /// Returns the name the window's TLS asks for. The pinned certificate is checked by its SHA-256
