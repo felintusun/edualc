@@ -1,0 +1,12 @@
+# cargo-release, for every crate (see docs/releasing.md): one version, one signed commit, nothing
+# published or pushed. The tag and the release's files come with the window's crate
+# (crates/slint/release.toml).
+allow-branch = ["main"]
+shared-version = true
+consolidate-commits = true
+publish = false
+push = false
+sign-commit = true
+sign-tag = true
+tag = false
+pre-release-commit-message = "Release {{version}}"

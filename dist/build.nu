@@ -113,6 +113,52 @@ def "main write-kept" []: nothing -> nothing {
     }
 }
 
+# Run by cargo-release once it has set the new version, before it commits (crates/slint/release.toml):
+# puts NEW_VERSION with today's date first in dist/releases.json, writes the generated files kept
+# in the tree, and adds the release's commits to CHANGELOG.md with git-cliff. In a dry run
+# (DRY_RUN), only says so.
+def "main prepare-release" []: nothing -> nothing {
+    at-root
+    let version = $env.NEW_VERSION
+    # The tag's day, as `check-tags` reads it: the local date.
+    let today = date now | format date "%Y-%m-%d"
+    if ($env.DRY_RUN? | default "false") == "true" {
+        print --stderr $"would add ($version) of ($today) to dist/releases.json and CHANGELOG.md"
+        return
+    }
+    let releases = open dist/releases.json
+    if ($releases | first | get version) == $version {
+        error make { msg: $"dist/releases.json already starts with ($version)" }
+    }
+    [{ version: $version, date: $today }]
+    | append $releases
+    | to json --indent 2
+    | $in + "\n"
+    | save --force dist/releases.json
+    main write-kept
+    # git-cliff's --prepend writes its header again when the file holds no release yet, so we
+    # place the section under the file's own header ourselves.
+    let section = ^git cliff --unreleased --tag $"v($version)" --strip all | str trim
+    let changelog = open --raw CHANGELOG.md
+    let first_release = $changelog | str index-of "\n## "
+    let header = if $first_release == -1 {
+        $changelog | str trim
+    } else {
+        $changelog | str substring ..<$first_release | str trim
+    }
+    let older = if $first_release == -1 {
+        ""
+    } else {
+        $changelog | str substring ($first_release + 1)..
+    }
+    [$header $section $older]
+    | where $it != ""
+    | str join "\n\n"
+    | str trim
+    | $in + "\n"
+    | save --force CHANGELOG.md
+}
+
 # After tagging v<Cargo.toml's version> and pushing the tag: puts the tag's tarball's checksum,
 # as GitHub serves it, into dist/releases.json, once its contents match `git archive` of the tag,
 # then writes the release's PKGBUILD.

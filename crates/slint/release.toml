@@ -1,0 +1,6 @@
+# cargo-release for the window's crate: the release's one tag, v<version>, and the files that
+# name the release (dist/build.nu prepare-release). The workspace's release.toml has the rest.
+tag = true
+tag-name = "v{{version}}"
+tag-message = "Warte {{version}}"
+pre-release-hook = ["nu", "../../dist/build.nu", "prepare-release"]
