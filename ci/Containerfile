@@ -33,7 +33,7 @@ FROM docker.io/library/rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates git build-essential pkg-config libfontconfig-dev libssl-dev \
-        dpkg-dev lintian file zip \
+        dpkg-dev lintian file zip patchelf \
         piuparts debootstrap debian-archive-keyring
 # The image's toolchain, without rust-toolchain.toml's components and target, which only the
 # checks need.

@@ -194,6 +194,8 @@ release-build:
     cargo build --release --locked
     dx bundle --locked -p warte-server --fullstack @client --platform web --profile web @server --platform server --release
     cp target/dx/wartend/release/web/server target/release/wartend
+    # dx gives every Linux build a RUNPATH for libraries bundled beside it, and wartend has none.
+    patchelf --remove-rpath target/release/wartend
     rm -rf target/release/public
     cp -r target/dx/wartend/release/web/public target/release/public
 

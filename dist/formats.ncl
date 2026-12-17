@@ -453,6 +453,8 @@ let text_element = fun tag text => element tag {} [text] in
           # (the page's wasm, with the `web` profile wasm-bindgen can read)
           dx bundle --frozen -p warte-server --fullstack @client --platform web --profile web @server --platform server --release
           cp target/dx/wartend/release/web/server target/release/wartend
+          # dx gives every Linux build a RUNPATH for libraries bundled beside it, and wartend has none.
+          patchelf --remove-rpath target/release/wartend
           rm -rf target/release/public
           cp -R target/dx/wartend/release/web/public target/release/public
         }
@@ -475,7 +477,7 @@ let text_element = fun tag text => element tag {} [text] in
       # releases.json (`just release-checksum`); null before.
       tagged =
         if std.record.has_field "source_sha256" newest then
-          header { pkgname = p.name, name_line = "", desc_suffix = "", makedepends = ["cargo", "dioxus-cli"] }
+          header { pkgname = p.name, name_line = "", desc_suffix = "", makedepends = ["cargo", "dioxus-cli", "patchelf"] }
           ++ "\n"
           ++ m%"
             source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
@@ -491,7 +493,7 @@ let text_element = fun tag text => element tag {} [text] in
           pkgname = "%{p.name}-git",
           name_line = "\n_name=%{p.name}",
           desc_suffix = " (main branch)",
-          makedepends = ["cargo", "dioxus-cli", "git"],
+          makedepends = ["cargo", "dioxus-cli", "patchelf", "git"],
         }
         ++ "\n"
         ++ m%"

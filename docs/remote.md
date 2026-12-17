@@ -109,7 +109,7 @@ pinged every 15 seconds and dropped after 45 seconds in which nothing came from 
 ## Building the page and the app
 
 `just release-build` builds the window and wartend with its page; it needs
-[dioxus-cli](https://dioxuslabs.com) (`cargo install --locked dioxus-cli`). `cargo wartend
+[dioxus-cli](https://dioxuslabs.com) (`cargo install --locked dioxus-cli`) and patchelf. `cargo wartend
 --release` builds wartend without its page.
 
 There is no release of the Android app yet. dx builds it too. It needs the Android SDK and NDK

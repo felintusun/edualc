@@ -13,7 +13,7 @@ license=('GPL-3.0-or-later')
 # makepkg's LTO would make ring's C objects GCC bitcode, which Rust's linker can't read.
 options=('!debug' '!lto')
 depends=(glibc libgcc fontconfig wayland libxkbcommon libglvnd hicolor-icon-theme)
-makedepends=(cargo dioxus-cli git)
+makedepends=(cargo dioxus-cli patchelf git)
 optdepends=(
   'wl-clipboard: pasting images'
   'claude-code: the Claude Code CLI that Warte runs (or Anthropic'\''s installer: claude on the PATH)'
@@ -49,6 +49,8 @@ build() {
   # (the page's wasm, with the `web` profile wasm-bindgen can read)
   dx bundle --frozen -p warte-server --fullstack @client --platform web --profile web @server --platform server --release
   cp target/dx/wartend/release/web/server target/release/wartend
+  # dx gives every Linux build a RUNPATH for libraries bundled beside it, and wartend has none.
+  patchelf --remove-rpath target/release/wartend
   rm -rf target/release/public
   cp -R target/dx/wartend/release/web/public target/release/public
 }
