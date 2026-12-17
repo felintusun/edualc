@@ -82,6 +82,15 @@ jobs:
       - run: git config --system --add safe.directory "$PWD"
       # The window, then wartend with its page (the server and its public/ folder).
       - run: cargo install --locked dioxus-cli@0.7.10
+      # dx downloads a wasm-bindgen that, for aarch64, needs a newer glibc than Debian 12's. We
+      # build the one Cargo.lock names and put it where dx 0.7.10 keeps its tools.
+      - run: |
+          set -eu
+          version=$(nu -c 'open Cargo.lock | from toml | get package | where name == "wasm-bindgen" | get version | first')
+          cargo install --locked wasm-bindgen-cli --version "$version" --root "$RUNNER_TEMP/wasm-bindgen"
+          tools="$HOME/.local/share/.dx/tools/wasm-bindgen-$version"
+          mkdir -p "$tools"
+          cp "$RUNNER_TEMP/wasm-bindgen/bin/wasm-bindgen" "$tools/"
       - run: just release-build
       # Only the libraries dist/package.ncl lists under `linked`.
       - run: just check-linked
