@@ -1,8 +1,9 @@
 name: Release
 
 # A tag v<version> builds the release for x86_64 and aarch64: a tarball, a .deb and an .rpm each,
-# with dist/build.nu (see the Justfile), and a zip for Windows (x86_64), built on Windows and
-# packed on Linux, which a Windows runner unpacks and starts. The packages are linted (lintian, rpmlint), packaged twice
+# with dist/build.nu (see the Justfile), and a zip and an installer for Windows (x86_64): built on
+# Windows, packed on Linux, the installer compiled by Inno Setup on Windows, and both installed
+# and started there. The packages are linted (lintian, rpmlint), packaged twice
 # to compare, installed and started on the distributions below, and the .deb goes through
 # piuparts; an Arch package is built from the -git PKGBUILD and checked with namcap. Then a draft
 # release holds the packages and their checksums; a person publishes it. Run by hand, it is a dry
@@ -233,6 +234,8 @@ jobs:
           mkdir out
           cp "$zip"/*.zip out/
           ls -l out
+      - name: Write the installer's script beside the zip's files
+        run: mv "$(just package installer-source)" installer
       - if: github.event_name == 'push'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -242,29 +245,80 @@ jobs:
           name: packages-windows-x86_64
           path: out/*
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-source-windows-x86_64
+          path: installer
+          if-no-files-found: error
 
-  # The zip unpacked and its window started, without a display: it prints its version and help.
-  # Started from a pipe, the window (a GUI program) is waited for and writes there.
-  windows-smoke:
-    name: Start on Windows
+  # The installer, compiled by the runner's Inno Setup from the zip's files and the script
+  # dist/formats.ncl wrote.
+  installer:
+    name: Windows installer
     needs: zip
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      id-token: write # signs the installer's attestation
+      attestations: write # records it with the repository
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-source-windows-x86_64
+          path: installer
+      - shell: pwsh
+        working-directory: installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE" }
+          Get-ChildItem out
+      - if: github.event_name == 'push'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: installer/out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-windows-installer-x86_64
+          path: installer/out/*
+          if-no-files-found: error
+
+  # The zip unpacked, and the installer run, silently, for this user; each window is started
+  # without a display, and prints its version and help. Started from a pipe, the window (a GUI
+  # program) is waited for and writes there. Then the installer's uninstaller removes it.
+  windows-smoke:
+    name: Install and start on Windows
+    needs: [zip, installer]
     runs-on: windows-2025
     timeout-minutes: 15
     permissions: {}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: packages-windows-x86_64
+          pattern: packages-windows-*
           path: packages
+          merge-multiple: true
       - shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Expand-Archive -Path (Get-Item packages/*.zip) -DestinationPath unpacked
-          $window = Get-Item unpacked/*/warten.exe
-          foreach ($argument in '--version', '--help') {
-            & $window $argument | Write-Output
-            if ($LASTEXITCODE -ne 0) { throw "warten $argument exited with $LASTEXITCODE" }
+          function Start-Window($window) {
+            foreach ($argument in '--version', '--help') {
+              & $window $argument | Write-Output
+              if ($LASTEXITCODE -ne 0) { throw "$window $argument exited with $LASTEXITCODE" }
+            }
           }
+          Expand-Archive -Path (Get-Item packages/*.zip) -DestinationPath unpacked
+          Start-Window (Get-Item unpacked/*/warten.exe)
+
+          # -Wait waits for the uninstaller's copy of itself too.
+          $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          $setup = Start-Process -FilePath (Get-Item packages/*-setup.exe) -ArgumentList $quiet -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "the installer exited with $($setup.ExitCode)" }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Warte'
+          Start-Window (Join-Path $installed 'warten.exe')
+          $uninstall = Start-Process -FilePath (Join-Path $installed 'unins000.exe') -ArgumentList $quiet -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "the uninstaller exited with $($uninstall.ExitCode)" }
+          if (Test-Path (Join-Path $installed 'warten.exe')) { throw "the uninstaller left warten.exe" }
 
   # The -git PKGBUILD, building this commit, with makepkg; its tests run in ci.yml, on the runner.
   arch:

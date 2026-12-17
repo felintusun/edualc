@@ -29,4 +29,9 @@ into a draft release, and you publish that.
 
 5. Read the draft, publish it, then commit and push what steps 3 and 4 changed. With the manifest
    on main, `scoop bucket add warte https://github.com/felintusun/warte` and `scoop install warte`
-   install the release on Windows, for the user alone.
+   install the release on Windows, for the user alone; so does the release's `-setup.exe`,
+   without Scoop.
+
+You can build the Windows installer from a Windows build in `target/release` with
+`just package installer`. It runs Inno Setup under Wine in a podman container, from the `wine`
+stage of `ci/Containerfile`, which it builds the first time.

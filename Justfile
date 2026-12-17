@@ -169,7 +169,7 @@ windows-checksum:
     git diff -- dist/releases.json bucket
 
 [private]
-[arg('format', pattern='deb|rpm|tarball', help='which package')]
+[arg('format', pattern='deb|rpm|tarball|zip|installer-source|installer', help='which package')]
 package format:
     nu dist/build.nu {{format}}
 

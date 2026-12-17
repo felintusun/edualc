@@ -14,8 +14,9 @@ const kept = {
 #
 # Commands that build write into a new folder under target/packaging and print its path; the
 # tools' own output goes to stderr. The packages' dates are the newest release's day in
-# dist/releases.json, or SOURCE_DATE_EPOCH. deb, rpm and tarball package target/release/warten and wartend, and the page wartend serves
-# (target/release/public); zip packages warten.exe and wartend.exe there, built on Windows.
+# dist/releases.json, or SOURCE_DATE_EPOCH. deb, rpm and tarball package target/release/warten
+# and wartend, and the page wartend serves (target/release/public); zip and installer package
+# warten.exe and wartend.exe there, built on Windows.
 def main []: nothing -> nothing {
     help main
 }
@@ -422,4 +423,28 @@ def "main zip" []: nothing -> path {
         }
     }
     $out
+}
+
+# Writes what Inno Setup compiles into the Windows installer: the zip's folder and, beside it,
+# the script. ISCC writes the installer into out/ there.
+def "main installer-source" []: nothing -> path {
+    at-root
+    let generated = main generate
+    let formats = open $"($generated)/formats.json"
+    let work = fresh installer
+    stage $formats.windows.files $"($work)/($formats.windows.folder)"
+    $formats.windows.installer | save $"($work)/installer.iss"
+    $work
+}
+
+# Builds the Windows installer with Inno Setup under Wine, in ci/Containerfile's `wine` image,
+# which podman builds the first time.
+def "main installer" []: nothing -> path {
+    at-root
+    let work = main installer-source
+    let image = "localhost/warte-wine"
+    ^podman build --quiet --target wine --tag $image --file ci/Containerfile ci | print --stderr
+    (^podman run --rm --volume $"($work):/work" --workdir /work $image
+        wine 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Q installer.iss) | print --stderr
+    $"($work)/out"
 }

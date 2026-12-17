@@ -1,6 +1,6 @@
 # Packaging files per format, from package.ncl: the desktop entry, the AppStream metainfo,
 # Debian's control files, Fedora's spec, the AUR's PKGBUILDs, the tarball's and the Windows zip's
-# file lists, and the Scoop manifest.
+# file lists, the Windows installer's Inno Setup script, and the Scoop manifest.
 # dist/build.nu exports this once, as JSON, and writes the files.
 #
 # The helpers are statically typed. Their enum types are written out (a named type is a contract
@@ -330,6 +330,56 @@ let text_element = fun tag text => element tag {} [text] in
       # The zip's one folder, which it is named after.
       folder = folder_of p.version,
       files = shipped 'Windows,
+      # Inno Setup's script for the installer, run beside the zip's folder (dist/build.nu
+      # installer-source). It installs for you alone, without an administrator, and replaces the
+      # page whole, since its files are named after their contents. The shortcut carries the app
+      # id the window's toasts use; uninstalling removes what the window registered under it.
+      installer =
+        m%"
+          ; Written from dist/package.ncl by dist/formats.ncl: change those, not this.
+
+          [Setup]
+          AppId=%{p.app_id}
+          AppName=%{p.title}
+          AppVersion=%{p.version}
+          AppPublisher=%{p.maintainer.name}
+          AppPublisherURL=%{p.homepage}
+          AppSupportURL=%{p.homepage}/issues
+          AppUpdatesURL=%{p.homepage}/releases
+          AppCopyright=Copyright %{p.copyright}
+          DefaultDirName={autopf}\%{p.title}
+          DisableProgramGroupPage=yes
+          PrivilegesRequired=lowest
+          ArchitecturesAllowed=x64compatible
+          ArchitecturesInstallIn64BitMode=x64compatible
+          MinVersion=10.0
+          UninstallDisplayName=%{p.title}
+          UninstallDisplayIcon={app}\%{p.program}.exe
+          WizardStyle=modern
+          Compression=lzma2/max
+          SolidCompression=yes
+          TimeStampsInUTC=yes
+          TouchDate=%{newest.date}
+          TouchTime=00:00
+          OutputDir=out
+          OutputBaseFilename=%{folder_of p.version}-setup
+
+          [InstallDelete]
+          Type: filesandordirs; Name: "{app}\public"
+
+          [Files]
+          Source: "%{folder_of p.version}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [Icons]
+          Name: "{autoprograms}\%{p.title}"; Filename: "{app}\%{p.program}.exe"; AppUserModelID: "%{p.app_id}"
+
+          [Registry]
+          Root: HKCU; Subkey: "Software\Classes\AppUserModelId\%{p.app_id}"; Flags: dontcreatekey uninsdeletekey
+
+          [Run]
+          Filename: "{app}\%{p.program}.exe"; Description: "{cm:LaunchProgram,%{p.title}}"; Flags: nowait postinstall skipifsilent
+        "%
+        ++ "\n",
       # The Scoop manifest of the release in Cargo.toml, once its zip's checksum is in
       # releases.json (`just windows-checksum`); null before. Scoop installs for you alone, puts
       # the programs on the PATH and Warte in the Start menu.

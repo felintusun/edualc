@@ -1,7 +1,8 @@
 # Warte's CI images, one stage each: `debian` builds the release program and the .deb, packs the
-# Windows zip and runs piuparts, `fedora` builds the .rpm, `arch` runs the checks and the Arch package build. `tools`
-# builds just, Nushell, Nickel, ast-grep, cargo-about, cargo-deny, cargo-audit and zizmor from
-# crates.io. Built and pushed by .github/workflows/images.yml:
+# Windows zip and runs piuparts, `fedora` builds the .rpm, `arch` runs the checks and the Arch
+# package build. `tools` builds just, Nushell, Nickel, ast-grep, cargo-about, cargo-deny,
+# cargo-audit and zizmor from crates.io. Built and pushed by .github/workflows/images.yml; `wine`
+# is built only on your machine, by dist/build.nu:
 #
 #   podman build --target debian -f ci/Containerfile ci
 #
@@ -67,3 +68,21 @@ RUN checks="$(cat /etc/warte-rust-version)" \
 RUN useradd --create-home builder \
     && echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' > /etc/sudoers.d/builder
 COPY --from=tools /tools/bin/ /usr/local/bin/
+
+# Inno Setup under Wine, for `just package installer` on your machine; CI compiles the installer
+# on Windows, with the runner's Inno Setup, the version installed here.
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS wine
+# Inno Setup is a 32-bit program.
+RUN dpkg --add-architecture i386 \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl wine wine64 wine32:i386 xvfb xauth
+ENV WINEPREFIX=/opt/wine \
+    WINEDEBUG=-all
+RUN curl -fsSL -o /tmp/innosetup.exe \
+        https://github.com/jrsoftware/issrc/releases/download/is-6_7_1/innosetup-6.7.1.exe \
+    && echo '4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0  /tmp/innosetup.exe' \
+        | sha256sum -c \
+    && xvfb-run wine /tmp/innosetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS \
+    && wineserver --wait \
+    && rm /tmp/innosetup.exe
