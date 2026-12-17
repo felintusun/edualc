@@ -32,7 +32,7 @@ RUN echo "$RUST_VERSION" > /tools/rust-version
 FROM docker.io/library/rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS debian
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates git build-essential pkg-config libfontconfig-dev \
+        ca-certificates git build-essential pkg-config libfontconfig-dev libssl-dev \
         dpkg-dev lintian file zip \
         piuparts debootstrap debian-archive-keyring
 # The image's toolchain, without rust-toolchain.toml's components and target, which only the
