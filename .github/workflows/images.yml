@@ -4,13 +4,16 @@ name: CI images
 # use them by digest (`nu ci/images.nu ref <image>`); this run's summary lists the new digests,
 # each with a provenance attestation (`gh attestation verify oci://<image>@<digest> -R
 # felintusun/warte`). Runs when the Containerfile changes on main (Dependabot updates its base
-# images), and by hand.
+# images), weekly for the packages installed on them, and by hand. `just images-pin` then pins
+# the workflows to the new images.
 on:
   push:
     branches: [main]
     paths:
       - ci/Containerfile
       - .github/workflows/images.yml
+  schedule:
+    - cron: "23 4 * * 1"
   workflow_dispatch:
 permissions: {}
 concurrency:

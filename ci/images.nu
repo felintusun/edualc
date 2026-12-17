@@ -30,6 +30,49 @@ def "main ref" [image: string]: nothing -> string {
     $"($repository):($image)@($digests | first)"
 }
 
+# The digest the registry serves under `image`'s tag, which images.yml moves with each run.
+def tagged [image: string]: nothing -> string {
+    let name = $repository | str replace "ghcr.io/" ""
+    let token = http get $"https://ghcr.io/token?scope=repository:($name):pull" | get token
+    let index = "application/vnd.oci.image.index.v1+json"
+    (http head --headers [Authorization $"Bearer ($token)" Accept $index]
+        $"https://ghcr.io/v2/($name)/manifests/($image)")
+    | where name == docker-content-digest
+    | get value
+    | first
+}
+
+# Pins every workflow to the images now tagged in the registry, if images.yml built them on
+# main; or to the digests given, each as `<image>=sha256:<digest>`, if images.yml built them on
+# any branch. `gh attestation verify` checks who built each.
+def "main pin" [...pins: string]: nothing -> nothing {
+    let given = $pins | parse --regex '^(?<image>[a-z]+)=(?<digest>sha256:[0-9a-f]{64})$'
+    if ($given | length) != ($pins | length) {
+        error make { msg: "each pin is <image>=sha256:<64 hex digits>" }
+    }
+    let wanted = if ($pins | is-empty) {
+        pins | get image | uniq | each {|image| { image: $image, digest: (tagged $image) } }
+    } else {
+        $given
+    }
+    let main_only = if ($pins | is-empty) { [--source-ref refs/heads/main] } else { [] }
+    for pin in $wanted {
+        print --stderr $"($pin.image): ($pin.digest)"
+        # Not piped, so that its failure stops us.
+        (^gh attestation verify $"oci://($repository)@($pin.digest)" --repo felintusun/warte
+            --signer-workflow felintusun/warte/.github/workflows/images.yml ...$main_only)
+    }
+    for file in (glob $"($root)/.github/workflows/*.yml") {
+        let before = open --raw $file
+        let after = $wanted | reduce --fold $before {|pin, text|
+            $text | str replace --all --regex $"($repository):($pin.image)@sha256:[0-9a-f]{64}" $"($repository):($pin.image)@($pin.digest)"
+        }
+        if $after != $before {
+            $after | save --force $file
+        }
+    }
+}
+
 # Checks that each image has one digest across the workflows, and that ci/Containerfile's Rust
 # is rust-toolchain.toml's.
 def "main check" []: nothing -> nothing {

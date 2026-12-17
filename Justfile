@@ -115,6 +115,12 @@ manual:
 [group('write')]
 regenerate: present licences manual kept
 
+[doc('Pin the workflows to the CI images images.yml last built on main, or to the digests given as image=sha256:….')]
+[group('write')]
+images-pin *pins:
+    nu ci/images.nu pin {{pins}}
+    git diff --stat -- .github/workflows
+
 # --- Private CI, packaging, and release plumbing (still callable by name) ---
 
 [private]
