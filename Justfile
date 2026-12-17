@@ -106,10 +106,11 @@ fmt:
 present:
     cargo run --locked --quiet -p present-gen
 
-[doc('Regenerate assets/warten.1 from the CLI definition.')]
+[doc('Regenerate assets/warten.1 and assets/wartend.1 from the CLI definitions.')]
 [group('write')]
 manual:
     cargo test --locked write_the_manual -- --ignored
+    cargo test --locked -p warte-server --features server write_the_manual -- --ignored
 
 [doc('Regenerate every checked-in generated file.')]
 [group('write')]

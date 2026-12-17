@@ -70,6 +70,7 @@ package() {
   install -Dm0644 assets/io.github.felintusun.warte.svg "$pkgdir"/usr/share/icons/hicolor/scalable/apps/io.github.felintusun.warte.svg
   install -Dm0644 assets/io.github.felintusun.warte.metainfo.xml "$pkgdir"/usr/share/metainfo/io.github.felintusun.warte.metainfo.xml
   install -Dm0644 assets/warten.1 "$pkgdir"/usr/share/man/man1/warten.1
+  install -Dm0644 assets/wartend.1 "$pkgdir"/usr/share/man/man1/wartend.1
   install -Dm0644 README.md "$pkgdir"/usr/share/doc/warte/README.md
   install -Dm0644 THIRD_PARTY_LICENSES.md "$pkgdir"/usr/share/licenses/warte/THIRD_PARTY_LICENSES.md
 }

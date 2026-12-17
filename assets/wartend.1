@@ -1,0 +1,82 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH wartend 1  warte warte
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+wartend \- Warte\*(Aqs daemon: runs Claude Code for Warte\*(Aqs windows, and serves its page
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBwartend\fR [\fB\-\-listen\fR] [\fB\-\-name\fR] [\fB\-\-pair\fR] [\fB\-\-bluetooth\fR] [\fB\-\-demo\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIsubcommands\fR]
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Warte\*(Aqs daemon: runs Claude Code for Warte\*(Aqs windows, and serves its page
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-\-listen\fR \fI<ADDRESS>\fR
+Also serve windows that aren\*(Aqt on this machine (a page, an app) and the page itself at this address, over TLS, once they joined. Without it, only windows on this machine are served, by its socket (a named pipe on Windows), and wartend ends a few seconds after the last of them and its sessions
+.TP
+\fB\-\-name\fR \fI<HOST>\fR
+The name windows reach wartend by, in the address it prints: the listening address, or this machine\*(Aqs name if it listens on all. With `\-\-pair`, in place of the wartend\*(Aqs
+.TP
+\fB\-\-pair\fR
+Ask the wartend that runs for a join code, print an address a window pairs with for each way it serves (`https://` over the network, `bt://` over Bluetooth), which holds the code, and end. The code is good for one window, within minutes
+.TP
+\fB\-\-bluetooth\fR
+Also serve windows over Bluetooth Classic RFCOMM, over TLS with the same pinned certificate
+.TP
+\fB\-\-demo\fR
+Serve the demo instead, over plain HTTP (at \-\-listen\*(Aqs address): Claude Code played by a script, on a demo project, for anyone (no token); nothing runs and nothing on the disk is read
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH COMMANDS
+.TP
+\fBtui, rat\fR
+Show in this terminal what the wartend that runs serves, the devices that joined it, and an address to pair one more with. It changes nothing but the join codes it asks for
+.SH "EXIT STATUS"
+.TP
+\fB0\fR
+wartend ended: serving this machine alone, a few seconds after its last window and session; with \-\-pair, once it printed the addresses; with tui, when you left the view.
+.TP
+\fB1\fR
+wartend couldn\*(Aqt start or serve, or couldn\*(Aqt reach the wartend that runs.
+.TP
+\fB2\fR
+The command line was wrong.
+.SH ENVIRONMENT
+.TP
+\fBCLAUDE_BIN\fR
+The Claude Code program to run; claude on the PATH if unset.
+.TP
+\fBCLAUDE_CONFIG_DIR\fR
+Claude Code\*(Aqs configuration folder; ~/.claude if unset.
+.TP
+\fBDIOXUS_PUBLIC_PATH\fR
+The folder of the page\*(Aqs files; public beside wartend if unset. The user service sets it.
+.TP
+\fBRUST_LOG\fR
+Which messages are logged to standard error, as a tracing\-subscriber filter; warten=info,warte_host=info,warte_core=info if unset.
+.TP
+\fBXDG_STATE_HOME, XDG_RUNTIME_DIR\fR
+Where the files below are kept.
+.SH FILES
+.TP
+\fB$XDG_RUNTIME_DIR/warte/\fR
+The socket the windows on this machine reach wartend by.
+.TP
+\fB$XDG_STATE_HOME/wartend/\fR
+The certificate wartend makes on its first start, and the devices that joined, each with a token of its own (~/.local/state if unset). Remove it to make the certificate anew: every device pairs again then.
+.SH "SEE ALSO"
+warten(1)
+.br
+Warte: https://github.com/felintusun/warte

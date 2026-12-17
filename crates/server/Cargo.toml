@@ -55,6 +55,9 @@ webbrowser = { version = "1.2", optional = true }
 [build-dependencies]
 lucide-static-svg = "1.72"
 
+[dev-dependencies]
+clap_mangen.workspace = true
+
 [features]
 default = []
 mobile = [

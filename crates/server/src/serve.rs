@@ -267,3 +267,6 @@ fn serve_demo(listen: SocketAddr) -> std::process::ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod manual;
