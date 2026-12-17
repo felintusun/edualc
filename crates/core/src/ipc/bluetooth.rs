@@ -525,10 +525,7 @@ mod windows_rfcomm {
             let Ok(id) = info.Id() else {
                 continue;
             };
-            let fallback_name = info
-                .Name()
-                .map(|name| name.to_string_lossy())
-                .unwrap_or_default();
+            let fallback_name = info.Name().map_or_default(|name| name.to_string_lossy());
             candidates.push((id, fallback_name));
         }
 
