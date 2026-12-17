@@ -424,7 +424,8 @@ let text_element = fun tag text => element tag {} [text] in
         url=%{quoted p.homepage}
         license=(%{quoted p.license})
         # Cargo strips the binary (strip = true), which leaves a debug package nothing to hold.
-        options=('!debug')
+        # makepkg's LTO would make ring's C objects GCC bitcode, which Rust's linker can't read.
+        options=('!debug' '!lto')
         depends=(%{std.string.join " " (unique (named "arch" p.linked @ named "arch" p.opened @ named "arch" p.needed))})
         makedepends=(%{std.string.join " " variant.makedepends})
         optdepends=(

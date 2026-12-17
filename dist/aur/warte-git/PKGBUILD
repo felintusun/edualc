@@ -10,7 +10,8 @@ arch=(x86_64 aarch64)
 url='https://github.com/felintusun/warte'
 license=('GPL-3.0-or-later')
 # Cargo strips the binary (strip = true), which leaves a debug package nothing to hold.
-options=('!debug')
+# makepkg's LTO would make ring's C objects GCC bitcode, which Rust's linker can't read.
+options=('!debug' '!lto')
 depends=(glibc libgcc fontconfig wayland libxkbcommon libglvnd hicolor-icon-theme)
 makedepends=(cargo dioxus-cli git)
 optdepends=(
