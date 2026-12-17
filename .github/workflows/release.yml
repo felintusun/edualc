@@ -338,6 +338,8 @@ jobs:
       - name: makepkg and namcap
         run: |
           set -eu
+          # The image's package lists age, and the mirrors keep only the current packages.
+          pacman -Syu --noconfirm
           git config --system --add safe.directory "$PWD"
           work=$(nu dist/build.nu pkgbuild-local)
           chown -R builder "$work"
