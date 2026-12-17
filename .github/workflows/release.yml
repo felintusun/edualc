@@ -69,7 +69,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
-      image: ghcr.io/felintusun/warte-ci:debian@sha256:7cdf3e535089c9f857aee164804d5283a1c9f5d20fd2c62722e4f8fa3bd3d702
+      image: ghcr.io/felintusun/warte-ci:debian@sha256:8585f756ea2736a96b0fb094c9f4ff1e5bab5b6cce0e6e9efc077391609d49a2
     timeout-minutes: 90
     permissions:
       contents: read
@@ -131,7 +131,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
-      image: ghcr.io/felintusun/warte-ci:fedora@sha256:8d9c627556f65b57cbf17df9a49c9c8c7f291ba14be7bdbb0e10eb202a593d9f
+      image: ghcr.io/felintusun/warte-ci:fedora@sha256:c5b2c1a4c64b5912f204d4ce8ced83c4903b519942589f131000077a740ccbc0
     timeout-minutes: 15
     permissions:
       contents: read
@@ -210,7 +210,7 @@ jobs:
     needs: windows
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/warte-ci:debian@sha256:7cdf3e535089c9f857aee164804d5283a1c9f5d20fd2c62722e4f8fa3bd3d702
+      image: ghcr.io/felintusun/warte-ci:debian@sha256:8585f756ea2736a96b0fb094c9f4ff1e5bab5b6cce0e6e9efc077391609d49a2
     timeout-minutes: 15
     permissions:
       contents: read
@@ -327,7 +327,7 @@ jobs:
     name: Arch package
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/felintusun/warte-ci:arch@sha256:21a043001507470c3714ca007e0624898aa66abbcaad386deffe24d620e6a7f3
+      image: ghcr.io/felintusun/warte-ci:arch@sha256:1ef9c118d76e1caead5d560c1f2c5deb922fecb9d49ee04f59723f1005ef4c13
     timeout-minutes: 90
     permissions:
       contents: read
@@ -434,7 +434,7 @@ jobs:
       # Ubuntu 24.04 has no piuparts, so it runs in the Debian image, with what its chroot needs:
       # mounts, device nodes, and no AppArmor profile in the way.
       - env:
-          IMAGE: ghcr.io/felintusun/warte-ci:debian@sha256:7cdf3e535089c9f857aee164804d5283a1c9f5d20fd2c62722e4f8fa3bd3d702
+          IMAGE: ghcr.io/felintusun/warte-ci:debian@sha256:8585f756ea2736a96b0fb094c9f4ff1e5bab5b6cce0e6e9efc077391609d49a2
         run: |
           docker run --rm --cap-add SYS_ADMIN --cap-add MKNOD --security-opt apparmor=unconfined \
             -v "$PWD/packages:/packages:ro" "$IMAGE" \
