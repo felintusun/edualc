@@ -1,2 +1,3 @@
 # rpmlint's configuration for Warte's package (`nu dist/build.nu lint-rpm`).
-Filters = []
+# agy and opencode are the programs' names, which rpmlint's dictionary doesn't know.
+Filters = ["spelling-error \\('(agy|opencode)',"]
