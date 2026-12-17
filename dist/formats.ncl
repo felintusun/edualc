@@ -440,7 +440,8 @@ let text_element = fun tag text => element tag {} [text] in
         prepare() {
           cd "%{dir}"
           export RUSTUP_TOOLCHAIN=stable
-          cargo fetch --locked --target "$(rustc --print host-tuple)"
+          # Every platform's crates: dx bundle reads `cargo metadata` for all of them.
+          cargo fetch --locked
         }
 
         build() {
