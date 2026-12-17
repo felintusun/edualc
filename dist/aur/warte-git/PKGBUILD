@@ -13,7 +13,7 @@ license=('GPL-3.0-or-later')
 # makepkg's LTO would make ring's C objects GCC bitcode, which Rust's linker can't read.
 options=('!debug' '!lto')
 depends=(glibc libgcc fontconfig wayland libxkbcommon libglvnd hicolor-icon-theme)
-makedepends=(cargo dioxus-cli patchelf git)
+makedepends=(cargo rust-wasm dioxus-cli patchelf git)
 optdepends=(
   'wl-clipboard: pasting images'
   'claude-code: the Claude Code CLI that Warte runs (or Anthropic'\''s installer: claude on the PATH)'

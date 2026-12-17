@@ -60,7 +60,7 @@ COPY --from=tools /tools/rust-version /etc/warte-rust-version
 RUN checks="$(cat /etc/warte-rust-version)" \
     && rustup toolchain install "$checks" --profile minimal \
         --component clippy --component rustfmt --target wasm32-unknown-unknown \
-    && rustup toolchain install stable --profile minimal \
+    && rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown \
     && rustup default "$checks" \
     && mkdir -p "$CARGO_HOME" \
     && chmod -R a+rX "$RUSTUP_HOME" "$CARGO_HOME"

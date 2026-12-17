@@ -477,7 +477,7 @@ let text_element = fun tag text => element tag {} [text] in
       # releases.json (`just release-checksum`); null before.
       tagged =
         if std.record.has_field "source_sha256" newest then
-          header { pkgname = p.name, name_line = "", desc_suffix = "", makedepends = ["cargo", "dioxus-cli", "patchelf"] }
+          header { pkgname = p.name, name_line = "", desc_suffix = "", makedepends = ["cargo", "rust-wasm", "dioxus-cli", "patchelf"] }
           ++ "\n"
           ++ m%"
             source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
@@ -493,7 +493,7 @@ let text_element = fun tag text => element tag {} [text] in
           pkgname = "%{p.name}-git",
           name_line = "\n_name=%{p.name}",
           desc_suffix = " (main branch)",
-          makedepends = ["cargo", "dioxus-cli", "patchelf", "git"],
+          makedepends = ["cargo", "rust-wasm", "dioxus-cli", "patchelf", "git"],
         }
         ++ "\n"
         ++ m%"
