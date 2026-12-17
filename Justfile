@@ -164,6 +164,11 @@ release-checksum:
     git diff -- dist/releases.json dist/aur/warte/PKGBUILD
 
 [private]
+windows-checksum:
+    nu dist/build.nu windows-checksum
+    git diff -- dist/releases.json bucket
+
+[private]
 [arg('format', pattern='deb|rpm|tarball', help='which package')]
 package format:
     nu dist/build.nu {{format}}

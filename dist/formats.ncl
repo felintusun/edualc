@@ -1,5 +1,6 @@
 # Packaging files per format, from package.ncl: the desktop entry, the AppStream metainfo,
-# Debian's control files, Fedora's spec, the AUR's PKGBUILDs and the tarball's file list.
+# Debian's control files, Fedora's spec, the AUR's PKGBUILDs, the tarball's and the Windows zip's
+# file lists, and the Scoop manifest.
 # dist/build.nu exports this once, as JSON, and writes the files.
 #
 # The helpers are statically typed. Their enum types are written out (a named type is a contract
@@ -64,7 +65,7 @@ let page_dir = "/usr/share/%{p.name}" in
 let licenses_dir = "/usr/share/licenses/%{p.name}" in
 # Where each role's files go in `format`'s package, or that it doesn't ship them.
 let folder
-  : [| 'Debian, 'Fedora, 'Arch, 'Tarball |] -> [| 'Program, 'UserUnit, 'PageFiles, 'DesktopEntry, 'Icon, 'Metainfo, 'Manual, 'Documentation, 'Notices, 'License |] -> [| 'Into String, 'Left |]
+  : [| 'Debian, 'Fedora, 'Arch, 'Tarball, 'Windows |] -> [| 'Program, 'UserUnit, 'PageFiles, 'DesktopEntry, 'Icon, 'Metainfo, 'Manual, 'Documentation, 'Notices, 'License |] -> [| 'Into String, 'Left |]
   = fun format role =>
     let usual = fun dir =>
       role
@@ -90,6 +91,21 @@ let folder
       'Arch => usual { notices = licenses_dir, license = 'Left },
       # One folder, everything in it.
       'Tarball => 'Into "",
+      # One folder, with what Windows runs: the programs, the page, and the texts.
+      'Windows =>
+        role
+        |> match {
+          'Program => 'Into "",
+          'PageFiles => 'Into "",
+          'Documentation => 'Into "",
+          'Notices => 'Into "",
+          'License => 'Into "",
+          'UserUnit => 'Left,
+          'DesktopEntry => 'Left,
+          'Icon => 'Left,
+          'Metainfo => 'Left,
+          'Manual => 'Left,
+        },
     }
 in
 let mode_of
@@ -112,7 +128,7 @@ in
 # The files `format` ships, each with where it goes, its mode, and whether to gzip it (Debian's
 # manual pages; rpmbuild and makepkg compress theirs).
 let staged
-  : [| 'Debian, 'Fedora, 'Arch, 'Tarball |] -> Array { source : String, role : [| 'Program, 'UserUnit, 'PageFiles, 'DesktopEntry, 'Icon, 'Metainfo, 'Manual, 'Documentation, 'Notices, 'License |] } -> Array { source : String, role : [| 'Program, 'UserUnit, 'PageFiles, 'DesktopEntry, 'Icon, 'Metainfo, 'Manual, 'Documentation, 'Notices, 'License |], path : String, mode : String, gzip : Bool }
+  : [| 'Debian, 'Fedora, 'Arch, 'Tarball, 'Windows |] -> Array { source : String, role : [| 'Program, 'UserUnit, 'PageFiles, 'DesktopEntry, 'Icon, 'Metainfo, 'Manual, 'Documentation, 'Notices, 'License |] } -> Array { source : String, role : [| 'Program, 'UserUnit, 'PageFiles, 'DesktopEntry, 'Icon, 'Metainfo, 'Manual, 'Documentation, 'Notices, 'License |], path : String, mode : String, gzip : Bool }
   = fun format files =>
     files
     |> std.array.filter_map (fun file =>
@@ -120,9 +136,11 @@ let staged
       |> match {
         'Into dir =>
           let compressed = format == 'Debian && file.role == 'Manual in
-          let placed = "%{dir}/%{basename file.source}" in
+          # Built on Windows, the programs are named as Windows runs them.
+          let built = if format == 'Windows && file.role == 'Program then file.source ++ ".exe" else file.source in
+          let placed = "%{dir}/%{basename built}" in
           'Some {
-            source = file.source,
+            source = built,
             role = file.role,
             path = if compressed then placed ++ ".gz" else placed,
             mode = mode_of file.role,
@@ -304,6 +322,43 @@ let text_element = fun tag text => element tag {} [text] in
     ++ "\n",
 
   tarball.files = shipped 'Tarball,
+
+  windows =
+    let folder_of = fun version => "%{p.name}-%{version}-x86_64-windows" in
+    let zip_url = fun version => "%{p.homepage}/releases/download/v%{version}/%{folder_of version}.zip" in
+    {
+      # The zip's one folder, which it is named after.
+      folder = folder_of p.version,
+      files = shipped 'Windows,
+      # The Scoop manifest of the release in Cargo.toml, once its zip's checksum is in
+      # releases.json (`just windows-checksum`); null before. Scoop installs for you alone, puts
+      # the programs on the PATH and Warte in the Start menu.
+      scoop =
+        if std.record.has_field "windows_sha256" newest then
+          {
+            version = p.version,
+            description = p.summary,
+            homepage = p.homepage,
+            license = p.license,
+            architecture."64bit" = {
+              url = zip_url p.version,
+              hash = newest.windows_sha256,
+              extract_dir = folder_of p.version,
+            },
+            bin = std.array.map (fun file => basename file.path) (std.array.filter (fun file => file.role == 'Program) (shipped 'Windows)),
+            shortcuts = [["%{p.program}.exe", p.title]],
+            checkver = "github",
+            autoupdate = {
+              architecture."64bit" = {
+                url = zip_url "$version",
+                extract_dir = folder_of "$version",
+              },
+              hash.url = "$baseurl/SHA256SUMS",
+            },
+          }
+        else
+          null,
+    },
 
   arch =
     let header = fun variant =>

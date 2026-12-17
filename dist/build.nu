@@ -15,7 +15,7 @@ const kept = {
 # Commands that build write into a new folder under target/packaging and print its path; the
 # tools' own output goes to stderr. The packages' dates are the newest release's day in
 # dist/releases.json, or SOURCE_DATE_EPOCH. deb, rpm and tarball package target/release/warten and wartend, and the page wartend serves
-# (target/release/public).
+# (target/release/public); zip packages warten.exe and wartend.exe there, built on Windows.
 def main []: nothing -> nothing {
     help main
 }
@@ -88,6 +88,10 @@ def "main generate" []: nothing -> path {
     if $formats.arch.tagged != null {
         $formats.arch.tagged | save $"($generated)/arch/warte/PKGBUILD"
     }
+    if $formats.windows.scoop != null {
+        mkdir $"($generated)/scoop"
+        $formats.windows.scoop | to json --indent 4 | $in + "\n" | save $"($generated)/scoop/($formats.name).json"
+    }
     $formats.desktop | save $"($generated)/desktop"
     [
         '<?xml version="1.0" encoding="UTF-8"?>'
@@ -135,7 +139,34 @@ def "main release-checksum" []: nothing -> nothing {
     main write-release
 }
 
-# Writes the release's PKGBUILD. Run in the tagged tree, once the release's checksum is in
+# Once the release's draft holds its packages: puts the Windows zip's checksum, as the release's
+# SHA256SUMS lists it, into dist/releases.json, then writes the release's files.
+def "main windows-checksum" []: nothing -> nothing {
+    at-root
+    let version = open Cargo.toml | get workspace.package.version
+    let releases = open dist/releases.json
+    if ($releases | first | get version) != $version {
+        error make { msg: $"dist/releases.json doesn't start with ($version)" }
+    }
+    let zip = (main generate | path join formats.json | open $in | get windows.folder) + ".zip"
+    # gh reaches a draft's files too.
+    let listed = (^gh release download $"v($version)" --pattern SHA256SUMS --output -
+        | lines
+        | parse "{sha256}  {file}"
+        | where file == $zip)
+    if ($listed | is-empty) {
+        error make { msg: $"the release's SHA256SUMS doesn't list ($zip)" }
+    }
+    $releases
+    | update 0 {|release| $release | upsert windows_sha256 ($listed | first | get sha256) }
+    | to json --indent 2
+    | $in + "\n"
+    | save --force dist/releases.json
+    main write-release
+}
+
+# Writes the release's PKGBUILD, and its Scoop manifest once the Windows zip's checksum is in
+# dist/releases.json. Run in the tagged tree, once the release's checksum is in
 # dist/releases.json.
 def "main write-release" []: nothing -> nothing {
     at-root
@@ -145,6 +176,11 @@ def "main write-release" []: nothing -> nothing {
         error make { msg: "no checksum for the newest release in dist/releases.json: see `release-checksum`" }
     }
     cp $written dist/aur/warte/PKGBUILD
+    let scoop = glob $"($generated)/scoop/*.json"
+    if ($scoop | is-not-empty) {
+        mkdir bucket
+        cp ...$scoop bucket/
+    }
 }
 
 # Checks that every v* tag in HEAD's history is in dist/releases.json, with the tag's day.
@@ -316,5 +352,28 @@ def "main tarball" []: nothing -> path {
     (^tar -C $work --sort=name --owner=0 --group=0 --numeric-owner $"--mtime=@(epoch $formats.date)" -cf - $folder
         | ^gzip -9n
         | save --raw $"($out)/($folder).tar.gz")
+    $out
+}
+
+# Builds the Windows zip from target/release/warten.exe and wartend.exe, built on Windows, and
+# the page: one folder.
+def "main zip" []: nothing -> path {
+    at-root
+    let generated = main generate
+    let formats = open $"($generated)/formats.json"
+    let folder = $formats.windows.folder
+    let work = fresh zip
+    stage $formats.windows.files $"($work)/($folder)"
+    let out = $"($work)/out"
+    mkdir $out
+    do {
+        cd $work
+        # zip keeps each file's time as the local time, and in the order it is given them; without
+        # -X it keeps owners and further times too.
+        ^find $folder -exec touch --no-dereference $"--date=@(epoch $formats.date)" "{}" "+"
+        with-env { TZ: UTC, LC_ALL: C } {
+            ^find $folder | ^sort | ^zip -X -9 -q -@ $"($out)/($folder).zip"
+        }
+    }
     $out
 }

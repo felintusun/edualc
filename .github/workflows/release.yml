@@ -1,7 +1,8 @@
 name: Release
 
 # A tag v<version> builds the release for x86_64 and aarch64: a tarball, a .deb and an .rpm each,
-# with dist/build.nu (see the Justfile). The packages are linted (lintian, rpmlint), packaged twice
+# with dist/build.nu (see the Justfile), and a zip for Windows (x86_64), built on Windows and
+# packed on Linux, which a Windows runner unpacks and starts. The packages are linted (lintian, rpmlint), packaged twice
 # to compare, installed and started on the distributions below, and the .deb goes through
 # piuparts; an Arch package is built from the -git PKGBUILD and checked with namcap. Then a draft
 # release holds the packages and their checksums; a person publishes it. Run by hand, it is a dry
@@ -167,6 +168,104 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  # The window, wartend and the page as Windows builds them, with MSVC and the C runtime linked in
+  # (.cargo/config.toml), for the zip.
+  windows:
+    name: Build (Windows)
+    needs: tag
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rust-toolchain.toml's, with the wasm target the page needs
+      - run: rustup toolchain install
+      - run: cargo install --locked dioxus-cli@0.7.10
+      - run: cargo build --release --locked
+      - run: dx bundle --locked -p warte-server --fullstack @client --platform web --profile web @server --platform server --release
+      - name: Put wartend and the page beside the window
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Copy-Item target/dx/wartend/release/web/server.exe target/release/wartend.exe
+          Copy-Item -Recurse target/dx/wartend/release/web/public target/release/public
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-windows-x86_64
+          path: |
+            target/release/warten.exe
+            target/release/wartend.exe
+            target/release/public
+          if-no-files-found: error
+
+  # The Windows build, packed into the zip as the other packages are, twice to compare.
+  zip:
+    name: Windows zip
+    needs: windows
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/felintusun/warte-ci:debian@sha256:7cdf3e535089c9f857aee164804d5283a1c9f5d20fd2c62722e4f8fa3bd3d702
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # signs the zip's attestation
+      attestations: write # records it with the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git config --system --add safe.directory "$PWD"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: program-windows-x86_64
+          path: target/release
+      - name: Package, and package again to compare
+        run: |
+          set -eu
+          zip=$(just package zip)
+          again=$(just package zip)
+          (cd "$zip" && sha256sum ./*.zip) > first
+          (cd "$again" && sha256sum ./*.zip) > second
+          diff first second
+          mkdir out
+          cp "$zip"/*.zip out/
+          ls -l out
+      - if: github.event_name == 'push'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-windows-x86_64
+          path: out/*
+          if-no-files-found: error
+
+  # The zip unpacked and its window started, without a display: it prints its version and help.
+  # Started from a pipe, the window (a GUI program) is waited for and writes there.
+  windows-smoke:
+    name: Start on Windows
+    needs: zip
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-windows-x86_64
+          path: packages
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive -Path (Get-Item packages/*.zip) -DestinationPath unpacked
+          $window = Get-Item unpacked/*/warten.exe
+          foreach ($argument in '--version', '--help') {
+            & $window $argument | Write-Output
+            if ($LASTEXITCODE -ne 0) { throw "warten $argument exited with $LASTEXITCODE" }
+          }
+
   # The -git PKGBUILD, building this commit, with makepkg; its tests run in ci.yml, on the runner.
   arch:
     name: Arch package
@@ -286,7 +385,7 @@ jobs:
   release:
     name: Draft the release
     if: github.event_name == 'push'
-    needs: [smoke, piuparts]
+    needs: [smoke, piuparts, windows-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -295,7 +394,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: packages-{deb,rpm}-*
+          pattern: packages-{deb,rpm,windows}-*
           path: packages
           merge-multiple: true
       # Each package was attested by this workflow, in this repository.

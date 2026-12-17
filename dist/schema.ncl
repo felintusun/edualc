@@ -80,7 +80,7 @@ in
 
   # What a shipped file is, which decides where each format puts it.
   Role = [| 'Program, 'UserUnit, 'PageFiles, 'DesktopEntry, 'Icon, 'Metainfo, 'Manual, 'Documentation, 'Notices, 'License |],
-  Format = [| 'Debian, 'Fedora, 'Arch, 'Tarball |],
+  Format = [| 'Debian, 'Fedora, 'Arch, 'Tarball, 'Windows |],
 
   File = {
     source | Path | doc "Its path in the tree.",
@@ -111,6 +111,10 @@ in
       | Sha256
       | optional
       | doc "The tag's source tarball as GitHub serves it, for the AUR's PKGBUILD (`just release-checksum`).",
+    windows_sha256
+      | Sha256
+      | optional
+      | doc "The release's Windows zip, as its SHA256SUMS lists it, for the Scoop manifest (`just windows-checksum`).",
   },
   Releases =
     std.contract.from_validator (fun releases =>
