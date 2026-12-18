@@ -68,8 +68,8 @@ impl<F: Frontend> App<F> {
         }
         if matches!(&self.location, Location::Session(_)) {
             self.leave();
-            self.watch = None;
-            self.chat.clear();
+            self.column.watch = None;
+            self.column.chat.clear();
             self.reset_session(None, None, self.default_backend);
         }
         self.view.clear_selection();
@@ -91,8 +91,8 @@ impl<F: Frontend> App<F> {
         }
         if matches!(&self.location, Location::Session(_)) {
             self.leave();
-            self.watch = None;
-            self.chat.clear();
+            self.column.watch = None;
+            self.column.chat.clear();
         }
         self.view.clear_selection();
         // Reset backend/sign-in back to the default so "New session here" doesn't inherit
@@ -135,8 +135,8 @@ impl<F: Frontend> App<F> {
                         self.attach(&hosted);
                         return;
                     }
-                    if self.status.session_id.as_ref() == Some(&hosted.session)
-                        && self.watch.is_none()
+                    if self.column.status.session_id.as_ref() == Some(&hosted.session)
+                        && self.column.watch.is_none()
                     {
                         self.location = Location::Session(hosted.cwd);
                         self.redraw.overview = true;
@@ -163,7 +163,7 @@ impl<F: Frontend> App<F> {
         let Some(first) = self.built_overview.waiting.first() else {
             return;
         };
-        let current = self.status.session_id.as_ref();
+        let current = self.column.status.session_id.as_ref();
         let chosen = self
             .built_overview
             .waiting
@@ -274,11 +274,11 @@ impl<F: Frontend> App<F> {
         if self.location.cwd() != Some(cwd) {
             return;
         }
-        if let Some(id) = &self.status.session_id
+        if let Some(id) = &self.column.status.session_id
             && let Some(session) = sessions.iter().find(|session| &session.id == id)
-            && self.watch.is_none()
+            && self.column.watch.is_none()
         {
-            self.status.title = Some(session.title.clone());
+            self.column.status.title = Some(session.title.clone());
         }
         self.sessions = sessions;
         self.redraw.sessions = true;
@@ -296,7 +296,7 @@ impl<F: Frontend> App<F> {
             live: &self.live,
             hosted: &self.hosted,
             saved: &self.sessions,
-            shown: self.status.session_id.as_ref(),
+            shown: self.column.status.session_id.as_ref(),
             folder: &folder,
             filter: "",
             show_older: true,
@@ -380,7 +380,7 @@ impl<F: Frontend> App<F> {
     }
 
     fn is_session_running(&self, id: &SessionId) -> bool {
-        self.status.session_id.as_ref() == Some(id)
+        self.column.status.session_id.as_ref() == Some(id)
             || self.live.iter().any(|live| &live.id == id)
             || self.hosted.iter().any(|hosted| &hosted.session == id)
     }

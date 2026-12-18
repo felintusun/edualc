@@ -100,7 +100,7 @@ impl<F: Frontend> App<F> {
     /// prompt sent meanwhile, or you are asked, shown what the folder would run. An answer for
     /// a start since dropped or replaced is ignored.
     pub(super) fn trust_read(&mut self, request: ActId, trust: crate::ipc::FolderTrust) {
-        match self.trust_gate.answered(request, trust) {
+        match self.column.trust_gate.answered(request, trust) {
             TrustAnswer::Trusted { resume, held } => {
                 if let Some(cwd) = self.location.cwd() {
                     self.accepted_in_terminal.insert(cwd.to_path_buf());
@@ -119,16 +119,16 @@ impl<F: Frontend> App<F> {
         let Some(cwd) = self.location.cwd().map(Path::to_path_buf) else {
             return;
         };
-        let resume = match std::mem::take(&mut self.trust_gate) {
+        let resume = match std::mem::take(&mut self.column.trust_gate) {
             TrustGate::Asking { resume, .. } => resume,
             kept @ (TrustGate::Open | TrustGate::Checking { .. }) => {
-                self.trust_gate = kept;
+                self.column.trust_gate = kept;
                 return;
             }
         };
         // As the card says: for Claude Code, trusted in `~/.claude.json` too so its permission
         // rules apply.
-        match self.status.backend {
+        match self.column.status.backend {
             crate::provider::Backend::Claude => self.ask_daemon_here(
                 LocalAct::TrustForClaudeCode {
                     folder: cwd.clone(),
@@ -154,7 +154,7 @@ impl<F: Frontend> App<F> {
                 folder: folder.clone(),
             },
         };
-        self.claude_trust_ask = if link::send(&self.link, check).is_ok() {
+        self.column.claude_trust_ask = if link::send(&self.link, check).is_ok() {
             ClaudeTrustAsk::Checking { request, folder }
         } else {
             ClaudeTrustAsk::Not
@@ -167,14 +167,14 @@ impl<F: Frontend> App<F> {
         let ClaudeTrustAsk::Checking {
             request: asked,
             folder,
-        } = std::mem::take(&mut self.claude_trust_ask)
+        } = std::mem::take(&mut self.column.claude_trust_ask)
         else {
             return;
         };
         if asked != request {
             return;
         }
-        self.claude_trust_ask = match trusted {
+        self.column.claude_trust_ask = match trusted {
             Ok(false) if self.location.cwd() == Some(folder.as_path()) => {
                 ClaudeTrustAsk::Asking(folder)
             }
@@ -187,13 +187,13 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn trust_for_claude_code(&mut self) {
-        if let ClaudeTrustAsk::Asking(folder) = std::mem::take(&mut self.claude_trust_ask) {
+        if let ClaudeTrustAsk::Asking(folder) = std::mem::take(&mut self.column.claude_trust_ask) {
             self.ask_daemon_here(LocalAct::TrustForClaudeCode { folder }, Acting::Desktop);
         }
     }
 
     pub(super) fn not_for_claude_code(&mut self) {
-        if let ClaudeTrustAsk::Asking(folder) = std::mem::take(&mut self.claude_trust_ask) {
+        if let ClaudeTrustAsk::Asking(folder) = std::mem::take(&mut self.column.claude_trust_ask) {
             self.change_settings(settings::Change::NotForClaudeCode(folder));
         }
     }
@@ -201,7 +201,7 @@ impl<F: Frontend> App<F> {
     /// Starts what waited for the folder's trust without its configuration, this once: the
     /// next start asks again.
     pub(super) fn start_without_folder_settings(&mut self) {
-        let note = match self.status.backend {
+        let note = match self.column.status.backend {
             crate::provider::Backend::Claude => {
                 "Started without this folder's settings: its hooks, permissions, environment and \
                  MCP servers don't apply, and neither do your own MCP servers or claude.ai \
@@ -214,14 +214,14 @@ impl<F: Frontend> App<F> {
             // They have no option to skip them, and the card offers no start without them.
             crate::provider::Backend::Agy | crate::provider::Backend::Cursor => return,
         };
-        let resume = match std::mem::take(&mut self.trust_gate) {
+        let resume = match std::mem::take(&mut self.column.trust_gate) {
             TrustGate::Asking { resume, .. } => resume,
             kept @ (TrustGate::Open | TrustGate::Checking { .. }) => {
-                self.trust_gate = kept;
+                self.column.trust_gate = kept;
                 return;
             }
         };
-        self.chat.info(note);
+        self.column.chat.info(note);
         self.launch(resume, FolderConfiguration::Skipped);
         self.view.focus_composer();
     }
@@ -230,6 +230,6 @@ impl<F: Frontend> App<F> {
     /// folder is found trusted in the terminal (see [`TrustGate::hold`]).
     pub(super) fn wait_for_trust(&mut self, text: &str) {
         self.put_draft(text);
-        self.trust_gate.hold(text);
+        self.column.trust_gate.hold(text);
     }
 }

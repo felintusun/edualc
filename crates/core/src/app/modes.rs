@@ -159,11 +159,12 @@ impl ChosenMode {
 
 impl<F: Frontend> App<F> {
     pub(super) fn choose_model(&mut self, index: usize) {
-        if self.watch.is_some() {
+        if self.column.watch.is_some() {
             self.redraw.menus = true;
             return;
         }
         let Some(value) = self
+            .column
             .status
             .models
             .get(index)
@@ -173,9 +174,9 @@ impl<F: Frontend> App<F> {
             return;
         };
         // Without a process the choice waits for the next: it is started with it.
-        if self.process.is_none() {
-            self.status.model_choice = Some(ModelChoice {
-                backend: self.status.backend,
+        if self.column.process.is_none() {
+            self.column.status.model_choice = Some(ModelChoice {
+                backend: self.column.status.backend,
                 model: value,
             });
             self.redraw.menus = true;
@@ -192,7 +193,7 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn choose_effort(&mut self, index: usize) {
-        match self.status.effort_levels().get(index).cloned() {
+        match self.column.status.effort_levels().get(index).cloned() {
             Some(level) => self.set_effort(level),
             None => self.redraw.menus = true,
         }
@@ -200,14 +201,14 @@ impl<F: Frontend> App<F> {
 
     /// Asks the process for `level`, kept for the session once it takes it.
     pub(super) fn set_effort(&mut self, level: wire::EffortLevel) {
-        if self.watch.is_some() {
+        if self.column.watch.is_some() {
             self.redraw.menus = true;
             return;
         }
         // Without a process the choice waits for the next: it is asked for as that starts.
-        if self.process.is_none() {
-            self.status.effort_choice = Some(level.clone());
-            self.status.effort = Some(level);
+        if self.column.process.is_none() {
+            self.column.status.effort_choice = Some(level.clone());
+            self.column.status.effort = Some(level);
             self.redraw.menus = true;
             return;
         }
@@ -223,7 +224,7 @@ impl<F: Frontend> App<F> {
 
     /// Asks which effort is in force, for the menu.
     pub(super) fn ask_effort(&mut self) {
-        if self.status.capabilities().effort {
+        if self.column.status.capabilities().effort {
             self.request(ControlRequest::GetSettings, Request::Settings);
         }
     }
@@ -231,21 +232,21 @@ impl<F: Frontend> App<F> {
     /// Opens the effort menu, as a bare `/effort` asks: once the process has said which levels
     /// there are, starting it if none runs.
     pub(super) fn open_effort_menu(&mut self) {
-        if !self.status.capabilities().effort {
-            self.chat.info(format!(
+        if !self.column.status.capabilities().effort {
+            self.column.chat.info(format!(
                 "{} has no effort apart from its model.",
-                self.status.backend.program()
+                self.column.status.backend.program()
             ));
             self.view.scroll_to_end();
             return;
         }
-        if self.status.effort.is_some() && !self.status.effort_levels().is_empty() {
+        if self.column.status.effort.is_some() && !self.column.status.effort_levels().is_empty() {
             self.view.open_menu(Menu::Effort);
             return;
         }
-        self.status.effort_menu_asked = true;
+        self.column.status.effort_menu_asked = true;
         // A process started now asks once it has initialized.
-        if self.process.is_some() {
+        if self.column.process.is_some() {
             self.ask_effort();
         } else {
             self.ensure_process();
@@ -255,13 +256,15 @@ impl<F: Frontend> App<F> {
     /// Takes the effort the process says is in force, and opens the menu if `/effort` asked for
     /// it meanwhile.
     pub(super) fn effort_told(&mut self, effort: Option<wire::EffortLevel>) {
-        self.status.effort = effort;
+        self.column.status.effort = effort;
         self.redraw.menus = true;
-        if std::mem::take(&mut self.status.effort_menu_asked) {
-            if self.status.effort.is_some() && !self.status.effort_levels().is_empty() {
+        if std::mem::take(&mut self.column.status.effort_menu_asked) {
+            if self.column.status.effort.is_some() && !self.column.status.effort_levels().is_empty()
+            {
                 self.view.open_menu(Menu::Effort);
             } else {
-                self.chat
+                self.column
+                    .chat
                     .info("The model in use takes no effort level.".to_owned());
                 self.view.scroll_to_end();
             }
@@ -270,11 +273,11 @@ impl<F: Frontend> App<F> {
 
     pub(super) fn choose_mode(&mut self, index: usize) {
         use strum::IntoEnumIterator;
-        if self.watch.is_some() {
+        if self.column.watch.is_some() {
             self.redraw.menus = true;
             return;
         }
-        let chosen = match &self.status.modes {
+        let chosen = match &self.column.status.modes {
             Modes::Claude(_) => PermissionMode::iter().nth(index).map(ChosenMode::Claude),
             Modes::Program { offered, .. } => offered
                 .get(index)
@@ -288,9 +291,9 @@ impl<F: Frontend> App<F> {
 
     pub(super) fn set_mode(&mut self, mode: ChosenMode) {
         // Without a process the choice waits for the next, which `start` gives it.
-        if self.process.is_none() {
-            self.status.modes.chose(&mode);
-            self.status.mode_choice = Some(mode);
+        if self.column.process.is_none() {
+            self.column.status.modes.chose(&mode);
+            self.column.status.mode_choice = Some(mode);
             self.redraw.menus = true;
             return;
         }
@@ -300,11 +303,13 @@ impl<F: Frontend> App<F> {
         }
         // An ACP agent takes a mode as a turn starts: the turn under way keeps the one it began
         // with.
-        if self.status.capabilities().deferred_mode_switch && self.status.turns.under_way() {
-            self.chat.info(format!(
+        if self.column.status.capabilities().deferred_mode_switch
+            && self.column.status.turns.under_way()
+        {
+            self.column.chat.info(format!(
                 "{} switches to “{}” after this turn.",
-                self.status.backend.agent(),
-                self.status.modes.label(&mode)
+                self.column.status.backend.agent(),
+                self.column.status.modes.label(&mode)
             ));
             self.view.scroll_to_end();
         }

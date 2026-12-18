@@ -166,7 +166,7 @@ impl<F: Frontend> App<F> {
     /// Opens a `.md` file or agent Plan (`ExitPlanMode`) tool call at transcript entry `index`
     /// in the Markdown review workbench. Regular chat messages are not opened here.
     pub(super) fn open_markdown_preview(&mut self, index: usize) {
-        let Some(entry) = self.chat.entries.get(index) else {
+        let Some(entry) = self.column.chat.entries.get(index) else {
             return;
         };
         let Body::Tool { tool, .. } = &entry.body else {
@@ -206,6 +206,7 @@ impl<F: Frontend> App<F> {
     /// workbench.
     pub(super) fn preview_changed_markdown(&mut self) {
         let Some((root, path)) = self
+            .column
             .changes
             .as_ref()
             .and_then(|changes| changes.picked.as_ref())
@@ -250,13 +251,14 @@ impl<F: Frontend> App<F> {
             return;
         }
         let layout = self
+            .column
             .markdown_preview
             .as_ref()
             .map_or(PreviewLayout::Popout, |preview| preview.layout);
-        self.markdown_preview = Some(Preview::from_markdown(
+        self.column.markdown_preview = Some(Preview::from_markdown(
             file_path,
             trimmed,
-            self.last_reviewed_markdown.as_ref(),
+            self.column.last_reviewed_markdown.as_ref(),
             layout,
         ));
         self.sync_markdown_preview();
@@ -264,7 +266,7 @@ impl<F: Frontend> App<F> {
 
     /// Closes the Markdown review workbench and discards unsubmitted annotations.
     pub(super) fn close_markdown_preview(&mut self) {
-        if self.markdown_preview.take().is_some() {
+        if self.column.markdown_preview.take().is_some() {
             self.view.clear_markdown_preview();
         }
     }
@@ -272,7 +274,7 @@ impl<F: Frontend> App<F> {
     /// Shows the open Markdown review workbench over the window, beside the chat, or over the
     /// whole window.
     pub(super) fn set_preview_layout(&mut self, layout: PreviewLayout) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         preview.layout = layout;
@@ -281,7 +283,7 @@ impl<F: Frontend> App<F> {
 
     /// Switches between Rendered, Source, and Diff views.
     pub(super) fn set_preview_mode(&mut self, mode: PreviewMode) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         if mode == PreviewMode::Diff && preview.previous_markdown.is_none() {
@@ -293,7 +295,7 @@ impl<F: Frontend> App<F> {
 
     /// Selects a single section, or extends a contiguous section range when `extend` (Shift) is set.
     pub(super) fn select_preview_section(&mut self, index: usize, extend: bool) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         if index >= preview.parts.len() {
@@ -319,7 +321,7 @@ impl<F: Frontend> App<F> {
         section_index: usize,
         start_kind: Option<AnnotationKind>,
     ) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         let Some(part) = preview.parts.get(section_index) else {
@@ -359,7 +361,7 @@ impl<F: Frontend> App<F> {
         if trimmed.is_empty() {
             return;
         }
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         let section_index = parse_preview_owner_index(owner)
@@ -379,7 +381,7 @@ impl<F: Frontend> App<F> {
         cursor: usize,
         kind: AnnotationKind,
     ) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         if preview.parts.is_empty() {
@@ -413,7 +415,7 @@ impl<F: Frontend> App<F> {
 
     /// Clears any active multi-section selection range.
     pub(super) fn clear_preview_range(&mut self) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         if preview.range.take().is_some() {
@@ -429,7 +431,7 @@ impl<F: Frontend> App<F> {
         section: Option<usize>,
         kind: AnnotationKind,
     ) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         let target = match (section, preview.range) {
@@ -471,7 +473,7 @@ impl<F: Frontend> App<F> {
 
     /// Changes the intent of the new-annotation draft currently being composed.
     pub(super) fn set_preview_draft_kind(&mut self, kind: AnnotationKind) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         if let Some(Editing::New {
@@ -497,7 +499,7 @@ impl<F: Frontend> App<F> {
 
     /// Commits the new annotation being composed in the review rail.
     pub(super) fn save_new_preview_annotation(&mut self, text: &str) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         let Some(Editing::New {
@@ -528,7 +530,7 @@ impl<F: Frontend> App<F> {
 
     /// Cancels whichever annotation editor (new or existing) is currently open.
     pub(super) fn cancel_preview_annotation(&mut self) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         if preview.editing.take().is_some() {
@@ -538,7 +540,7 @@ impl<F: Frontend> App<F> {
 
     /// Opens inline editing on existing annotation `index` in the review rail.
     pub(super) fn edit_preview_annotation(&mut self, index: usize) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         if index < preview.annotations.len() {
@@ -554,7 +556,7 @@ impl<F: Frontend> App<F> {
         kind: AnnotationKind,
         text: &str,
     ) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         let trimmed = text.trim();
@@ -573,7 +575,7 @@ impl<F: Frontend> App<F> {
 
     /// Removes annotation `index` from the review rail.
     pub(super) fn remove_preview_annotation(&mut self, index: usize) {
-        let Some(preview) = self.markdown_preview.as_mut() else {
+        let Some(preview) = self.column.markdown_preview.as_mut() else {
             return;
         };
         if index < preview.annotations.len() {
@@ -586,7 +588,7 @@ impl<F: Frontend> App<F> {
     /// Sends (or inserts into draft) a prompt listing every verbatim `Keep` section that was
     /// altered since the previous reviewed revision.
     pub(super) fn flag_preview_lock_violations(&mut self) {
-        let Some(preview) = self.markdown_preview.as_ref() else {
+        let Some(preview) = self.column.markdown_preview.as_ref() else {
             return;
         };
         let feedback =
@@ -605,7 +607,7 @@ impl<F: Frontend> App<F> {
 
     /// Appends all formatted review annotations to the composer draft and closes the preview.
     pub(super) fn insert_preview_comments(&mut self) {
-        let Some(preview) = self.markdown_preview.take() else {
+        let Some(preview) = self.column.markdown_preview.take() else {
             return;
         };
         self.view.clear_markdown_preview();
@@ -625,7 +627,7 @@ impl<F: Frontend> App<F> {
     /// Sends all formatted review annotations directly as the next prompt (or inserts into draft
     /// if no session is open) and closes the preview (keeping it open when docked).
     pub(super) fn send_preview_comments(&mut self) {
-        let Some(mut preview) = self.markdown_preview.take() else {
+        let Some(mut preview) = self.column.markdown_preview.take() else {
             return;
         };
         let feedback = plan::review_feedback_for_doc(
@@ -640,7 +642,7 @@ impl<F: Frontend> App<F> {
             preview.editing = None;
             preview.range = None;
             preview.range_anchor = None;
-            self.markdown_preview = Some(preview);
+            self.column.markdown_preview = Some(preview);
             self.sync_markdown_preview();
         } else {
             self.view.clear_markdown_preview();
@@ -658,14 +660,14 @@ impl<F: Frontend> App<F> {
     }
 
     fn remember_reviewed_snapshot(&mut self, preview: &Preview) {
-        self.last_reviewed_markdown = Some(ReviewedSnapshot::of_sent(
+        self.column.last_reviewed_markdown = Some(ReviewedSnapshot::of_sent(
             preview,
-            self.last_reviewed_markdown.as_ref(),
+            self.column.last_reviewed_markdown.as_ref(),
         ));
     }
 
     fn sync_markdown_preview(&mut self) {
-        if let Some(preview) = &self.markdown_preview {
+        if let Some(preview) = &self.column.markdown_preview {
             self.view.set_markdown_preview(preview);
         }
     }

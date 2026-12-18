@@ -481,7 +481,7 @@ impl<F: Frontend> App<F> {
     }
 
     fn speak_entry_inner(&mut self, index: usize, report_problem: bool) {
-        let Some(entry) = self.chat.entries.get(index) else {
+        let Some(entry) = self.column.chat.entries.get(index) else {
             return;
         };
         let text = tts::spoken_text(entry.copy_text());
@@ -522,7 +522,7 @@ impl<F: Frontend> App<F> {
     }
 
     fn last_turn_assistant_entry(&self) -> Option<usize> {
-        for (index, entry) in self.chat.entries.iter().enumerate().rev() {
+        for (index, entry) in self.column.chat.entries.iter().enumerate().rev() {
             if entry.nested {
                 continue;
             }

@@ -108,8 +108,8 @@ impl<F: Frontend> App<F> {
     pub(super) fn open_machines(&mut self) {
         if matches!(&self.location, Location::Session(_)) {
             self.leave();
-            self.watch = None;
-            self.chat.clear();
+            self.column.watch = None;
+            self.column.chat.clear();
             self.reset_session(None, None, self.default_backend);
         }
         self.view.clear_selection();

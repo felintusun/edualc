@@ -21,7 +21,7 @@ const AFTER_RESET: SignedDuration = SignedDuration::from_secs(30);
 impl<F: Frontend> App<F> {
     /// Asks Claude Code when the limit resets, after a turn ended on the plan's usage limit.
     pub(super) fn limit_reached(&mut self) {
-        self.status.limit_wait = LimitWait::Asking;
+        self.column.status.limit_wait = LimitWait::Asking;
         if !self.ask_limits() {
             self.limits_reported(None);
         }
@@ -29,14 +29,14 @@ impl<F: Frontend> App<F> {
 
     /// Asks Claude Code for the plan's limits, if it runs; `usage_answered` takes the answer.
     fn ask_limits(&mut self) -> bool {
-        let backend = self.status.backend;
+        let backend = self.column.status.backend;
         if !backend
             .capabilities(crate::provider::SignInWith::Account)
             .plan_limits
         {
             return false;
         }
-        let asked = self.process.is_some()
+        let asked = self.column.process.is_some()
             && self.request(ControlRequest::GetUsage, Request::Usage(backend));
         if asked {
             self.usage.for_backend_mut(backend).waiting += 1;
@@ -47,7 +47,7 @@ impl<F: Frontend> App<F> {
     /// Claude Code told the plan's limits, or couldn't: a turn waiting to hear when the limit
     /// resets goes on then, by the daemon's wake.
     pub(super) fn limits_reported(&mut self, report: Option<&UsageReport>) {
-        if self.status.limit_wait == LimitWait::Asking {
+        if self.column.status.limit_wait == LimitWait::Asking {
             match report.and_then(reset_of_reached) {
                 Some(reset) => {
                     let at = (reset + AFTER_RESET).max(Timestamp::now() + AFTER_RESET);
@@ -58,17 +58,17 @@ impl<F: Frontend> App<F> {
                             WakeReason::UsageLimit,
                         )))
                     });
-                    self.status.limit_wait = LimitWait::Until(at);
-                    self.chat.info(format!(
+                    self.column.status.limit_wait = LimitWait::Until(at);
+                    self.column.chat.info(format!(
                         "Continues when the limit resets ({}), with the window closed too. Esc cancels.",
                         crate::present::clock(at)
                     ));
                 }
                 None => {
-                    self.status.limit_wait = LimitWait::Idle;
-                    self.chat.info(format!(
+                    self.column.status.limit_wait = LimitWait::Idle;
+                    self.column.chat.info(format!(
                         "{} didn't say when the limit resets.",
-                        self.status.backend.program()
+                        self.column.status.backend.program()
                     ));
                 }
             }
@@ -79,16 +79,18 @@ impl<F: Frontend> App<F> {
 
     /// Stops waiting for the limit to reset, as you don't want the turn to go on by itself.
     pub(super) fn cancel_limit_wait(&mut self) {
-        self.status.limit_wait = LimitWait::Idle;
+        self.column.status.limit_wait = LimitWait::Idle;
         self.write(|process| process.wake(None));
-        self.chat.info("Won't continue on its own.");
+        self.column.chat.info("Won't continue on its own.");
         self.view.scroll_to_end();
     }
 
     /// Shows the wait of a session the daemon is to wake, as a window attaches to it.
     pub(super) fn waking(&mut self, at: SystemTime, why: WakeReason) {
         match why {
-            WakeReason::UsageLimit => self.status.limit_wait = LimitWait::Until(timestamp(at)),
+            WakeReason::UsageLimit => {
+                self.column.status.limit_wait = LimitWait::Until(timestamp(at))
+            }
         }
     }
 
@@ -97,12 +99,12 @@ impl<F: Frontend> App<F> {
     pub(super) fn woke(&mut self, why: WakeReason, prompt: PromptId) {
         match why {
             WakeReason::UsageLimit => {
-                self.status.limit_wait = LimitWait::Idle;
-                self.chat.info("Limit reset. Continuing.");
+                self.column.status.limit_wait = LimitWait::Idle;
+                self.column.chat.info("Limit reset. Continuing.");
             }
         }
-        self.status.turns.sent(prompt);
-        self.status.doing = Doing::Starting;
+        self.column.status.turns.sent(prompt);
+        self.column.status.doing = Doing::Starting;
         self.start_listening();
         self.view.scroll_to_end();
     }
@@ -110,7 +112,7 @@ impl<F: Frontend> App<F> {
     /// Sets the timer for the next time one of the bars' limits starts over.
     pub(super) fn set_limit_reset(&mut self) {
         let now = Timestamp::now();
-        let limits = self.status.plan_limits().unwrap_or_default();
+        let limits = self.column.status.plan_limits().unwrap_or_default();
         let next = [limits.five_hour, limits.seven_day]
             .into_iter()
             .flatten()

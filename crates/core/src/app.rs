@@ -1441,26 +1441,19 @@ impl Reading {
     }
 }
 
-pub struct App<F: Frontend> {
-    view: Presenter<F>,
-    events: Sender<Event>,
+/// What a window holds for one session it shows: the conversation, the process or watch behind
+/// it, and the views opened on it.
+// TODO: The window holds one column; docs/design/tiling.md has it hold a row of them.
+struct Column {
     chat: Chat,
     status: Status,
     asks: VecDeque<Ask>,
     requests: HashMap<RequestId, Request>,
     process: Option<Agent>,
     generation: Generation,
-    location: Location,
-    sessions: Vec<SessionInfo>,
-    overview: Vec<ProjectOverview>,
-    built_overview: overview::Built,
     /// The slash commands the draft could become, by their place in `status.commands`.
     command_matches: Vec<usize>,
     recall: Recall,
-    log: VecDeque<String>,
-    live: Vec<LiveSession>,
-    /// The sessions the daemon runs, which outlive their windows.
-    hosted: Vec<Hosted>,
     /// Images pasted into the composer, to go with the next message.
     attached: Vec<Picture>,
     /// The rows Claude Code replayed for the `!` commands run since the last prompt. It runs
@@ -1469,10 +1462,6 @@ pub struct App<F: Frontend> {
     shell_rows: Vec<String>,
     /// The conversation's images, decoded for showing.
     images: images::Images,
-    listing_live: Refresh,
-    listing_overview: Refresh,
-    /// When each session running elsewhere was last notified about.
-    notified: HashMap<SessionId, web_time::Instant>,
     watch: Option<Watch>,
     /// The subagent whose conversation the side panel follows.
     peek: Option<Peek>,
@@ -1485,6 +1474,89 @@ pub struct App<F: Frontend> {
     last_reviewed_markdown: Option<markdown_preview::ReviewedSnapshot>,
     /// Comments on lines of the session's changes, not sent yet.
     line_comments: Vec<LineComment>,
+    side: SideChat,
+    /// How our session was last listed in the sidebar; `None` while no process runs it here.
+    own_listed: Option<OwnMark>,
+    /// The runs of tool calls opened, by their first call; the others are folded.
+    open_runs: HashSet<usize>,
+    /// A start held back until the folder is trusted.
+    trust_gate: TrustGate,
+    claude_trust_ask: ClaudeTrustAsk,
+    /// The command line's prompt for a continued session. We send it once the transcript is
+    /// shown, because showing it replaces the conversation, the prompt's bubble with it.
+    held_prompt: Option<String>,
+    /// Set when you signed in elsewhere while a restart would interrupt something (a question
+    /// waiting for its answers, say); the process restarts once nothing is under way.
+    restart_waits: bool,
+    /// The last prompt sent, for `SignIn::Refused` to keep if its turn fails for that.
+    last_prompt: Option<SentPrompt>,
+    /// Why Claude Code refused the turn under way, said before its result ends it.
+    turn_refusal: Option<Refusal>,
+    /// Runs while a turn is under way (see [`Event::Listen`]).
+    listen: Repeat,
+    /// Runs while a command's output is followed (see [`Event::PollOutput`]).
+    polling: Repeat,
+    /// When the process last said something.
+    heard: web_time::Instant,
+}
+
+impl Column {
+    fn new(events: Sender<Event>, backend: provider::Backend, model: Option<String>) -> Self {
+        Self {
+            chat: Chat::default(),
+            status: Status {
+                backend,
+                model_choice: model.map(|model| ModelChoice { backend, model }),
+                ..Status::default()
+            },
+            asks: VecDeque::new(),
+            requests: HashMap::new(),
+            process: None,
+            generation: Generation::default(),
+            command_matches: Vec::new(),
+            recall: Recall::Writing,
+            attached: Vec::new(),
+            shell_rows: Vec::new(),
+            images: images::Images::start(events),
+            watch: None,
+            peek: None,
+            changes: None,
+            markdown_preview: None,
+            last_reviewed_markdown: None,
+            line_comments: Vec::new(),
+            side: SideChat::default(),
+            own_listed: None,
+            open_runs: HashSet::new(),
+            trust_gate: TrustGate::Open,
+            claude_trust_ask: ClaudeTrustAsk::Not,
+            held_prompt: None,
+            restart_waits: false,
+            last_prompt: None,
+            turn_refusal: None,
+            listen: Repeat::default(),
+            polling: Repeat::default(),
+            heard: web_time::Instant::now(),
+        }
+    }
+}
+
+pub struct App<F: Frontend> {
+    view: Presenter<F>,
+    events: Sender<Event>,
+    /// The session the window shows.
+    column: Column,
+    location: Location,
+    sessions: Vec<SessionInfo>,
+    overview: Vec<ProjectOverview>,
+    built_overview: overview::Built,
+    log: VecDeque<String>,
+    live: Vec<LiveSession>,
+    /// The sessions the daemon runs, which outlive their windows.
+    hosted: Vec<Hosted>,
+    listing_live: Refresh,
+    listing_overview: Refresh,
+    /// When each session running elsewhere was last notified about.
+    notified: HashMap<SessionId, web_time::Instant>,
     /// What each read's answer is for, by request.
     answers: HashMap<ActId, Reading>,
     /// The newest `Read::Sessions` request sent, so a slower earlier one doesn't overwrite it.
@@ -1493,7 +1565,6 @@ pub struct App<F: Frontend> {
     settings_problem: Option<String>,
     /// The watch on the running sessions' records.
     records: Option<Watched>,
-    side: SideChat,
     /// The session the frontend was last told it shows (`Command::SessionShown`).
     told_shown: Option<SessionId>,
     /// The request the window last asked your attention for (`Command::RequestAttention`).
@@ -1531,28 +1602,11 @@ pub struct App<F: Frontend> {
     /// Whether sessions older than [`sidebar::RECENT_EARLIER`] are unfolded.
     show_older_sessions: bool,
     deleting: Deleting,
-    /// How our session was last listed in the sidebar; `None` while no process runs it here.
-    own_listed: Option<OwnMark>,
-    /// The runs of tool calls opened, by their first call; the others are folded.
-    open_runs: HashSet<usize>,
     usage: UsagePanel,
     program_defaults: ProgramDefaultsPanel,
-    /// A start held back until the folder is trusted.
-    trust_gate: TrustGate,
-    claude_trust_ask: ClaudeTrustAsk,
     /// Folders the daemon found trusted in the terminal; starting there again asks nothing.
     accepted_in_terminal: HashSet<PathBuf>,
-    /// The command line's prompt for a continued session. We send it once the transcript is
-    /// shown, because showing it replaces the conversation, the prompt's bubble with it.
-    held_prompt: Option<String>,
     daemon: Daemon,
-    /// Set when you signed in elsewhere while a restart would interrupt something (a question
-    /// waiting for its answers, say); the process restarts once nothing is under way.
-    restart_waits: bool,
-    /// The last prompt sent, for `SignIn::Refused` to keep if its turn fails for that.
-    last_prompt: Option<SentPrompt>,
-    /// Why Claude Code refused the turn under way, said before its result ends it.
-    turn_refusal: Option<Refusal>,
     /// Whether the keyring keeps an Anthropic API key, as the daemon last said.
     api_key: ApiKeyKept,
     /// What the keyring last said when the key was stored, removed or looked for, for the
@@ -1571,15 +1625,9 @@ pub struct App<F: Frontend> {
     acting: HashMap<ActId, Acting>,
     last_act: ActId,
     tick: Repeat,
-    /// Runs while a turn is under way (see [`Event::Listen`]).
-    listen: Repeat,
-    /// Runs while a command's output is followed (see [`Event::PollOutput`]).
-    polling: Repeat,
     /// Set for the next time a usage limit resets (see [`Event::LimitReset`]); stops as it
     /// fires.
     limit_reset: Repeat,
-    /// When the process last said something.
-    heard: web_time::Instant,
     redraw: Redraw,
 }
 
@@ -1637,18 +1685,8 @@ impl<F: Frontend> App<F> {
         view.set_installed(&available_backends);
         let mut app = Self {
             view,
-            images: images::Images::start(events.clone()),
+            column: Column::new(events.clone(), backend, model),
             events,
-            chat: Chat::default(),
-            status: Status {
-                backend,
-                model_choice: model.map(|model| ModelChoice { backend, model }),
-                ..Status::default()
-            },
-            asks: VecDeque::new(),
-            requests: HashMap::new(),
-            process: None,
-            generation: Generation::default(),
             location,
             sessions: Vec::new(),
             overview: Vec::new(),
@@ -1657,27 +1695,16 @@ impl<F: Frontend> App<F> {
                 waiting: Vec::new(),
                 open: Vec::new(),
             },
-            command_matches: Vec::new(),
-            recall: Recall::Writing,
             log: VecDeque::new(),
             live: Vec::new(),
             hosted: Vec::new(),
-            attached: Vec::new(),
-            shell_rows: Vec::new(),
             listing_live: Refresh::Idle,
             listing_overview: Refresh::Idle,
             notified: HashMap::new(),
-            watch: None,
-            peek: None,
-            changes: None,
-            markdown_preview: None,
-            last_reviewed_markdown: None,
-            line_comments: Vec::new(),
             answers: HashMap::new(),
             sessions_request: None,
             settings_problem,
             records: None,
-            side: SideChat::default(),
             told_shown: None,
             attention_for: None,
             settings,
@@ -1698,18 +1725,10 @@ impl<F: Frontend> App<F> {
             session_filter: String::new(),
             show_older_sessions: false,
             deleting: Deleting::Not,
-            own_listed: None,
-            open_runs: HashSet::new(),
             usage,
             program_defaults,
-            trust_gate: TrustGate::Open,
-            claude_trust_ask: ClaudeTrustAsk::Not,
             accepted_in_terminal: HashSet::new(),
-            held_prompt: None,
             daemon: Daemon::Running,
-            restart_waits: false,
-            last_prompt: None,
-            turn_refusal: None,
             api_key: ApiKeyKept::Unknown,
             api_key_note: String::new(),
             machines: devices::MachinesState::new(local_name, can_switch),
@@ -1720,10 +1739,7 @@ impl<F: Frontend> App<F> {
             acting: HashMap::new(),
             last_act: ActId::default(),
             tick: Repeat::default(),
-            listen: Repeat::default(),
-            polling: Repeat::default(),
             limit_reset: Repeat::default(),
-            heard: web_time::Instant::now(),
             redraw: Redraw::default(),
         };
         app.show_settings();
@@ -1864,7 +1880,7 @@ impl<F: Frontend> App<F> {
         match resume {
             Some(id) => self.resume_after_key_check = Some(id),
             None if starting_in_session => {
-                self.new_session(self.status.backend, self.status.sign_in_with);
+                self.new_session(self.column.status.backend, self.column.status.sign_in_with);
             }
             None => {}
         }
@@ -1881,7 +1897,7 @@ impl<F: Frontend> App<F> {
         }
         match prompt {
             // Sent once the transcript is shown (see `session_loaded`).
-            Some(prompt) if resuming => self.held_prompt = Some(prompt.to_owned()),
+            Some(prompt) if resuming => self.column.held_prompt = Some(prompt.to_owned()),
             Some(prompt) if starting_in_session => self.send(prompt),
             Some(_) | None => {}
         }
@@ -1904,7 +1920,7 @@ impl<F: Frontend> App<F> {
             if flow.is_break() {
                 break;
             }
-            if self.restart_waits && !self.under_way() {
+            if self.column.restart_waits && !self.under_way() {
                 self.restart();
             }
             self.render();
@@ -1965,10 +1981,10 @@ impl<F: Frontend> App<F> {
             } => {
                 if worktree.is_some()
                     && (replace
-                        || (self.status.worktree.is_none()
+                        || (self.column.status.worktree.is_none()
                             && self.location.cwd() == Some(cwd.as_path())))
                 {
-                    self.status.worktree = worktree;
+                    self.column.status.worktree = worktree;
                 }
             }
             Event::FolderRead { typed, result } => match result {
@@ -2014,18 +2030,18 @@ impl<F: Frontend> App<F> {
                 error,
             } => self.speech_model_changed(model, installed, error.as_deref()),
             Event::ImageShown { key, shown } => {
-                if self.images.wanted(key) {
+                if self.column.images.wanted(key) {
                     self.view
                         .show_image(key, shown.as_ref().map_err(ToString::to_string));
-                    self.chat.image_shown(key);
+                    self.column.chat.image_shown(key);
                 }
             }
             Event::Pasted { request, pasted } => {
                 self.acting.remove(&request);
                 match pasted {
                     Ok(picture) => {
-                        self.attached.push(picture);
-                        self.view.render_attached(&self.attached);
+                        self.column.attached.push(picture);
+                        self.view.render_attached(&self.column.attached);
                     }
                     // Text was pasted, most likely; the composer took it.
                     Err(PasteFailure::NoImage) => {}
@@ -2035,7 +2051,7 @@ impl<F: Frontend> App<F> {
             Event::DaemonLost => {
                 // The line may write still as it can't be read: ending the session down it
                 // would end it in the daemon.
-                if let Some(process) = self.process.take() {
+                if let Some(process) = self.column.process.take() {
                     process.lost();
                 }
                 self.forget_process();
@@ -2048,7 +2064,7 @@ impl<F: Frontend> App<F> {
                 }
             }
             Event::LineLost => {
-                if let Some(process) = self.process.take() {
+                if let Some(process) = self.column.process.take() {
                     process.lost();
                 }
                 self.forget_process();
@@ -2061,7 +2077,8 @@ impl<F: Frontend> App<F> {
             Event::Reconnected { hosted, live } => self.reconnected(hosted, live),
             Event::DaemonShuttingDown => {
                 self.daemon = Daemon::ShuttingDown;
-                self.chat
+                self.column
+                    .chat
                     .info("Warte is shutting down. Every session ends.");
             }
             Event::Refused { asked, why } => self.refused(asked, why),
@@ -2137,7 +2154,7 @@ impl<F: Frontend> App<F> {
             }
             Action::NewApiKeySession(model) => {
                 if let Some(model) = model {
-                    self.status.model_choice = Some(ModelChoice {
+                    self.column.status.model_choice = Some(ModelChoice {
                         backend: provider::Backend::Claude,
                         model,
                     });
@@ -2225,9 +2242,9 @@ impl<F: Frontend> App<F> {
             Action::RecallOlder => self.recall_older(),
             Action::RecallNewer => self.recall_newer(),
             Action::RunCommand(index) => self.run_command(index),
-            Action::Toggle(index) => self.chat.toggle(index),
+            Action::Toggle(index) => self.column.chat.toggle(index),
             Action::CopyEntry(index) => {
-                if let Some(entry) = self.chat.entries.get(index) {
+                if let Some(entry) = self.column.chat.entries.get(index) {
                     self.view.copy(entry.copy_text());
                 }
             }
@@ -2363,8 +2380,8 @@ impl<F: Frontend> App<F> {
             }
             Action::TrySignInAgain => self.try_sign_in_again(),
             Action::DismissSignIn => {
-                if self.status.sign_in.waits_for_user() {
-                    self.status.sign_in = SignIn::Unknown;
+                if self.column.status.sign_in.waits_for_user() {
+                    self.column.status.sign_in = SignIn::Unknown;
                 }
             }
             Action::TrustFolder => self.trust_folder(),
@@ -2372,8 +2389,8 @@ impl<F: Frontend> App<F> {
             Action::NotForClaudeCode => self.not_for_claude_code(),
             Action::StartWithoutFolderSettings => self.start_without_folder_settings(),
             Action::ToggleRun(index) => {
-                if !self.open_runs.remove(&index) {
-                    self.open_runs.insert(index);
+                if !self.column.open_runs.remove(&index) {
+                    self.column.open_runs.insert(index);
                 }
                 self.redraw.runs = true;
             }
@@ -2422,7 +2439,7 @@ impl<F: Frontend> App<F> {
             Action::RecolourCode => {
                 self.view.command(Command::RecolourCode);
                 // Messages already drawn, and the side panel's answers, are drawn again in them.
-                self.chat.touch_all();
+                self.column.chat.touch_all();
                 self.redraw.side = true;
             }
             Action::SendWith(key) => {
@@ -2485,7 +2502,7 @@ impl<F: Frontend> App<F> {
                 self.view.set_han_language(language);
                 self.change_settings(settings::Change::HanText(language));
                 // Messages already drawn are drawn again in it.
-                self.chat.touch_all();
+                self.column.chat.touch_all();
             }
             Action::ComposerHeight(height_px) => {
                 self.change_settings(settings::Change::ComposerHeight(height_px));
@@ -2498,9 +2515,9 @@ impl<F: Frontend> App<F> {
             Action::BrowseNewProjectsIn => self.pick_folder(PickingTarget::DefaultProjectsDir),
             Action::PasteImage => self.view.seat(Seat::PasteImage),
             Action::RemoveImage(index) => {
-                if index < self.attached.len() {
-                    self.attached.remove(index);
-                    self.view.render_attached(&self.attached);
+                if index < self.column.attached.len() {
+                    self.column.attached.remove(index);
+                    self.view.render_attached(&self.column.attached);
                 }
             }
             Action::ToggleShell => self.toggle_shell(),
@@ -2533,7 +2550,8 @@ impl<F: Frontend> App<F> {
             Location::Session(folder) => (
                 sessions::folder_name(folder),
                 folder.to_string_lossy().into_owned(),
-                self.status
+                self.column
+                    .status
                     .title
                     .as_deref()
                     .unwrap_or("New session")
@@ -2548,26 +2566,26 @@ impl<F: Frontend> App<F> {
             &session_title,
             can_back,
         );
-        if self.status.session_id != self.told_shown {
-            self.told_shown.clone_from(&self.status.session_id);
+        if self.column.status.session_id != self.told_shown {
+            self.told_shown.clone_from(&self.column.status.session_id);
             self.view
                 .command(Command::SessionShown(self.told_shown.clone()));
         }
         // A question or permission request new at the front waits on you: the window asks for
         // your attention, which it is given at once while you are in it.
-        let asking = self.asks.front().map(|ask| ask.request.clone());
+        let asking = self.column.asks.front().map(|ask| ask.request.clone());
         if asking.is_some() && asking != self.attention_for {
             self.view.command(Command::RequestAttention);
         }
         self.attention_for = asking;
-        let changes = self.chat.take_changes();
+        let changes = self.column.chat.take_changes();
         if changes.contains(&Change::Reset) {
-            let shown = self.chat.image_keys();
-            self.images.keep(&shown);
+            let shown = self.column.chat.image_keys();
+            self.column.images.keep(&shown);
             self.view.keep_images(&shown);
         }
-        for (key, bytes) in self.chat.take_images() {
-            if !self.images.ask(key, bytes) {
+        for (key, bytes) in self.column.chat.take_images() {
+            if !self.column.images.ask(key, bytes) {
                 self.view
                     .show_image(key, Err("the window's image decoder is gone".to_owned()));
             }
@@ -2577,39 +2595,44 @@ impl<F: Frontend> App<F> {
             || changes
                 .iter()
                 .any(|change| !matches!(change, Change::Grew(_)));
-        let editable_queue = self.watch.is_none() && self.status.capabilities().editable_queue;
+        let editable_queue =
+            self.column.watch.is_none() && self.column.status.capabilities().editable_queue;
         self.view.render_transcript(
-            &self.chat,
+            &self.column.chat,
             changes,
             cwd,
-            &self.open_runs,
+            &self.column.open_runs,
             redraw.runs,
             editable_queue,
         );
         if restructured {
-            self.view.render_pinned(&self.chat);
+            self.view.render_pinned(&self.column.chat);
         }
         if restructured || redraw.prompt {
-            let asked = self.asks.front().and_then(|ask| ask.tool_use.as_ref());
+            let asked = self
+                .column
+                .asks
+                .front()
+                .and_then(|ask| ask.tool_use.as_ref());
             self.view
-                .render_asked(asked.and_then(|id| self.chat.tool_index(id)));
+                .render_asked(asked.and_then(|id| self.column.chat.tool_index(id)));
         }
         self.view.render_activity(
-            &self.status,
-            !self.asks.is_empty(),
-            self.chat.shell_running(),
+            &self.column.status,
+            !self.column.asks.is_empty(),
+            self.column.chat.shell_running(),
         );
-        let asking = match &self.trust_gate {
+        let asking = match &self.column.trust_gate {
             TrustGate::Asking { runs, .. } => Some(runs.as_slice()),
             TrustGate::Open | TrustGate::Checking { .. } => None,
         };
         let worktree = self.current_worktree().cloned();
         self.view.render_status(
-            &self.status,
+            &self.column.status,
             asking,
-            matches!(self.claude_trust_ask, ClaudeTrustAsk::Asking(_)),
+            matches!(self.column.claude_trust_ask, ClaudeTrustAsk::Asking(_)),
             cwd,
-            self.watch.as_ref(),
+            self.column.watch.as_ref(),
             worktree.as_ref(),
         );
         let choosing = self.choosing_sign_in.as_ref().map(|id| {
@@ -2621,61 +2644,68 @@ impl<F: Frontend> App<F> {
         self.view
             .render_api_key(self.api_key, &self.api_key_note, choosing.as_deref());
         if redraw.menus {
-            self.view.render_menus(&self.status);
+            self.view.render_menus(&self.column.status);
         }
         if redraw.prompt {
             self.view
-                .render_prompt(&self.asks, cwd, self.status.backend);
+                .render_prompt(&self.column.asks, cwd, self.column.status.backend);
         }
         if redraw.usage {
-            self.view.render_usage(&self.usage, &self.status);
+            self.view.render_usage(&self.usage, &self.column.status);
         }
         if redraw.tasks {
             let children = child_sessions(
                 &self.hosted,
                 self.location.cwd(),
-                self.watch.as_ref(),
-                self.status.session_id.as_ref(),
+                self.column.watch.as_ref(),
+                self.column.status.session_id.as_ref(),
             );
             self.view.render_tasks(
-                &self.status.tasks,
+                &self.column.status.tasks,
                 &children,
-                self.status.tasks_left_running,
+                self.column.status.tasks_left_running,
                 self.location.cwd(),
                 &self.live,
             );
         }
         if redraw.peek || redraw.tasks {
-            self.view
-                .render_peek(self.peek.as_ref(), &self.status.tasks, &self.hosted);
+            self.view.render_peek(
+                self.column.peek.as_ref(),
+                &self.column.status.tasks,
+                &self.hosted,
+            );
         }
         if redraw.changes {
             self.view.render_changes(
-                self.changes.as_ref(),
-                &self.line_comments,
-                self.status.turn_changed,
+                self.column.changes.as_ref(),
+                &self.column.line_comments,
+                self.column.status.turn_changed,
             );
         }
         if redraw.side {
-            let can_ask = self.watch.is_none() && self.status.capabilities().side_questions;
+            let can_ask =
+                self.column.watch.is_none() && self.column.status.capabilities().side_questions;
             let can_branch = can_ask
-                && !self.status.turns.under_way()
-                && self.status.session_id.is_some()
-                && self.side.has_answers()
-                && !self.side.pending();
-            self.view.render_side(&self.side, can_ask, can_branch);
+                && !self.column.status.turns.under_way()
+                && self.column.status.session_id.is_some()
+                && self.column.side.has_answers()
+                && !self.column.side.pending();
+            self.view
+                .render_side(&self.column.side, can_ask, can_branch);
         }
         if redraw.overview || redraw.sessions {
             let shown = self
+                .column
                 .watch
                 .as_ref()
                 .map(|watch| &watch.session.id)
-                .or(self.status.session_id.as_ref());
+                .or(self.column.status.session_id.as_ref());
             let own_session = matches!(self.location, Location::Session(_))
                 .then(|| {
-                    self.watch
+                    self.column
+                        .watch
                         .is_none()
-                        .then_some(self.status.session_id.as_ref())
+                        .then_some(self.column.status.session_id.as_ref())
                         .flatten()
                 })
                 .flatten();
@@ -2694,14 +2724,15 @@ impl<F: Frontend> App<F> {
         // The own session's row changes with its turns, questions and agents, which no list
         // update says.
         let own = self.own_mark();
-        if redraw.sessions || own != self.own_listed {
-            self.own_listed = own;
+        if redraw.sessions || own != self.column.own_listed {
+            self.column.own_listed = own;
             if let Some(folder) = self.location.cwd() {
                 let shown = self
+                    .column
                     .watch
                     .as_ref()
                     .map(|watch| &watch.session.id)
-                    .or(self.status.session_id.as_ref());
+                    .or(self.column.status.session_id.as_ref());
                 let listing = sidebar::Listing {
                     own: own.and_then(|mark| self.own_session(mark)),
                     live: &self.live,
@@ -2738,17 +2769,21 @@ impl<F: Frontend> App<F> {
 
     /// Returns how our own session is doing, while its process runs here.
     fn own_mark(&self) -> Option<OwnMark> {
-        if self.watch.is_some() || self.process.is_none() || self.status.session_id.is_none() {
+        if self.column.watch.is_some()
+            || self.column.process.is_none()
+            || self.column.status.session_id.is_none()
+        {
             return None;
         }
-        let state = if !self.asks.is_empty() {
+        let state = if !self.column.asks.is_empty() {
             LiveStatus::Waiting
-        } else if self.status.in_turn() {
+        } else if self.column.status.in_turn() {
             LiveStatus::Busy
         } else {
             LiveStatus::Idle
         };
         let agents = self
+            .column
             .status
             .tasks
             .running()
@@ -2760,8 +2795,9 @@ impl<F: Frontend> App<F> {
     /// Returns our own session as the session list shows it.
     fn own_session(&self, mark: OwnMark) -> Option<sidebar::Own<'_>> {
         let cwd = self.location.cwd()?;
-        let id = self.status.session_id.as_ref()?;
+        let id = self.column.status.session_id.as_ref()?;
         let title = self
+            .column
             .status
             .title
             .as_deref()
@@ -2778,12 +2814,16 @@ impl<F: Frontend> App<F> {
             name: MessagingName::of(id, cwd).to_string(),
             state: mark.state,
             worktree: self
+                .column
                 .status
                 .worktree
                 .as_ref()
                 .map(|worktree| worktree.name.as_str()),
             agents: mark.agents,
-            program: provider::Program::of(self.status.backend, self.status.sign_in_with),
+            program: provider::Program::of(
+                self.column.status.backend,
+                self.column.status.sign_in_with,
+            ),
         })
     }
 
@@ -2935,7 +2975,7 @@ impl<F: Frontend> App<F> {
     /// Says what failed: in the conversation where one shows, or else a moment in the top bar.
     fn fail(&mut self, failure: impl Into<String>) {
         match &self.location {
-            Location::Session(_) => self.chat.error(failure),
+            Location::Session(_) => self.column.chat.error(failure),
             Location::Start | Location::Project(_) | Location::Machines => {
                 self.view.set_notice(&failure.into());
             }
@@ -2952,7 +2992,7 @@ impl<F: Frontend> App<F> {
 
     fn quit(&mut self) {
         self.tick.stop();
-        self.generation = self.generation.next();
+        self.column.generation = self.column.generation.next();
         self.let_go();
         self.view.command(crate::present::Command::Quit);
     }
@@ -2966,27 +3006,28 @@ impl<F: Frontend> App<F> {
     /// Starts checking whether Claude Code has gone quiet (see [`Self::listen`]), counting
     /// from now.
     fn start_listening(&mut self) {
-        self.heard = web_time::Instant::now();
-        if self.listen.running() {
+        self.column.heard = web_time::Instant::now();
+        if self.column.listen.running() {
             return;
         }
-        self.listen
+        self.column
+            .listen
             .start(LISTEN, self.events.clone(), || Event::Listen);
     }
 
     /// Says how long Claude Code has been quiet while a turn waits on the API, so that a
     /// blocked network doesn't look like "Starting" for ever. Stops once no turn is under way.
     fn listen(&mut self) {
-        if !self.status.turns.under_way() {
-            self.listen.stop();
+        if !self.column.status.turns.under_way() {
+            self.column.listen.stop();
             return;
         }
         if let Some(quiet) = gone_quiet(
-            &self.status.doing,
-            !self.asks.is_empty(),
-            self.heard.elapsed(),
+            &self.column.status.doing,
+            !self.column.asks.is_empty(),
+            self.column.heard.elapsed(),
         ) {
-            self.status.doing = Doing::Silent(quiet);
+            self.column.status.doing = Doing::Silent(quiet);
         }
     }
 
@@ -2995,6 +3036,7 @@ impl<F: Frontend> App<F> {
             self.list_live();
             self.load_overview();
         } else if self
+            .column
             .watch
             .as_ref()
             .is_some_and(|watch| watch.watched == Some(watched))
@@ -3017,7 +3059,7 @@ impl<F: Frontend> App<F> {
 
     /// Reads what the followed session's transcript says after what is shown.
     fn read_on(&mut self) {
-        let Some(watch) = self.watch.as_mut() else {
+        let Some(watch) = self.column.watch.as_mut() else {
             return;
         };
         if watch.reading.wanted() {
@@ -3028,7 +3070,7 @@ impl<F: Frontend> App<F> {
 
     /// Stops watching the followed session's transcript.
     fn forget_watch(&self) {
-        if let Some(watched) = self.watch.as_ref().and_then(|watch| watch.watched) {
+        if let Some(watched) = self.column.watch.as_ref().and_then(|watch| watch.watched) {
             self.unwatch(watched);
         }
     }
@@ -3039,7 +3081,7 @@ impl<F: Frontend> App<F> {
         if self.listing_live.done() {
             self.list_live();
         }
-        let own = self.process.as_ref().and_then(Agent::pid);
+        let own = self.column.process.as_ref().and_then(Agent::pid);
         live.retain(|session| Some(session.pid) != own);
         for session in &live {
             let was = self
@@ -3063,7 +3105,7 @@ impl<F: Frontend> App<F> {
                 self.view.seat(Seat::Notify { summary, body });
             }
         }
-        if let Some(watch) = self.watch.as_mut()
+        if let Some(watch) = self.column.watch.as_mut()
             && let Some(session) = live.iter().find(|session| session.id == watch.session.id)
         {
             watch.session.clone_from(session);
@@ -3678,7 +3720,7 @@ mod tests {
             panic!("a wake's line is a prompt: {}", wake.line);
         };
         assert!(text.contains("usage limit has reset"), "{text}");
-        assert_eq!(driven.app.status.limit_wait, LimitWait::Until(at));
+        assert_eq!(driven.app.column.status.limit_wait, LimitWait::Until(at));
         driven.app.open_start();
         assert!(
             !driven
@@ -3701,7 +3743,7 @@ mod tests {
             steps: 0,
         };
         driven.app.attach(&hosted);
-        let generation = driven.app.generation;
+        let generation = driven.app.column.generation;
         for output in [
             Output::Started {
                 pid: 7,
@@ -3714,7 +3756,7 @@ mod tests {
         ] {
             driven.take(Event::Agent { generation, output });
         }
-        assert_eq!(driven.app.status.limit_wait, LimitWait::Until(at));
+        assert_eq!(driven.app.column.status.limit_wait, LimitWait::Until(at));
         assert!(driven.session().busy, "shown as waiting");
         driven.take(Event::Agent {
             generation,
@@ -3723,15 +3765,16 @@ mod tests {
                 prompt,
             },
         });
-        assert_eq!(driven.app.status.limit_wait, LimitWait::Idle);
+        assert_eq!(driven.app.column.status.limit_wait, LimitWait::Idle);
         assert_eq!(
-            driven.app.status.turns.count(),
+            driven.app.column.status.turns.count(),
             1,
             "the wake's prompt started a turn"
         );
         assert!(
             driven
                 .app
+                .column
                 .chat
                 .entries
                 .iter()
@@ -3749,7 +3792,7 @@ mod tests {
             message,
             ToDaemon::Wake { key, wake: None } if *key == generation
         )));
-        assert_eq!(driven.app.status.limit_wait, LimitWait::Idle);
+        assert_eq!(driven.app.column.status.limit_wait, LimitWait::Idle);
     }
 
     #[test]
@@ -3770,6 +3813,7 @@ mod tests {
         assert!(
             driven
                 .app
+                .column
                 .chat
                 .entries
                 .iter()
@@ -4388,7 +4432,7 @@ mod tests {
         });
         assert_eq!(chosen(&denied), "reject");
         assert_eq!(denied.len(), 1, "the reject alone: {denied:?}");
-        assert!(!driven.app.status.stop_asked);
+        assert!(!driven.app.column.status.stop_asked);
     }
 
     #[test]
@@ -4413,7 +4457,7 @@ mod tests {
                 generation,
                 output: crate::claude::output_of_line(line.to_string()),
             });
-            match driven.app.asks.front().map(|ask| &ask.kind) {
+            match driven.app.column.asks.front().map(|ask| &ask.kind) {
                 Some(AskKind::Tool { suggestions, .. }) => suggestions.len(),
                 other => panic!("a tool's request, not {other:?}"),
             }
@@ -4483,7 +4527,7 @@ mod tests {
             r#"{"type":"result","subtype":"success","is_error":false,"result":"Done"}"#.to_owned(),
         );
         told(&mut driven, lifecycle(first, "completed"));
-        assert!(!driven.app.status.turns.under_way());
+        assert!(!driven.app.column.status.turns.under_way());
         assert!(!driven.session().busy, "the turn ended");
     }
 
@@ -4527,7 +4571,7 @@ mod tests {
                 }
             }
         ));
-        assert!(!driven.app.status.stop_asked);
+        assert!(!driven.app.column.status.stop_asked);
         assert!(driven.session().busy, "the turn goes on");
     }
 
@@ -4595,6 +4639,7 @@ mod tests {
         let said = |driven: &Driven| -> Vec<String> {
             driven
                 .app
+                .column
                 .chat
                 .entries
                 .iter()
@@ -4640,6 +4685,7 @@ mod tests {
         }
         let shown: Vec<_> = driven
             .app
+            .column
             .chat
             .entries
             .iter()
@@ -5580,7 +5626,11 @@ mod tests {
         assert!(matches!(&test.app.location, Location::Session(path) if path == &proj));
         assert_eq!(test.latest_nav().view, PlaceView::Session);
         assert_eq!(
-            test.app.watch.as_ref().map(|watch| &watch.session.id),
+            test.app
+                .column
+                .watch
+                .as_ref()
+                .map(|watch| &watch.session.id),
             Some(&wait_id)
         );
 
@@ -5598,7 +5648,7 @@ mod tests {
                 path: PathBuf::from("/nowhere/s.jsonl"),
                 result: Ok((Chat::from_transcript(&waiting_call), 0)),
             });
-            test.app.chat.entries.iter().find_map(|entry| {
+            test.app.column.chat.entries.iter().find_map(|entry| {
                 if let crate::chat::Body::Tool { tool, .. } = &entry.body {
                     Some(tool.state)
                 } else {
@@ -5610,7 +5660,7 @@ mod tests {
             loaded(&mut test, &wait_id),
             Some(crate::chat::ToolState::Running)
         );
-        test.app.watch = None;
+        test.app.column.watch = None;
         assert_eq!(
             loaded(&mut test, &wait_id),
             Some(crate::chat::ToolState::Cancelled)
@@ -5644,7 +5694,7 @@ mod tests {
             msg,
             ToDaemon::Attach { hosted: attached, .. } if *attached == hosted.id
         )));
-        assert!(test.app.watch.is_none());
+        assert!(test.app.column.watch.is_none());
 
         let path = PathBuf::from("/nowhere/8e1c72c8-83ea-4639-a986-1ad80b839271.jsonl");
         test.send(Event::SessionLoaded {
@@ -5652,13 +5702,13 @@ mod tests {
             path: path.clone(),
             result: Err(ipc::Unread::NotWritten),
         });
-        assert!(test.app.chat.entries.is_empty());
+        assert!(test.app.column.chat.entries.is_empty());
         test.send(Event::SessionLoaded {
             id,
             path,
             result: Err(ipc::Unread::Failed("Permission denied".to_owned())),
         });
-        assert_eq!(test.app.chat.entries.len(), 1);
+        assert_eq!(test.app.column.chat.entries.len(), 1);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -5671,7 +5721,7 @@ mod tests {
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
         let session = SessionId::try_from("8e1c72c8-83ea-4639-a986-1ad80b839271".to_owned())
             .expect("a session id");
-        test.app.status.session_id = Some(session.clone());
+        test.app.column.status.session_id = Some(session.clone());
         drop(test.drain_daemon());
 
         test.send(Event::Action(Action::ShowChanges));
@@ -5728,14 +5778,14 @@ mod tests {
             0,
             "Use a docstring.".to_owned(),
         )));
-        assert_eq!(test.app.line_comments.len(), 1);
+        assert_eq!(test.app.column.line_comments.len(), 1);
         // The row of the gap between hunks, or past the end, takes no comment.
         test.send(Event::Action(Action::SetLineComment(5, "Lost.".to_owned())));
-        assert_eq!(test.app.line_comments.len(), 1);
+        assert_eq!(test.app.column.line_comments.len(), 1);
 
         test.send(Event::Action(Action::SendLineComments));
-        assert!(test.app.line_comments.is_empty());
-        assert!(test.app.changes.is_none());
+        assert!(test.app.column.line_comments.is_empty());
+        assert!(test.app.column.changes.is_none());
         assert!(test.drain_daemon().iter().any(|msg| matches!(
             msg,
             ToDaemon::Act { act: Act::ChangesLooked { session: looked }, .. } if *looked == session
@@ -5751,7 +5801,7 @@ mod tests {
         let mut test = TestApp::start(None, Settings::default());
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
         let session = SessionId::new_random();
-        test.app.status.session_id = Some(session.clone());
+        test.app.column.status.session_id = Some(session.clone());
         drop(test.drain_daemon());
         test.send(Event::Action(Action::ShowChanges));
         drop(test.drain_daemon());
@@ -5801,6 +5851,7 @@ mod tests {
         test.send(Event::Action(Action::EditLineComment(0)));
         assert!(
             test.app
+                .column
                 .changes
                 .as_ref()
                 .is_some_and(|view| view.editing == Some(0))
@@ -5815,6 +5866,7 @@ mod tests {
         )));
         assert!(
             test.app
+                .column
                 .changes
                 .as_ref()
                 .is_some_and(|view| view.editing == Some(0))
@@ -5985,7 +6037,7 @@ mod tests {
         drop(test.drain_daemon());
 
         test.send(Event::Action(Action::OpenSession(id)));
-        assert!(test.app.watch.is_none());
+        assert!(test.app.column.watch.is_none());
         assert!(test.drain_daemon().iter().any(|msg| matches!(
             msg,
             ToDaemon::Attach { hosted: attached, .. } if *attached == hosted.id
@@ -5997,14 +6049,17 @@ mod tests {
     fn entering_project_resets_backend_and_new_session_in_project_starts_cleanly() {
         let mut test = TestApp::start(None, Settings::default());
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
-        test.app.status.backend = provider::Backend::Agy;
-        test.app.status.sign_in_with = provider::SignInWith::ApiKey;
+        test.app.column.status.backend = provider::Backend::Agy;
+        test.app.column.status.sign_in_with = provider::SignInWith::ApiKey;
         test.app.choosing_sign_in = Some(SessionId::new_random());
 
         let proj = PathBuf::from("/tmp/proj-reset");
         test.send(Event::Action(Action::EnterProject(proj.clone())));
-        assert_eq!(test.app.status.backend, provider::Backend::Claude);
-        assert_eq!(test.app.status.sign_in_with, provider::SignInWith::Account);
+        assert_eq!(test.app.column.status.backend, provider::Backend::Claude);
+        assert_eq!(
+            test.app.column.status.sign_in_with,
+            provider::SignInWith::Account
+        );
         assert!(test.app.choosing_sign_in.is_none());
         drop(test.drain_daemon());
 
@@ -6046,8 +6101,8 @@ mod tests {
         test.send(Event::LiveListed(vec![live]));
         test.send(Event::Action(Action::EnterProject(proj.clone())));
         test.send(Event::Action(Action::OpenSession(id.clone())));
-        assert_eq!(test.app.status.backend, provider::Backend::Agy);
-        assert!(test.app.watch.is_some());
+        assert_eq!(test.app.column.status.backend, provider::Backend::Agy);
+        assert!(test.app.column.watch.is_some());
 
         test.send(Event::Action(Action::ShowChanges));
         test.send(Event::ChangesRead {
@@ -6088,9 +6143,9 @@ mod tests {
             0,
             "Keep this note.".to_owned(),
         )));
-        assert_eq!(test.app.line_comments.len(), 1);
+        assert_eq!(test.app.column.line_comments.len(), 1);
         test.send(Event::Action(Action::SendLineComments));
-        assert_eq!(test.app.line_comments.len(), 1);
+        assert_eq!(test.app.column.line_comments.len(), 1);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -6100,7 +6155,7 @@ mod tests {
         let proj = PathBuf::from("/tmp/proj-ask-guard");
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
         test.app.location = Location::Session(proj);
-        test.app.asks.push_back(Ask {
+        test.app.column.asks.push_back(Ask {
             request: RequestId::try_from("req-1".to_owned()).expect("request id"),
             tool_use: None,
             kind: AskKind::Tool {
@@ -6127,7 +6182,7 @@ mod tests {
             })
             .collect();
         assert_eq!(drafts, ["queued thought"]);
-        assert!(!test.app.chat.entries.is_empty());
+        assert!(!test.app.column.chat.entries.is_empty());
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -6288,7 +6343,7 @@ mod tests {
         test.send(Event::LiveListed(vec![live]));
         test.send(Event::Action(Action::EnterProject(proj)));
         test.send(Event::Action(Action::OpenSession(id)));
-        assert!(test.app.watch.is_some());
+        assert!(test.app.column.watch.is_some());
         drop(test.drain_daemon());
 
         // Go to window with pid 0 is a no-op.
@@ -6297,7 +6352,7 @@ mod tests {
 
         // Forking watched opencode session emits Start with Fork.
         test.send(Event::Action(Action::ContinueHere));
-        assert!(test.app.watch.is_none());
+        assert!(test.app.column.watch.is_none());
         assert!(test.drain_daemon().iter().any(|msg| matches!(
             msg,
             ToDaemon::Start {
@@ -6310,7 +6365,7 @@ mod tests {
             }
         )));
 
-        let generation = test.app.generation;
+        let generation = test.app.column.generation;
         test.send(Event::Agent {
             generation,
             output: agent::Output::Event(agent::Event::System(wire::System::Commands {
@@ -6330,6 +6385,7 @@ mod tests {
         });
         let names: Vec<&str> = test
             .app
+            .column
             .status
             .commands
             .iter()
@@ -6802,11 +6858,11 @@ mod tests {
     fn a_failure_shows_in_the_conversation_only_where_one_shows() {
         let mut test = TestApp::start(None, Settings::default());
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
-        let entries = test.app.chat.entries.len();
+        let entries = test.app.column.chat.entries.len();
 
         test.send(Event::SeatFailed("couldn't open the link".to_owned()));
         assert_eq!(test.latest_nav().notice, "Couldn't open the link");
-        assert_eq!(test.app.chat.entries.len(), entries);
+        assert_eq!(test.app.column.chat.entries.len(), entries);
 
         test.send(Event::Action(Action::EnterProject(PathBuf::from(
             "/tmp/proj-a",
@@ -6819,9 +6875,9 @@ mod tests {
             provider::Backend::Claude,
             provider::SignInWith::Account,
         )));
-        let entries = test.app.chat.entries.len();
+        let entries = test.app.column.chat.entries.len();
         test.send(Event::SeatFailed("couldn't open the editor".to_owned()));
-        assert_eq!(test.app.chat.entries.len(), entries + 1);
+        assert_eq!(test.app.column.chat.entries.len(), entries + 1);
         assert_eq!(test.latest_nav().notice, "");
     }
 
@@ -6830,7 +6886,7 @@ mod tests {
     fn a_refusal_shows_once_in_the_top_bar_and_not_in_the_conversation() {
         let mut test = TestApp::start(None, Settings::default());
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
-        let entries = test.app.chat.entries.len();
+        let entries = test.app.column.chat.entries.len();
         let refused = || Event::Refused {
             asked: ipc::Asked::Watch(ipc::Watched::default()),
             why: ipc::Refused::FolderNotOffered,
@@ -6840,7 +6896,7 @@ mod tests {
             test.latest_nav().notice,
             "wartend offers a device only the projects its machine has worked in"
         );
-        assert_eq!(test.app.chat.entries.len(), entries);
+        assert_eq!(test.app.column.chat.entries.len(), entries);
         test.send(refused());
         assert_eq!(test.navs.try_iter().count(), 0, "shown once");
         test.send(Event::Action(Action::DismissNotice));
@@ -7013,7 +7069,7 @@ mod tests {
         let mut test = TestApp::start(Some(PathBuf::from("/tmp/proj-own")), Settings::default());
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
         test.app.location = Location::Session(PathBuf::from("/tmp/proj-own"));
-        test.app.status.session_id = Some(own_id.clone());
+        test.app.column.status.session_id = Some(own_id.clone());
         drop(test.drain_daemon());
 
         test.send(Event::Hosted(vec![
@@ -7110,7 +7166,7 @@ mod tests {
     #[test]
     fn request_resolved_elsewhere_dismisses_prompt_and_updates_tool_state() {
         let mut test = TestApp::start(Some(PathBuf::from("/tmp/proj")), Settings::default());
-        let generation = test.app.generation;
+        let generation = test.app.column.generation;
         let req_id = RequestId::try_from("req-1".to_owned()).expect("request id");
         let tool_id = crate::ids::ToolUseId::from("tu-1".to_owned());
 
@@ -7141,7 +7197,7 @@ mod tests {
                 },
             }),
         });
-        assert!(!test.app.asks.is_empty());
+        assert!(!test.app.column.asks.is_empty());
 
         // Another window approved the request: prompt clears and tool transitions to Running.
         test.send(Event::Agent {
@@ -7151,8 +7207,8 @@ mod tests {
                 allowed: true,
             }),
         });
-        assert!(test.app.asks.is_empty());
-        let state = test.app.chat.entries.iter().find_map(|entry| {
+        assert!(test.app.column.asks.is_empty());
+        let state = test.app.column.chat.entries.iter().find_map(|entry| {
             if let crate::chat::Body::Tool { tool, .. } = &entry.body {
                 Some(tool.state)
             } else {
@@ -7174,7 +7230,7 @@ mod tests {
         let mut test = TestApp::start(Some(proj.clone()), Settings::default());
         test.app.begin(Vec::new(), Vec::new(), None, None, None);
         test.app.location = Location::Session(proj.clone());
-        test.app.status.session_id = Some(parent_id);
+        test.app.column.status.session_id = Some(parent_id);
         drop(test.drain_daemon());
 
         test.send(Event::Hosted(vec![Hosted {
@@ -7215,7 +7271,7 @@ mod tests {
             target: PeekTarget::Hosted(id),
             view: PeekView::Hosted(peek),
             ..
-        }) = &test.app.peek
+        }) = &test.app.column.peek
         else {
             panic!("expected hosted peek");
         };
@@ -7223,7 +7279,7 @@ mod tests {
         assert_eq!(peek.steps.len(), 2);
 
         test.send(Event::Action(Action::OpenPeekedSession));
-        assert!(test.app.peek.is_none());
+        assert!(test.app.column.peek.is_none());
         assert!(test.drain_daemon().iter().any(|msg| matches!(
             msg,
             ToDaemon::Attach { hosted, .. } if *hosted == child_hosted
@@ -7252,13 +7308,19 @@ mod tests {
             })
             .expect("first prompt");
         assert!(matches!(
-            driven.app.chat.entries.last().map(|entry| &entry.body),
+            driven
+                .app
+                .column
+                .chat
+                .entries
+                .last()
+                .map(|entry| &entry.body),
             Some(Body::User {
                 delivery: Some(Delivery::Waiting),
                 ..
             })
         ));
-        assert!(!driven.app.status.capabilities().editable_queue);
+        assert!(!driven.app.column.status.capabilities().editable_queue);
 
         driven.take(Event::Agent {
             generation,
@@ -7268,7 +7330,13 @@ mod tests {
             }),
         });
         assert!(matches!(
-            driven.app.chat.entries.last().map(|entry| &entry.body),
+            driven
+                .app
+                .column
+                .chat
+                .entries
+                .last()
+                .map(|entry| &entry.body),
             Some(Body::User {
                 delivery: Some(Delivery::Queued),
                 ..
@@ -7282,7 +7350,13 @@ mod tests {
             }),
         });
         assert!(matches!(
-            driven.app.chat.entries.last().map(|entry| &entry.body),
+            driven
+                .app
+                .column
+                .chat
+                .entries
+                .last()
+                .map(|entry| &entry.body),
             Some(Body::User {
                 delivery: Some(Delivery::Seen),
                 ..
@@ -7291,21 +7365,28 @@ mod tests {
 
         // On ACP (opencode), follow-ups sent while a turn is running stay pinned in `chat.queued`
         // (never polluting `chat.entries` or hijacking `last_prompt`) until picked up or cancelled.
-        driven.app.status.backend = provider::Backend::Opencode;
-        assert!(driven.app.status.capabilities().editable_queue);
-        let entries_before = driven.app.chat.entries.len();
+        driven.app.column.status.backend = provider::Backend::Opencode;
+        assert!(driven.app.column.status.capabilities().editable_queue);
+        let entries_before = driven.app.column.chat.entries.len();
         driven.take(Event::Action(Action::Send("Queued follow-up".to_owned())));
-        assert_eq!(driven.app.chat.entries.len(), entries_before);
-        assert_eq!(driven.app.chat.queued.len(), 1);
+        assert_eq!(driven.app.column.chat.entries.len(), entries_before);
+        assert_eq!(driven.app.column.chat.queued.len(), 1);
         let follow_id = driven
             .app
+            .column
             .chat
             .queued
             .first()
             .map(|item| item.id)
             .expect("queued item");
         assert_eq!(
-            driven.app.chat.queued.first().map(|item| item.status),
+            driven
+                .app
+                .column
+                .chat
+                .queued
+                .first()
+                .map(|item| item.status),
             Some(crate::chat::QueuedStatus::Sending)
         );
         driven.sent();
@@ -7317,17 +7398,23 @@ mod tests {
             }),
         });
         assert_eq!(
-            driven.app.chat.queued.first().map(|item| item.status),
+            driven
+                .app
+                .column
+                .chat
+                .queued
+                .first()
+                .map(|item| item.status),
             Some(crate::chat::QueuedStatus::Queued)
         );
 
         driven.take(Event::Action(Action::EditLastQueuedPrompt));
-        assert_eq!(driven.app.chat.editing_queued, Some(follow_id));
+        assert_eq!(driven.app.column.chat.editing_queued, Some(follow_id));
         driven.take(Event::Action(Action::SaveQueuedPrompt(
             follow_id,
             "Revised follow-up".to_owned(),
         )));
-        assert!(driven.app.chat.editing_queued.is_none());
+        assert!(driven.app.column.chat.editing_queued.is_none());
         assert!(driven.sent().iter().any(|msg| matches!(
             msg,
             ToDaemon::Command { text, .. }
@@ -7349,6 +7436,7 @@ mod tests {
         assert_eq!(
             driven
                 .app
+                .column
                 .chat
                 .queued
                 .first()
@@ -7372,13 +7460,14 @@ mod tests {
                 state: wire::CommandState::Cancelled,
             }),
         });
-        assert!(driven.app.chat.queued.is_empty());
-        assert_eq!(driven.app.chat.entries.len(), entries_before);
+        assert!(driven.app.column.chat.queued.is_empty());
+        assert_eq!(driven.app.column.chat.entries.len(), entries_before);
 
         // A queued follow-up promoted on `Started` enters the transcript at the tail as `Seen`.
         driven.take(Event::Action(Action::Send("Promoted follow-up".to_owned())));
         let promoted_id = driven
             .app
+            .column
             .chat
             .queued
             .first()
@@ -7392,9 +7481,9 @@ mod tests {
                 state: wire::CommandState::Started,
             }),
         });
-        assert!(driven.app.chat.queued.is_empty());
+        assert!(driven.app.column.chat.queued.is_empty());
         assert!(matches!(
-            driven.app.chat.entries.last().map(|entry| &entry.body),
+            driven.app.column.chat.entries.last().map(|entry| &entry.body),
             Some(Body::User {
                 text,
                 delivery: Some(Delivery::Seen),
@@ -7406,6 +7495,7 @@ mod tests {
         driven.take(Event::Action(Action::Send("Stopped follow-up".to_owned())));
         let stopped_id = driven
             .app
+            .column
             .chat
             .queued
             .first()
@@ -7420,12 +7510,18 @@ mod tests {
             }),
         });
         assert_eq!(
-            driven.app.chat.queued.first().map(|item| item.status),
+            driven
+                .app
+                .column
+                .chat
+                .queued
+                .first()
+                .map(|item| item.status),
             Some(crate::chat::QueuedStatus::NotSent)
         );
         driven.commands();
         driven.take(Event::Action(Action::RestoreQueuedPrompt(stopped_id)));
-        assert!(driven.app.chat.queued.is_empty());
+        assert!(driven.app.column.chat.queued.is_empty());
         let commands = driven.commands();
         assert!(commands.iter().any(
             |cmd| matches!(cmd, present::Command::SetDraft(text) if text == "Stopped follow-up")
@@ -7439,13 +7535,19 @@ mod tests {
         // If the session process ends while a follow-up is still queued, it stays visible as
         // `NotSent` rather than disappearing.
         driven.take(Event::Action(Action::Send("After exit".to_owned())));
-        assert_eq!(driven.app.chat.queued.len(), 1);
+        assert_eq!(driven.app.column.chat.queued.len(), 1);
         driven.take(Event::Agent {
             generation,
             output: Output::Ended(Some(0)),
         });
         assert_eq!(
-            driven.app.chat.queued.first().map(|item| item.status),
+            driven
+                .app
+                .column
+                .chat
+                .queued
+                .first()
+                .map(|item| item.status),
             Some(crate::chat::QueuedStatus::NotSent)
         );
     }
@@ -7484,7 +7586,7 @@ mod tests {
             provider::Backend::Agy,
         )));
 
-        assert_eq!(driven.app.status.backend, provider::Backend::Agy);
+        assert_eq!(driven.app.column.status.backend, provider::Backend::Agy);
         let sent = driven.sent();
         assert!(sent.iter().any(|msg| matches!(
             msg,

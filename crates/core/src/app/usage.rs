@@ -14,7 +14,7 @@ use crate::provider::Backend;
 impl<F: Frontend> App<F> {
     pub(super) fn show_usage(&mut self) {
         if !self.usage.open {
-            self.usage.active_backend = self.status.backend;
+            self.usage.active_backend = self.column.status.backend;
         }
         self.usage.open = true;
         self.redraw.usage = true;
@@ -38,12 +38,12 @@ impl<F: Frontend> App<F> {
     /// here, and on-demand daemon probes for every available provider otherwise.
     pub(super) fn ask_usage(&mut self) {
         let cwd = self.location.cwd().map(Path::to_path_buf);
-        let runs_here = self.process.is_some() || self.watch.is_some();
+        let runs_here = self.column.process.is_some() || self.column.watch.is_some();
         self.usage.tabs = Backend::ALL
             .into_iter()
             .filter(|backend| {
                 self.available_backends.contains(backend)
-                    || (runs_here && self.status.backend == *backend)
+                    || (runs_here && self.column.status.backend == *backend)
             })
             .collect();
         if !self.usage.tabs.contains(&self.usage.active_backend)
@@ -52,8 +52,9 @@ impl<F: Frontend> App<F> {
             self.usage.active_backend = first;
         }
         for backend in self.usage.tabs.clone() {
-            let live_here =
-                self.watch.is_none() && self.process.is_some() && self.status.backend == backend;
+            let live_here = self.column.watch.is_none()
+                && self.column.process.is_some()
+                && self.column.status.backend == backend;
             {
                 let state = self.usage.for_backend_mut(backend);
                 state.available = true;
@@ -109,7 +110,7 @@ impl<F: Frontend> App<F> {
         if let Some(report) = &report {
             self.take_plan_limits_for(backend, report);
         }
-        if backend == self.status.backend {
+        if backend == self.column.status.backend {
             self.limits_reported(report.as_ref());
         }
         if let Some(report) = report {
@@ -136,7 +137,7 @@ impl<F: Frontend> App<F> {
                 state.error = note;
                 if let Some(report) = report.into_iter().next() {
                     self.take_plan_limits_for(backend, &report);
-                    if backend == self.status.backend {
+                    if backend == self.column.status.backend {
                         self.limits_reported(Some(&report));
                     }
                     self.usage.for_backend_mut(backend).report = Some(report);
@@ -169,7 +170,7 @@ impl<F: Frontend> App<F> {
     /// fuller answer. A bar the answer leaves out is cleared, as for a model with a weekly
     /// limit alone, such as Argon.
     fn take_plan_limits_for(&mut self, backend: Backend, report: &UsageReport) {
-        let Some(kept) = self.status.limits.mut_for_backend(backend) else {
+        let Some(kept) = self.column.status.limits.mut_for_backend(backend) else {
             return;
         };
         if report.rate_limits.limits.is_empty() {

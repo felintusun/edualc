@@ -24,9 +24,9 @@ impl<F: Frontend> App<F> {
     /// opened to read ends, as its transcript resumes it as it was.
     pub(super) fn let_go(&mut self) {
         let under_way = self.under_way();
-        if let Some(process) = self.process.take() {
+        if let Some(process) = self.column.process.take() {
             if under_way || process.used() {
-                if let Some(id) = &self.status.session_id {
+                if let Some(id) = &self.column.status.session_id {
                     for item in &mut self.hosted {
                         if &item.session == id {
                             item.attached = false;
@@ -36,7 +36,7 @@ impl<F: Frontend> App<F> {
                 process.detach();
             } else {
                 let pid = process.pid();
-                if let Some(id) = &self.status.session_id {
+                if let Some(id) = &self.column.status.session_id {
                     self.hosted.retain(|item| &item.session != id);
                 }
                 if let Some(pid) = pid {
@@ -49,19 +49,19 @@ impl<F: Frontend> App<F> {
     /// Keeps the session shown open once you used it, so the start page lists it until you
     /// close it, also after a restart.
     pub(super) fn keep_open(&mut self) {
-        let Some(session) = self.status.session_id.clone() else {
+        let Some(session) = self.column.status.session_id.clone() else {
             return;
         };
         let Some(folder) = self.location.cwd().map(Path::to_path_buf) else {
             return;
         };
-        if !self.process.as_ref().is_some_and(Agent::used) {
+        if !self.column.process.as_ref().is_some_and(Agent::used) {
             return;
         }
         let open = OpenSession {
             session,
             folder,
-            backend: self.status.backend,
+            backend: self.column.status.backend,
         };
         if !self.settings.open_sessions.contains(&open) {
             self.change_settings(Change::KeepOpen(open));
@@ -73,18 +73,23 @@ impl<F: Frontend> App<F> {
     /// then know it by that name.
     pub(super) fn rename_session(&mut self, title: &str) {
         let title = title.trim();
-        if title.is_empty() || self.watch.is_some() || !self.status.capabilities().rename {
+        if title.is_empty()
+            || self.column.watch.is_some()
+            || !self.column.status.capabilities().rename
+        {
             return;
         }
-        let Some(session_id) = self.status.session_id.clone() else {
-            self.chat
+        let Some(session_id) = self.column.status.session_id.clone() else {
+            self.column
+                .chat
                 .info("A new session is named once it has started; send it something first.");
             self.view.scroll_to_end();
             return;
         };
         // A session resting since it was opened has no process yet: it starts to take the name.
         if !self.ensure_process() {
-            self.chat
+            self.column
+                .chat
                 .info("The session is named once it runs; trust its folder first.");
             self.view.scroll_to_end();
             return;
@@ -99,7 +104,7 @@ impl<F: Frontend> App<F> {
 
     /// Takes the name the process kept for the session.
     pub(super) fn renamed(&mut self, title: String) {
-        self.status.title = Some(title);
+        self.column.status.title = Some(title);
         self.redraw.sessions = true;
         // The lists read the name back from the transcript.
         self.load_sessions();
@@ -130,10 +135,10 @@ impl<F: Frontend> App<F> {
             return;
         };
         let folder = folder.clone();
-        let Some(session) = self.status.session_id.clone() else {
+        let Some(session) = self.column.status.session_id.clone() else {
             return;
         };
-        match self.process.take() {
+        match self.column.process.take() {
             Some(process) => {
                 process.detach();
                 self.popping_out.push(PoppingOut {
@@ -186,12 +191,12 @@ impl<F: Frontend> App<F> {
             return;
         };
         self.leave();
-        self.watch = None;
-        self.chat.clear();
+        self.column.watch = None;
+        self.column.chat.clear();
         self.location = Location::Session(cwd);
         self.reset_session(None, None, backend);
         // agy and opencode sign in themselves.
-        self.status.sign_in_with = if !backend.capabilities(sign_in).api_key_sign_in {
+        self.column.status.sign_in_with = if !backend.capabilities(sign_in).api_key_sign_in {
             provider::SignInWith::Account
         } else {
             sign_in
@@ -207,45 +212,45 @@ impl<F: Frontend> App<F> {
         title: Option<String>,
         backend: provider::Backend,
     ) {
-        self.status.session_id = id;
-        self.status.title = title;
-        self.status.backend = backend;
+        self.column.status.session_id = id;
+        self.column.status.title = title;
+        self.column.status.backend = backend;
         // The menu offers the program's own modes at once, not only once its process says.
-        self.status.modes = Modes::of(backend);
-        self.status.mode_choice = None;
-        self.status.effort = None;
-        self.status.dynamic_effort_levels = None;
-        self.status.effort_choice = None;
-        self.status.effort_menu_asked = false;
-        self.status.effort_stale = false;
+        self.column.status.modes = Modes::of(backend);
+        self.column.status.mode_choice = None;
+        self.column.status.effort = None;
+        self.column.status.dynamic_effort_levels = None;
+        self.column.status.effort_choice = None;
+        self.column.status.effort_menu_asked = false;
+        self.column.status.effort_stale = false;
         // A wait for the limit belongs to the session whose turn it stopped.
-        self.status.limit_wait = LimitWait::Idle;
+        self.column.status.limit_wait = LimitWait::Idle;
         // So does its sign-in: one running elsewhere is taken to be on the user's own.
-        self.status.sign_in_with = provider::SignInWith::Account;
+        self.column.status.sign_in_with = provider::SignInWith::Account;
         // A session that was to be continued once its sign-in was picked isn't, once another is
         // shown.
         self.choosing_sign_in = None;
-        self.status.context_tokens = 0;
-        self.status.context_window = 0;
-        self.status.cost_usd = 0.0;
-        self.status.worktree = None;
+        self.column.status.context_tokens = 0;
+        self.column.status.context_window = 0;
+        self.column.status.cost_usd = 0.0;
+        self.column.status.worktree = None;
         // What it changed, and comments on that, belong to the session shown before; so does a
         // question about its folder's trust.
-        self.status.turn_changed = None;
-        self.changes = None;
+        self.column.status.turn_changed = None;
+        self.column.changes = None;
         self.close_markdown_preview();
-        self.last_reviewed_markdown = None;
-        self.claude_trust_ask = ClaudeTrustAsk::Not;
-        self.line_comments.clear();
-        self.open_runs.clear();
-        self.shell_rows.clear();
+        self.column.last_reviewed_markdown = None;
+        self.column.claude_trust_ask = ClaudeTrustAsk::Not;
+        self.column.line_comments.clear();
+        self.column.open_runs.clear();
+        self.column.shell_rows.clear();
         // What failed belongs to the session it was sent in.
-        self.last_prompt = None;
-        if let SignIn::Refused { failed } = &mut self.status.sign_in {
+        self.column.last_prompt = None;
+        if let SignIn::Refused { failed } = &mut self.column.status.sign_in {
             *failed = None;
         }
         // Side questions belong to the session they were asked in.
-        self.side = SideChat::default();
+        self.column.side = SideChat::default();
         self.stop_speaking();
         self.cancel_dictation();
         self.sync_stt_project_topic();
@@ -253,14 +258,14 @@ impl<F: Frontend> App<F> {
         // The project page's filter would hide running sessions from the top bar's list.
         self.session_filter.clear();
         self.redraw.sessions = true;
-        self.recall = Recall::Writing;
+        self.column.recall = Recall::Writing;
         self.show_recall();
     }
 
     /// Returns the folder a session works in: its worktree if it has one, else where its
     /// process runs, else, for a saved one, the project's.
     pub(super) fn session_folder(&self, id: &SessionId) -> Option<PathBuf> {
-        if self.status.session_id.as_ref() == Some(id)
+        if self.column.status.session_id.as_ref() == Some(id)
             && let Some(worktree) = self.current_worktree()
         {
             return Some(worktree.path.clone());
@@ -287,8 +292,8 @@ impl<F: Frontend> App<F> {
     /// Shows a saved session and continues it; one running elsewhere is only watched.
     pub(super) fn open_session(&mut self, id: SessionId) {
         if matches!(&self.location, Location::Session(_))
-            && self.status.session_id.as_ref() == Some(&id)
-            && self.watch.is_none()
+            && self.column.status.session_id.as_ref() == Some(&id)
+            && self.column.watch.is_none()
         {
             return;
         }
@@ -317,14 +322,14 @@ impl<F: Frontend> App<F> {
                 return;
             };
             self.leave();
-            self.watch = None;
-            self.chat.clear();
+            self.column.watch = None;
+            self.column.chat.clear();
             self.location = Location::Session(cwd.clone());
             let known = self.sessions.iter().find(|session| session.id == id);
             let title = known.map(|session| session.title.clone());
             let worktree = known.and_then(|session| session.worktree.clone());
             self.reset_session(Some(id.clone()), title, backend);
-            self.status.worktree = worktree;
+            self.column.status.worktree = worktree;
             self.choosing_sign_in = Some(id.clone());
             self.load_session(id, cwd);
             self.redraw = Redraw::everything();
@@ -363,7 +368,7 @@ impl<F: Frontend> App<F> {
                 // written as its first turn ends.
                 self.location
                     .cwd()
-                    .map_or(self.status.backend, |_| provider::Backend::Claude)
+                    .map_or(self.column.status.backend, |_| provider::Backend::Claude)
             })
     }
 
@@ -390,15 +395,15 @@ impl<F: Frontend> App<F> {
             return;
         };
         self.leave();
-        self.watch = None;
-        self.chat.clear();
+        self.column.watch = None;
+        self.column.chat.clear();
         self.location = Location::Session(cwd.clone());
         let known = self.sessions.iter().find(|session| session.id == id);
         let title = known.map(|session| session.title.clone());
         let worktree = known.and_then(|session| session.worktree.clone());
         self.reset_session(Some(id.clone()), title, backend);
-        self.status.worktree = worktree;
-        self.status.sign_in_with = sign_in;
+        self.column.status.worktree = worktree;
+        self.column.status.sign_in_with = sign_in;
         self.load_session(id.clone(), cwd);
         self.start(Some(Resume::Continue(id)));
         self.redraw = Redraw::everything();
@@ -415,8 +420,8 @@ impl<F: Frontend> App<F> {
             }
         }
         self.leave();
-        self.watch = None;
-        self.chat.clear();
+        self.column.watch = None;
+        self.column.chat.clear();
         if self.location.cwd() != Some(hosted.cwd.as_path()) {
             self.switch_project_sessions(&hosted.cwd);
             self.location = Location::Session(hosted.cwd.clone());
@@ -431,11 +436,11 @@ impl<F: Frontend> App<F> {
             .map(|session| session.title.clone());
         let backend = hosted.backend;
         self.reset_session(Some(id.clone()), title, backend);
-        self.status.sign_in_with = hosted.sign_in;
+        self.column.status.sign_in_with = hosted.sign_in;
         self.load_session(id.clone(), hosted.cwd.clone());
-        self.generation = self.generation.next();
-        match Agent::attach(&self.link, self.generation, hosted.id) {
-            Ok(process) => self.process = Some(process),
+        self.column.generation = self.column.generation.next();
+        match Agent::attach(&self.link, self.column.generation, hosted.id) {
+            Ok(process) => self.column.process = Some(process),
             Err(error) => {
                 self.fail(error.to_string());
                 return;
@@ -464,11 +469,12 @@ impl<F: Frontend> App<F> {
         result: Result<(Chat, u64), ipc::Unread>,
     ) {
         // Another session may have been opened meanwhile.
-        if self.status.session_id.as_ref() != Some(id) {
+        if self.column.status.session_id.as_ref() != Some(id) {
             return;
         }
         // Watched, or until it is written, the folder it will be in.
         let follows = self
+            .column
             .watch
             .as_ref()
             .is_some_and(|watch| &watch.session.id == id);
@@ -477,12 +483,16 @@ impl<F: Frontend> App<F> {
         } else {
             None
         };
-        let watching = self.watch.as_mut().filter(|watch| &watch.session.id == id);
+        let watching = self
+            .column
+            .watch
+            .as_mut()
+            .filter(|watch| &watch.session.id == id);
         match result {
             Ok((chat, offset)) => {
-                self.chat = chat;
+                self.column.chat = chat;
                 if watching.is_none() {
-                    self.chat.end_turn();
+                    self.column.chat.end_turn();
                 }
                 self.view.open_at_end();
                 if let Some(watch) = watching {
@@ -510,7 +520,7 @@ impl<F: Frontend> App<F> {
             }
         }
         self.show_recall();
-        if let Some(prompt) = self.held_prompt.take() {
+        if let Some(prompt) = self.column.held_prompt.take() {
             self.send(&prompt);
         }
     }
@@ -520,14 +530,19 @@ impl<F: Frontend> App<F> {
         id: &SessionId,
         result: Result<(Vec<TranscriptLine>, u64), ipc::Unread>,
     ) {
-        let Some(watch) = self.watch.as_mut().filter(|watch| &watch.session.id == id) else {
+        let Some(watch) = self
+            .column
+            .watch
+            .as_mut()
+            .filter(|watch| &watch.session.id == id)
+        else {
             return;
         };
         let again = watch.reading.done();
         match result {
             Ok((lines, offset)) => {
                 watch.offset = offset;
-                self.chat.replay(&lines);
+                self.column.chat.replay(&lines);
             }
             Err(error) => tracing::warn!(%error, "couldn't read on in a watched session"),
         }
@@ -542,7 +557,7 @@ impl<F: Frontend> App<F> {
             return;
         };
         self.leave();
-        self.chat.clear();
+        self.column.chat.clear();
         if self.location.cwd() != Some(session.cwd.as_path()) {
             self.switch_project_sessions(&session.cwd);
             self.location = Location::Session(session.cwd.clone());
@@ -556,10 +571,10 @@ impl<F: Frontend> App<F> {
             .clone()
             .unwrap_or_else(|| session.name.clone());
         self.reset_session(Some(session.id.clone()), Some(title), session.backend);
-        self.status.sign_in_with = provider::SignInWith::Account;
+        self.column.status.sign_in_with = provider::SignInWith::Account;
         self.load_session(session.id.clone(), session.cwd.clone());
         self.forget_watch();
-        self.watch = Some(Watch {
+        self.column.watch = Some(Watch {
             place: ipc::Place::Session {
                 cwd: session.cwd.clone(),
                 id: session.id.clone(),
@@ -574,7 +589,7 @@ impl<F: Frontend> App<F> {
 
     /// Continues the watched session here, as a copy: the original runs on where it runs.
     pub(super) fn continue_here(&mut self) {
-        let Some(watch) = self.watch.take() else {
+        let Some(watch) = self.column.watch.take() else {
             return;
         };
         if !watch
@@ -584,20 +599,21 @@ impl<F: Frontend> App<F> {
             .fork
         {
             let agent = watch.session.backend.agent();
-            self.watch = Some(watch);
-            self.chat
+            self.column.watch = Some(watch);
+            self.column
+                .chat
                 .info(format!("{agent} sessions can't be copied yet."));
             return;
         }
-        self.status.session_id = None;
-        self.status.title = Some(format!("{} (copy)", watch.session.name));
+        self.column.status.session_id = None;
+        self.column.status.title = Some(format!("{} (copy)", watch.session.name));
         self.start(Some(Resume::Fork(watch.session.id)));
         self.redraw.sessions = true;
         self.view.focus_composer();
     }
 
     pub(super) fn go_to_window(&mut self) {
-        let Some(watch) = &self.watch else {
+        let Some(watch) = &self.column.watch else {
             return;
         };
         let pid = watch.session.pid;

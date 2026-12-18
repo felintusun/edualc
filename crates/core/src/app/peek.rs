@@ -31,6 +31,7 @@ impl<F: Frontend> App<F> {
     /// what a command prints.
     pub(super) fn open_peek(&mut self, task: TaskId) {
         let Some(running) = self
+            .column
             .status
             .tasks
             .running()
@@ -52,7 +53,7 @@ impl<F: Frontend> App<F> {
             None => return,
         };
         self.close_peek();
-        self.peek = Some(Peek {
+        self.column.peek = Some(Peek {
             target: PeekTarget::Task(task),
             title,
             kind,
@@ -92,7 +93,7 @@ impl<F: Frontend> App<F> {
             .unwrap_or_else(|| MessagingName::of(&hosted.session, &hosted.cwd).to_string());
         let busy = matches!(hosted.state, HostedState::Busy);
         self.close_peek();
-        self.peek = Some(Peek {
+        self.column.peek = Some(Peek {
             target: PeekTarget::Hosted(hosted.id),
             title,
             kind: TaskKind::LocalAgent,
@@ -117,13 +118,13 @@ impl<F: Frontend> App<F> {
             target: PeekTarget::Hosted(hosted_id),
             view: PeekView::Hosted(hosted_peek),
             ..
-        }) = self.peek.as_mut()
+        }) = self.column.peek.as_mut()
         else {
             return;
         };
         let hosted_id = *hosted_id;
         let Some(hosted) = self.hosted.iter().find(|item| item.id == hosted_id) else {
-            self.polling.stop();
+            self.column.polling.stop();
             return;
         };
         let busy = matches!(hosted.state, HostedState::Busy);
@@ -135,7 +136,7 @@ impl<F: Frontend> App<F> {
         if busy {
             self.start_polling();
         } else {
-            self.polling.stop();
+            self.column.polling.stop();
         }
     }
 
@@ -145,7 +146,7 @@ impl<F: Frontend> App<F> {
             target: PeekTarget::Hosted(target_id),
             view: PeekView::Hosted(hosted_peek),
             ..
-        }) = self.peek.as_mut()
+        }) = self.column.peek.as_mut()
         else {
             return;
         };
@@ -169,7 +170,7 @@ impl<F: Frontend> App<F> {
 
     /// Opens the currently peeked child session in full in this window.
     pub(super) fn open_peeked_session(&mut self) {
-        let target = match self.peek.as_ref() {
+        let target = match self.column.peek.as_ref() {
             Some(Peek {
                 target: PeekTarget::Hosted(hosted),
                 view: PeekView::Hosted(peek),
@@ -200,7 +201,7 @@ impl<F: Frontend> App<F> {
     /// Returns where subagent `task` of the session shown keeps its transcript, beside the
     /// session's.
     fn subagent_transcript(&self, task: &TaskId) -> Option<Place> {
-        let id = self.status.session_id.clone()?;
+        let id = self.column.status.session_id.clone()?;
         let cwd = self.location.cwd()?.to_path_buf();
         let task = match SubagentTask::try_from(task) {
             Ok(task) => task,
@@ -214,7 +215,7 @@ impl<F: Frontend> App<F> {
 
     /// Returns the subagent's conversation peeked into, if one is.
     fn conversation(&mut self) -> Option<&mut Conversation> {
-        match self.peek.as_mut().map(|peek| &mut peek.view) {
+        match self.column.peek.as_mut().map(|peek| &mut peek.view) {
             Some(PeekView::Conversation(conversation)) => Some(conversation),
             Some(PeekView::Output(_) | PeekView::Hosted(_)) | None => None,
         }
@@ -222,17 +223,18 @@ impl<F: Frontend> App<F> {
 
     /// Returns the command's output peeked into, if one is.
     fn output(&mut self) -> Option<&mut CommandOutput> {
-        match self.peek.as_mut().map(|peek| &mut peek.view) {
+        match self.column.peek.as_mut().map(|peek| &mut peek.view) {
             Some(PeekView::Output(output)) => Some(output),
             Some(PeekView::Conversation(_) | PeekView::Hosted(_)) | None => None,
         }
     }
 
     fn start_polling(&mut self) {
-        if self.polling.running() {
+        if self.column.polling.running() {
             return;
         }
-        self.polling
+        self.column
+            .polling
             .start(POLL_OUTPUT, self.events.clone(), || Event::PollOutput);
     }
 
@@ -242,7 +244,7 @@ impl<F: Frontend> App<F> {
         if let Some(Peek {
             target: PeekTarget::Hosted(hosted_id),
             ..
-        }) = self.peek.as_ref()
+        }) = self.column.peek.as_ref()
         {
             let hosted_id = *hosted_id;
             let busy = self
@@ -252,16 +254,17 @@ impl<F: Frontend> App<F> {
                 .is_some_and(|item| matches!(item.state, HostedState::Busy));
             self.request_hosted_peek(hosted_id);
             if !busy {
-                self.polling.stop();
+                self.column.polling.stop();
             }
             return;
         }
-        let task = match self.peek.as_ref().map(|peek| &peek.target) {
+        let task = match self.column.peek.as_ref().map(|peek| &peek.target) {
             Some(PeekTarget::Task(task)) => Some(task.clone()),
             Some(PeekTarget::Hosted(_)) | None => None,
         };
         let running = task.as_ref().is_some_and(|task| {
-            self.status
+            self.column
+                .status
                 .tasks
                 .running()
                 .any(|running| &running.task.task_id == task)
@@ -282,14 +285,14 @@ impl<F: Frontend> App<F> {
             }
         }
         if self.output().is_none_or(|output| output.finished()) {
-            self.polling.stop();
+            self.column.polling.stop();
         }
     }
 
     /// Takes what Claude Code says the command printed, or why it doesn't.
     pub(super) fn output_told(&mut self, task: &TaskId, answer: Result<Value, String>) {
         if !matches!(
-            self.peek.as_ref().map(|peek| &peek.target),
+            self.column.peek.as_ref().map(|peek| &peek.target),
             Some(PeekTarget::Task(current)) if current == task
         ) {
             return;
@@ -313,7 +316,7 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn peeks_at(&self, watched: Watched) -> bool {
-        match self.peek.as_ref().map(|peek| &peek.view) {
+        match self.column.peek.as_ref().map(|peek| &peek.view) {
             Some(PeekView::Conversation(conversation)) => conversation.following == Some(watched),
             Some(PeekView::Output(_) | PeekView::Hosted(_)) | None => false,
         }
@@ -321,7 +324,7 @@ impl<F: Frontend> App<F> {
 
     /// Reads what the subagent's transcript says after what is shown.
     pub(super) fn read_peek(&mut self) {
-        let Some(peek) = self.peek.as_mut() else {
+        let Some(peek) = self.column.peek.as_mut() else {
             return;
         };
         let PeekTarget::Task(task) = &peek.target else {
@@ -349,7 +352,7 @@ impl<F: Frontend> App<F> {
             return;
         };
         if !matches!(
-            self.peek.as_ref().map(|peek| &peek.target),
+            self.column.peek.as_ref().map(|peek| &peek.target),
             Some(PeekTarget::Task(current)) if current == task
         ) {
             return;
@@ -372,8 +375,8 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn close_peek(&mut self) {
-        self.polling.stop();
-        if let Some(peek) = self.peek.take() {
+        self.column.polling.stop();
+        if let Some(peek) = self.column.peek.take() {
             if let PeekView::Conversation(conversation) = peek.view
                 && let Some(following) = conversation.following
             {

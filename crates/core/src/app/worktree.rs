@@ -10,13 +10,13 @@ impl<F: Frontend> App<F> {
     /// Returns the worktree of the session shown: the watched one's as its process reports it,
     /// or ours.
     pub(super) fn current_worktree(&self) -> Option<&Worktree> {
-        match &self.watch {
+        match &self.column.watch {
             Some(watch) => watch
                 .session
                 .worktree
                 .as_ref()
-                .or(self.status.worktree.as_ref()),
-            None => self.status.worktree.as_ref(),
+                .or(self.column.status.worktree.as_ref()),
+            None => self.column.status.worktree.as_ref(),
         }
     }
 
@@ -31,7 +31,7 @@ impl<F: Frontend> App<F> {
 
     /// Looks for the worktree the session entered, as its transcript says after a turn.
     pub(super) fn read_worktree(&mut self) {
-        let Some(id) = self.status.session_id.clone() else {
+        let Some(id) = self.column.status.session_id.clone() else {
             return;
         };
         let Some(cwd) = self.location.cwd().map(Path::to_path_buf) else {
@@ -45,8 +45,8 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn worktree_read(&mut self, id: &crate::ids::SessionId, worktree: Option<Worktree>) {
-        if self.status.session_id.as_ref() == Some(id) && worktree.is_some() {
-            self.status.worktree = worktree;
+        if self.column.status.session_id.as_ref() == Some(id) && worktree.is_some() {
+            self.column.status.worktree = worktree;
         }
     }
 }

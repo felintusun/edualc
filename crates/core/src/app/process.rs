@@ -44,13 +44,13 @@ impl<F: Frontend> App<F> {
         let cwd = cwd.clone();
         // What a folder configures is for providers that read folder trust (Claude Code); others
         // read none of it.
-        let checks_folder_trust = self.status.capabilities().folder_trust;
+        let checks_folder_trust = self.column.status.capabilities().folder_trust;
         if !checks_folder_trust
             || trust::trusted_in_warte(&cwd, &self.settings)
             || self.accepted_in_terminal.contains(&cwd)
         {
             // Trusted here: is it for Claude Code too, unless you said not to?
-            let claude_code = match self.status.backend {
+            let claude_code = match self.column.status.backend {
                 crate::provider::Backend::Claude => true,
                 crate::provider::Backend::Agy
                 | crate::provider::Backend::Opencode
@@ -74,7 +74,7 @@ impl<F: Frontend> App<F> {
             request,
             act: Act::CheckTrust { folder: cwd },
         };
-        self.trust_gate = if link::send(&self.link, check).is_ok() {
+        self.column.trust_gate = if link::send(&self.link, check).is_ok() {
             TrustGate::Checking {
                 request,
                 resume,
@@ -101,37 +101,37 @@ impl<F: Frontend> App<F> {
             return;
         };
         let cwd = cwd.clone();
-        self.trust_gate = TrustGate::Open;
-        self.generation = self.generation.next();
+        self.column.trust_gate = TrustGate::Open;
+        self.column.generation = self.column.generation.next();
         self.log.clear();
-        if self.status.worktree.is_none() {
+        if self.column.status.worktree.is_none() {
             self.read_linked_worktree(cwd.clone(), false);
         }
         let launch = Launch {
-            backend: self.status.backend,
+            backend: self.column.status.backend,
             cwd,
             conversation: Resume::conversation(resume),
-            model: self.status.chosen_model().map(str::to_owned),
+            model: self.column.status.chosen_model().map(str::to_owned),
             folder_configuration,
-            sign_in: self.status.sign_in_with,
+            sign_in: self.column.status.sign_in_with,
             origin: crate::provider::Origin::User,
             reply_language: self.settings.tts_reply_language(),
         };
-        match Agent::start(&self.link, self.generation, launch) {
-            Ok(process) => self.process = Some(process),
+        match Agent::start(&self.link, self.column.generation, launch) {
+            Ok(process) => self.column.process = Some(process),
             Err(error) => {
                 self.fail(error.to_string());
                 return;
             }
         }
         self.request(INITIALIZE, Request::Initialize);
-        if let Some(mode) = self.status.mode_choice.clone() {
+        if let Some(mode) = self.column.status.mode_choice.clone() {
             self.request(mode.request(), Request::Mode(mode));
         }
         // The new process says its effort itself; the one picked for the session goes to it.
-        self.status.effort = None;
-        match self.status.effort_choice.clone() {
-            Some(level) if self.status.capabilities().effort => self.set_effort(level),
+        self.column.status.effort = None;
+        match self.column.status.effort_choice.clone() {
+            Some(level) if self.column.status.capabilities().effort => self.set_effort(level),
             Some(_) | None => self.ask_effort(),
         }
     }
@@ -139,9 +139,9 @@ impl<F: Frontend> App<F> {
     /// Ends the process, if any, and drops a start held back for trust: it was the session's
     /// being left, perhaps in another folder.
     pub(super) fn stop(&mut self) {
-        self.process = None;
-        self.trust_gate = TrustGate::Open;
-        self.restart_waits = false;
+        self.column.process = None;
+        self.column.trust_gate = TrustGate::Open;
+        self.column.restart_waits = false;
         self.forget_process();
     }
 
@@ -150,19 +150,19 @@ impl<F: Frontend> App<F> {
     /// way that a start would cut short, it waits for that, and what failed goes back to the
     /// user to send.
     pub(super) fn try_sign_in_again(&mut self) {
-        let failed = match std::mem::take(&mut self.status.sign_in) {
+        let failed = match std::mem::take(&mut self.column.status.sign_in) {
             SignIn::Refused { failed } => failed,
             SignIn::Asked => None,
             other @ (SignIn::Unknown | SignIn::SignedIn) => {
-                self.status.sign_in = other;
+                self.column.status.sign_in = other;
                 return;
             }
         };
         if self.under_way() {
-            self.restart_waits = true;
+            self.column.restart_waits = true;
             if let Some(failed) = failed {
-                self.attached = failed.images;
-                self.view.render_attached(&self.attached);
+                self.column.attached = failed.images;
+                self.view.render_attached(&self.column.attached);
                 self.put_draft(&failed.text);
             }
             return;
@@ -173,8 +173,8 @@ impl<F: Frontend> App<F> {
             return;
         };
         let written = self.view.draft();
-        self.attached = failed.images;
-        self.view.render_attached(&self.attached);
+        self.column.attached = failed.images;
+        self.view.render_attached(&self.column.attached);
         self.send(&failed.text);
         if !written.trim().is_empty() {
             self.put_draft(&written);
@@ -184,7 +184,7 @@ impl<F: Frontend> App<F> {
 
     /// Starts the process again under the settings as they are now, continuing the session.
     pub(super) fn restart(&mut self) {
-        let resume = self.status.session_id.clone().map(Resume::Continue);
+        let resume = self.column.status.session_id.clone().map(Resume::Continue);
         self.stop();
         self.start(resume);
     }
@@ -192,17 +192,17 @@ impl<F: Frontend> App<F> {
     /// Drops what the process had under way, as it is gone: nothing it still says is taken,
     /// and nothing waits for its answers.
     pub(super) fn forget_process(&mut self) {
-        self.generation = self.generation.next();
-        self.asks.clear();
-        self.requests.clear();
-        self.status.turns.clear();
-        self.status.stop_asked = false;
-        self.status.doing = Doing::Nothing;
+        self.column.generation = self.column.generation.next();
+        self.column.asks.clear();
+        self.column.requests.clear();
+        self.column.status.turns.clear();
+        self.column.status.stop_asked = false;
+        self.column.status.doing = Doing::Nothing;
         // They ran in the process.
-        self.status.tasks.clear();
-        self.status.tasks_left_running = false;
+        self.column.status.tasks.clear();
+        self.column.status.tasks_left_running = false;
         self.redraw.tasks = true;
-        self.chat.stop_shells();
+        self.column.chat.stop_shells();
         self.usage.clear_waiting();
         self.side_lost();
         self.redraw.prompt = true;
@@ -212,14 +212,14 @@ impl<F: Frontend> App<F> {
     /// Starts a process for the session shown, unless one runs, the session runs elsewhere or
     /// a start waits for the folder's trust. Whether one runs now.
     pub(super) fn ensure_process(&mut self) -> bool {
-        if self.process.is_none()
-            && self.watch.is_none()
-            && matches!(self.trust_gate, TrustGate::Open)
+        if self.column.process.is_none()
+            && self.column.watch.is_none()
+            && matches!(self.column.trust_gate, TrustGate::Open)
         {
-            let resume = self.status.session_id.clone().map(Resume::Continue);
+            let resume = self.column.status.session_id.clone().map(Resume::Continue);
             self.start(resume);
         }
-        self.process.is_some()
+        self.column.process.is_some()
     }
 
     /// Returns whether the session shown has something under way that ending its process would
@@ -227,10 +227,11 @@ impl<F: Frontend> App<F> {
     /// you, or a background task (a subagent, a shell, a monitor), which a stopped turn leaves
     /// running.
     pub(super) fn under_way(&self) -> bool {
-        self.status.in_turn()
-            || self.chat.shell_running()
-            || !self.asks.is_empty()
+        self.column.status.in_turn()
+            || self.column.chat.shell_running()
+            || !self.column.asks.is_empty()
             || self
+                .column
                 .status
                 .tasks
                 .running()
@@ -239,23 +240,26 @@ impl<F: Frontend> App<F> {
 
     /// Writes to the process; says so in the transcript if that fails.
     pub(super) fn write(&mut self, action: impl FnOnce(&mut Agent) -> Result<(), agent::Error>) {
-        let Some(process) = self.process.as_mut() else {
+        let Some(process) = self.column.process.as_mut() else {
             return;
         };
         if let Err(error) = action(process) {
-            tracing::warn!(%error, backend = %self.status.backend.program(), "lost session process");
-            self.fail(format!("Lost {}: {error}", self.status.backend.program()));
+            tracing::warn!(%error, backend = %self.column.status.backend.program(), "lost session process");
+            self.fail(format!(
+                "Lost {}: {error}",
+                self.column.status.backend.program()
+            ));
         }
     }
 
     /// Sends a control request, remembering what it was for. Whether it went out.
     pub(super) fn request(&mut self, request: ControlRequest, purpose: Request) -> bool {
-        let Some(process) = self.process.as_mut() else {
+        let Some(process) = self.column.process.as_mut() else {
             return false;
         };
         match process.request(request) {
             Ok(id) => {
-                self.requests.insert(id, purpose);
+                self.column.requests.insert(id, purpose);
                 true
             }
             Err(error) => {
@@ -267,12 +271,13 @@ impl<F: Frontend> App<F> {
 
     /// Stops Claude's turn, and the `!` command running: an interrupt stops both.
     pub(super) fn interrupt(&mut self) {
-        if self.status.limit_wait != LimitWait::Idle && !self.status.turns.under_way() {
+        if self.column.status.limit_wait != LimitWait::Idle && !self.column.status.turns.under_way()
+        {
             self.cancel_limit_wait();
             return;
         }
-        if self.status.turns.under_way() || self.chat.shell_running() {
-            self.status.stop_asked = self.status.turns.under_way();
+        if self.column.status.turns.under_way() || self.column.chat.shell_running() {
+            self.column.status.stop_asked = self.column.status.turns.under_way();
             self.request(ControlRequest::Interrupt, Request::Interrupt);
         }
     }
@@ -290,15 +295,15 @@ impl<F: Frontend> App<F> {
         self.listing_live = Refresh::Idle;
         self.redraw.sessions = true;
         self.records = self.watch(Target::Records);
-        match self.status.session_id.take() {
+        match self.column.status.session_id.take() {
             Some(id) => {
-                self.watch = None;
+                self.column.watch = None;
                 self.open_session(id);
             }
             // A new session not started yet starts again; a page (the projects, a project's
             // sessions) stays the page, not a session begun in its folder.
             None if matches!(self.location, Location::Session(_)) => {
-                self.new_session(self.status.backend, self.status.sign_in_with);
+                self.new_session(self.column.status.backend, self.column.status.sign_in_with);
             }
             None => {}
         }

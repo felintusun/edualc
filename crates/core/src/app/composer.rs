@@ -69,24 +69,24 @@ impl<F: Frontend> App<F> {
     pub(super) fn send(&mut self, text: &str) {
         let text = normalized(text.trim());
         let text = text.as_ref();
-        if text.is_empty() && self.attached.is_empty() {
+        if text.is_empty() && self.column.attached.is_empty() {
             return;
         }
         // Nothing runs before the folder is trusted: the prompt waits in the composer.
-        if !matches!(self.trust_gate, TrustGate::Open) {
+        if !matches!(self.column.trust_gate, TrustGate::Open) {
             self.wait_for_trust(text);
             return;
         }
         // In the terminal these start over; the CLI behind a pipe doesn't.
         if matches!(text, "/clear" | "/new") {
             self.put_draft("");
-            self.new_session(self.status.backend, self.status.sign_in_with);
+            self.new_session(self.column.status.backend, self.column.status.sign_in_with);
             return;
         }
         // Claude Code asks for this, but only its terminal has it.
         if text == "/login" {
             self.put_draft("");
-            self.status.sign_in = SignIn::Asked;
+            self.column.status.sign_in = SignIn::Asked;
             return;
         }
         // The terminal's `/btw` takes over the input; here it asks beside the conversation.
@@ -97,13 +97,13 @@ impl<F: Frontend> App<F> {
             self.ask_side(question);
             return;
         }
-        if self.watch.is_some() {
+        if self.column.watch.is_some() {
             return;
         }
         // Named here, so the window's lists take the name at once.
         if let Some(title) = text.strip_prefix("/rename")
             && (title.is_empty() || title.starts_with(char::is_whitespace))
-            && self.status.capabilities().rename
+            && self.column.status.capabilities().rename
         {
             self.put_draft("");
             if title.trim().is_empty() {
@@ -121,7 +121,7 @@ impl<F: Frontend> App<F> {
         }
         if let Some(argument) = text.strip_prefix("/effort")
             && (argument.is_empty() || argument.starts_with(char::is_whitespace))
-            && self.status.capabilities().effort
+            && self.column.status.capabilities().effort
         {
             let argument = argument.trim();
             if argument.is_empty() {
@@ -130,6 +130,7 @@ impl<F: Frontend> App<F> {
                 return;
             }
             let offered = self
+                .column
                 .status
                 .effort_levels()
                 .iter()
@@ -141,22 +142,22 @@ impl<F: Frontend> App<F> {
                 return;
             }
             // `/effort auto` and others the menu doesn't offer: Claude Code sets them itself.
-            self.status.effort_stale = true;
+            self.column.status.effort_stale = true;
         }
         // The window empties the composer as it sends, so a prompt that isn't sent goes back
         // into it.
-        if !self.asks.is_empty() {
+        if !self.column.asks.is_empty() {
             self.put_draft(text);
-            self.chat.info("Answer the question above first.");
+            self.column.chat.info("Answer the question above first.");
             self.view.scroll_to_end();
             return;
         }
         if let Some(command) = shell_command(text) {
-            if !self.status.capabilities().inline_shell {
+            if !self.column.status.capabilities().inline_shell {
                 self.put_draft(text);
-                self.chat.info(format!(
+                self.column.chat.info(format!(
                     "{} doesn't run shell commands.",
-                    self.status.backend.agent()
+                    self.column.status.backend.agent()
                 ));
                 self.view.scroll_to_end();
                 return;
@@ -167,8 +168,8 @@ impl<F: Frontend> App<F> {
         }
         self.put_draft("");
         // Sent past the card on how to sign in: the process running can't take up a new sign-in.
-        if self.status.sign_in.waits_for_user() && !self.under_way() {
-            self.status.sign_in = SignIn::Unknown;
+        if self.column.status.sign_in.waits_for_user() && !self.under_way() {
+            self.column.status.sign_in = SignIn::Unknown;
             self.stop();
         }
         // A process starts if none runs; while one can't yet (its folder's trust is still read,
@@ -177,28 +178,28 @@ impl<F: Frontend> App<F> {
             self.wait_for_trust(text);
             return;
         }
-        let images = std::mem::take(&mut self.attached);
-        self.view.render_attached(&self.attached);
+        let images = std::mem::take(&mut self.column.attached);
+        self.view.render_attached(&self.column.attached);
         let prompt = PromptId::new_random();
         let queued = self.under_way();
         if queued {
-            self.chat.queue_user(prompt, text, images.clone());
+            self.column.chat.queue_user(prompt, text, images.clone());
         } else {
-            self.chat.user_images(&images);
+            self.column.chat.user_images(&images);
             if !text.is_empty() {
-                self.chat.send_user(prompt, text);
+                self.column.chat.send_user(prompt, text);
                 self.show_recall();
             }
         }
-        self.last_prompt = Some(SentPrompt {
+        self.column.last_prompt = Some(SentPrompt {
             text: text.to_owned(),
             images: images.clone(),
         });
         // Until Claude Code names the session, its first prompt does.
-        if self.status.title.is_none()
+        if self.column.status.title.is_none()
             && let Some(title) = provisional_title(text)
         {
-            self.status.title = Some(title.to_owned());
+            self.column.status.title = Some(title.to_owned());
         }
         self.start_turn(prompt, &images, text, !queued);
     }
@@ -212,14 +213,14 @@ impl<F: Frontend> App<F> {
         scroll: bool,
     ) {
         // The user goes on themselves, or the wait is over.
-        self.status.limit_wait = LimitWait::Idle;
-        self.status.turns.sent(prompt);
-        self.status.doing = Doing::Starting;
-        if std::mem::take(&mut self.status.tasks_left_running) {
+        self.column.status.limit_wait = LimitWait::Idle;
+        self.column.status.turns.sent(prompt);
+        self.column.status.doing = Doing::Starting;
+        if std::mem::take(&mut self.column.status.tasks_left_running) {
             self.redraw.tasks = true;
         }
         self.start_listening();
-        let shell_rows = std::mem::take(&mut self.shell_rows);
+        let shell_rows = std::mem::take(&mut self.column.shell_rows);
         self.write(|process| process.prompt(prompt, &shell_rows, images, text));
         self.keep_open();
         if scroll {
@@ -229,26 +230,26 @@ impl<F: Frontend> App<F> {
 
     /// Opens inline editing for a queued ACP prompt.
     pub(super) fn edit_queued_prompt(&mut self, prompt: PromptId) {
-        if self.watch.is_some() || !self.status.capabilities().editable_queue {
+        if self.column.watch.is_some() || !self.column.status.capabilities().editable_queue {
             return;
         }
-        self.chat.start_edit_queued(prompt);
+        self.column.chat.start_edit_queued(prompt);
     }
 
     /// Opens inline editing for the newest editable queued ACP prompt, if any.
     pub(super) fn edit_last_queued_prompt(&mut self) {
-        if self.watch.is_some() || !self.status.capabilities().editable_queue {
+        if self.column.watch.is_some() || !self.column.status.capabilities().editable_queue {
             return;
         }
-        if let Some(prompt) = self.chat.last_editable_queued() {
-            self.chat.start_edit_queued(prompt);
+        if let Some(prompt) = self.column.chat.last_editable_queued() {
+            self.column.chat.start_edit_queued(prompt);
         }
     }
 
     /// Closes inline editing for a queued ACP prompt without changing it and returns focus to
     /// the composer.
     pub(super) fn cancel_edit_queued_prompt(&mut self) {
-        if self.chat.cancel_edit_queued() {
+        if self.column.chat.cancel_edit_queued() {
             self.view.focus_composer();
         }
     }
@@ -256,7 +257,7 @@ impl<F: Frontend> App<F> {
     /// Sends an edit for a queued ACP prompt; the dock updates once the ACP adapter confirms it
     /// was still queued.
     pub(super) fn save_queued_prompt(&mut self, prompt: PromptId, text: &str) {
-        if self.watch.is_some() || !self.status.capabilities().editable_queue {
+        if self.column.watch.is_some() || !self.column.status.capabilities().editable_queue {
             self.cancel_edit_queued_prompt();
             return;
         }
@@ -266,7 +267,7 @@ impl<F: Frontend> App<F> {
             self.cancel_queued_prompt(prompt);
             return;
         }
-        let Some(current) = self.chat.editable_queued(prompt) else {
+        let Some(current) = self.column.chat.editable_queued(prompt) else {
             self.cancel_edit_queued_prompt();
             return;
         };
@@ -281,15 +282,15 @@ impl<F: Frontend> App<F> {
 
     /// Cancels a queued ACP prompt before the agent picks it up, or dismisses a not-sent item.
     pub(super) fn cancel_queued_prompt(&mut self, prompt: PromptId) {
-        if self.watch.is_some() {
+        if self.column.watch.is_some() {
             return;
         }
-        let was_editing = self.chat.editing_queued == Some(prompt);
-        let is_pending = self.chat.editable_queued(prompt).is_some();
-        if is_pending && !self.status.capabilities().editable_queue {
+        let was_editing = self.column.chat.editing_queued == Some(prompt);
+        let is_pending = self.column.chat.editable_queued(prompt).is_some();
+        if is_pending && !self.column.status.capabilities().editable_queue {
             return;
         }
-        let send_cancel = self.chat.begin_cancel_queued(prompt);
+        let send_cancel = self.column.chat.begin_cancel_queued(prompt);
         if was_editing {
             self.view.focus_composer();
         }
@@ -301,19 +302,19 @@ impl<F: Frontend> App<F> {
     /// Moves a not-sent prompt (or a cancellable ACP queued prompt) and its attached images back
     /// into the composer draft.
     pub(super) fn restore_queued_prompt(&mut self, prompt: PromptId) {
-        if self.watch.is_some() {
+        if self.column.watch.is_some() {
             return;
         }
-        let is_pending = self.chat.editable_queued(prompt).is_some();
-        if is_pending && !self.status.capabilities().editable_queue {
+        let is_pending = self.column.chat.editable_queued(prompt).is_some();
+        if is_pending && !self.column.status.capabilities().editable_queue {
             return;
         }
-        let Some((text, images, send_cancel)) = self.chat.take_for_restore(prompt) else {
+        let Some((text, images, send_cancel)) = self.column.chat.take_for_restore(prompt) else {
             return;
         };
         if !images.is_empty() {
-            self.attached.extend(images);
-            self.view.render_attached(&self.attached);
+            self.column.attached.extend(images);
+            self.view.render_attached(&self.column.attached);
         }
         if !text.is_empty() {
             let draft = self.view.draft();
@@ -338,9 +339,9 @@ impl<F: Frontend> App<F> {
             return;
         }
         // Claude Code runs one at a time and would refuse this; it waits in the composer.
-        if self.chat.shell_running() {
+        if self.column.chat.shell_running() {
             self.put_draft(written);
-            self.chat.info("A shell command is still running.");
+            self.column.chat.info("A shell command is still running.");
             self.view.scroll_to_end();
             return;
         }
@@ -356,14 +357,15 @@ impl<F: Frontend> App<F> {
     /// Lists the slash commands the draft could become.
     pub(super) fn draft_edited(&mut self, draft: &str) {
         // An edit makes the draft the user's own, a recalled prompt changed too.
-        self.recall = Recall::Writing;
+        self.column.recall = Recall::Writing;
         self.show_recall();
         let draft = normalized(draft);
         self.view.set_shell_mode(shell_command(&draft).is_some());
         self.view
-            .set_argument_hint(argument_hint(&draft, &self.status.commands));
+            .set_argument_hint(argument_hint(&draft, &self.column.status.commands));
         let matches: Vec<usize> = match draft.strip_prefix('/') {
             Some(typed) if !typed.contains(char::is_whitespace) => self
+                .column
                 .status
                 .commands
                 .iter()
@@ -374,22 +376,23 @@ impl<F: Frontend> App<F> {
                 .collect(),
             _ => Vec::new(),
         };
-        if self.command_matches == matches {
+        if self.column.command_matches == matches {
             return;
         }
         let shown: Vec<&wire::CommandInfo> = matches
             .iter()
-            .filter_map(|index| self.status.commands.get(*index))
+            .filter_map(|index| self.column.status.commands.get(*index))
             .collect();
         self.view.render_commands(&shown);
-        self.command_matches = matches;
+        self.column.command_matches = matches;
     }
 
     /// Returns the command at `index` in the list matching the draft.
     pub(super) fn matching_command(&self, index: usize) -> Option<&wire::CommandInfo> {
-        self.command_matches
+        self.column
+            .command_matches
             .get(index)
-            .and_then(|at| self.status.commands.get(*at))
+            .and_then(|at| self.column.status.commands.get(*at))
     }
 
     /// Puts the command in the draft, with a space after it if it takes an argument.
@@ -424,7 +427,8 @@ impl<F: Frontend> App<F> {
     /// Returns the session's prompts as the conversation shows them, oldest first, including
     /// those of a resumed session's transcript, whichever window or terminal sent them.
     pub(super) fn prompts(&self) -> Vec<String> {
-        self.chat
+        self.column
+            .chat
             .entries
             .iter()
             .filter_map(|entry| {
@@ -440,20 +444,21 @@ impl<F: Frontend> App<F> {
     /// Tells the composer whether Up has an older prompt to bring, and whether one is shown.
     pub(super) fn show_recall(&mut self) {
         let count = self
+            .column
             .chat
             .entries
             .iter()
             .filter(|entry| matches!(entry.body, Body::User { .. }))
             .count();
-        let recalling = matches!(self.recall, Recall::Recalled { .. });
+        let recalling = matches!(self.column.recall, Recall::Recalled { .. });
         self.view
-            .set_recall(self.recall.has_older(count), recalling);
+            .set_recall(self.column.recall.has_older(count), recalling);
     }
 
     /// Shows the prompt before the one shown, or the newest, keeping the draft to come back to.
     pub(super) fn recall_older(&mut self) {
         let prompts = self.prompts();
-        let mut recall = self.recall.clone();
+        let mut recall = self.column.recall.clone();
         let Some(text) = recall
             .older(prompts.len(), &self.view.draft())
             .and_then(|index| prompts.get(index))
@@ -462,7 +467,7 @@ impl<F: Frontend> App<F> {
         };
         // Put in the draft as an edit is, which makes it the user's own: the step is kept after.
         self.put_draft(text);
-        self.recall = recall;
+        self.column.recall = recall;
         self.show_recall();
         self.view.focus_composer();
     }
@@ -470,14 +475,14 @@ impl<F: Frontend> App<F> {
     /// Shows the prompt after the one shown, or past the newest the draft as it was.
     pub(super) fn recall_newer(&mut self) {
         let prompts = self.prompts();
-        let mut recall = self.recall.clone();
+        let mut recall = self.column.recall.clone();
         let text = match recall.newer(prompts.len()) {
             Some(Recalled::Prompt(index)) => prompts.get(index).cloned().unwrap_or_default(),
             Some(Recalled::Draft(draft)) => draft,
             None => return,
         };
         self.put_draft(&text);
-        self.recall = recall;
+        self.column.recall = recall;
         self.show_recall();
         self.view.focus_composer();
     }

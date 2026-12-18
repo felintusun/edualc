@@ -106,11 +106,18 @@ pub fn message(comments: &[LineComment], cwd: Option<&std::path::Path>) -> Strin
 impl<F: Frontend> App<F> {
     /// Opens the view on the last turn's changes, of the session shown.
     pub(super) fn show_changes(&mut self) {
-        let followed = self.watch.as_ref().map(|watch| watch.session.id.clone());
-        let Some(session) = followed.clone().or_else(|| self.status.session_id.clone()) else {
+        let followed = self
+            .column
+            .watch
+            .as_ref()
+            .map(|watch| watch.session.id.clone());
+        let Some(session) = followed
+            .clone()
+            .or_else(|| self.column.status.session_id.clone())
+        else {
             return;
         };
-        self.changes = Some(ChangesView {
+        self.column.changes = Some(ChangesView {
             session,
             scope: Scope::Turn,
             layout: Layout::Recent,
@@ -125,7 +132,7 @@ impl<F: Frontend> App<F> {
 
     /// Closes the view, so "since you last looked" starts from here.
     pub(super) fn close_changes(&mut self) {
-        if let Some(view) = self.changes.take() {
+        if let Some(view) = self.column.changes.take() {
             self.ask_daemon(
                 Act::ChangesLooked {
                     session: view.session,
@@ -137,7 +144,7 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn choose_changes_scope(&mut self, scope: Scope) {
-        if let Some(view) = self.changes.as_mut() {
+        if let Some(view) = self.column.changes.as_mut() {
             view.scope = scope;
             view.listed = Listed::Reading;
             self.read_changes();
@@ -145,14 +152,14 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn choose_changes_layout(&mut self, layout: Layout) {
-        if let Some(view) = self.changes.as_mut() {
+        if let Some(view) = self.column.changes.as_mut() {
             view.layout = layout;
             self.redraw.changes = true;
         }
     }
 
     fn read_changes(&mut self) {
-        let Some(view) = self.changes.as_ref() else {
+        let Some(view) = self.column.changes.as_ref() else {
             return;
         };
         let read = Read::Changes {
@@ -176,6 +183,7 @@ impl<F: Frontend> App<F> {
         result: Result<ChangeSet, String>,
     ) {
         let Some(view) = self
+            .column
             .changes
             .as_mut()
             .filter(|view| &view.session == session && view.scope == scope)
@@ -218,7 +226,7 @@ impl<F: Frontend> App<F> {
             Some(index) if !unchanged => self.select_changed_file(index),
             Some(_) => {}
             None => {
-                if let Some(view) = self.changes.as_mut() {
+                if let Some(view) = self.column.changes.as_mut() {
                     view.picked = None;
                 }
             }
@@ -227,7 +235,7 @@ impl<F: Frontend> App<F> {
 
     /// Shows the diff of the file at `index` in the list.
     pub(super) fn select_changed_file(&mut self, index: usize) {
-        let Some(view) = self.changes.as_mut() else {
+        let Some(view) = self.column.changes.as_mut() else {
             return;
         };
         let Listed::Read(changes) = &view.listed else {
@@ -268,6 +276,7 @@ impl<F: Frontend> App<F> {
         result: Result<Diff, String>,
     ) {
         let Some(picked) = self
+            .column
             .changes
             .as_mut()
             .filter(|view| &view.session == session)
@@ -285,7 +294,7 @@ impl<F: Frontend> App<F> {
 
     /// Marks the file shown reviewed as it is now, or takes the mark off if it has one.
     pub(super) fn toggle_reviewed(&mut self) {
-        let Some(view) = self.changes.as_mut() else {
+        let Some(view) = self.column.changes.as_mut() else {
             return;
         };
         let (Listed::Read(changes), Some(picked)) = (&mut view.listed, &view.picked) else {
@@ -317,7 +326,7 @@ impl<F: Frontend> App<F> {
 
     /// Returns the line at diff row `row` of the file shown, with its file.
     fn line_at(&self, row: usize) -> Option<(PathBuf, PathBuf, DiffLine)> {
-        let picked = self.changes.as_ref()?.picked.as_ref()?;
+        let picked = self.column.changes.as_ref()?.picked.as_ref()?;
         let Listed::Read(diff) = &picked.diff else {
             return None;
         };
@@ -327,7 +336,7 @@ impl<F: Frontend> App<F> {
 
     pub(super) fn edit_line_comment(&mut self, row: usize) {
         if self.line_at(row).is_some()
-            && let Some(view) = self.changes.as_mut()
+            && let Some(view) = self.column.changes.as_mut()
         {
             view.editing = Some(row);
             self.redraw.changes = true;
@@ -335,7 +344,7 @@ impl<F: Frontend> App<F> {
     }
 
     pub(super) fn cancel_line_comment(&mut self) {
-        if let Some(view) = self.changes.as_mut() {
+        if let Some(view) = self.column.changes.as_mut() {
             view.editing = None;
             self.redraw.changes = true;
         }
@@ -346,17 +355,18 @@ impl<F: Frontend> App<F> {
         let Some((root, path, line)) = self.line_at(row) else {
             return;
         };
-        self.line_comments
+        self.column
+            .line_comments
             .retain(|comment| !comment.on(&root, &path, &line));
         if !text.trim().is_empty() {
-            self.line_comments.push(LineComment {
+            self.column.line_comments.push(LineComment {
                 root,
                 path,
                 line,
                 text: text.to_owned(),
             });
         }
-        if let Some(view) = self.changes.as_mut() {
+        if let Some(view) = self.column.changes.as_mut() {
             view.editing = None;
         }
         self.redraw.changes = true;
@@ -365,22 +375,22 @@ impl<F: Frontend> App<F> {
     /// Sends the comments to the agent as one message, and goes back to the conversation. A
     /// session running in another window can't be sent to, so the comments are kept.
     pub(super) fn send_line_comments(&mut self) {
-        if self.line_comments.is_empty() {
+        if self.column.line_comments.is_empty() {
             return;
         }
-        if self.watch.is_some() {
-            if let Some(view) = self.changes.as_mut() {
+        if self.column.watch.is_some() {
+            if let Some(view) = self.column.changes.as_mut() {
                 view.send_blocked = true;
                 self.redraw.changes = true;
             }
             return;
         }
-        if !self.asks.is_empty() {
-            self.chat.info("Answer the question above first.");
+        if !self.column.asks.is_empty() {
+            self.column.chat.info("Answer the question above first.");
             return;
         }
-        let text = message(&self.line_comments, self.location.cwd());
-        self.line_comments.clear();
+        let text = message(&self.column.line_comments, self.location.cwd());
+        self.column.line_comments.clear();
         self.close_changes();
         self.send(&text);
     }
@@ -388,7 +398,7 @@ impl<F: Frontend> App<F> {
     /// Reads the open view again after a turn of the session shown changed its folder.
     pub(super) fn turn_changed(&mut self) {
         self.redraw.changes = true;
-        if self.changes.is_some() {
+        if self.column.changes.is_some() {
             self.read_changes();
         }
     }
