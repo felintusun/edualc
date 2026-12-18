@@ -55,7 +55,7 @@ zbus = { version = "6", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 # The Anthropic API key, kept in Windows' Credential Manager.
-keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
 # The job an ACP session's adapter runs in, which ends the agent's processes with it, and how
 # it opens other sessions' inboxes and records.
 windows-sys = { version = "0.101", features = [
@@ -83,7 +83,7 @@ windows = { version = "0.101", features = [
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The Anthropic API key, kept in macOS' Keychain.
-keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
 # A window's watches on the files it shows (FSEvents), where Linux has inotify.
 notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 
