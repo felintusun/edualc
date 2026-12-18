@@ -25,22 +25,23 @@ syntect.workspace = true
 two-face.workspace = true
 mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 
-# Slint from the user's fork, its branch `slint/integration-branch`: upstream master (3d391d9,
-# after the 1.19 release) with the pull requests not yet merged, which the branch's
+# Slint from the user's fork, its branch `slint/integration-branch`: upstream master (5efc5ab,
+# 2026-12-11, after the 1.19.1 release) with the pull requests not yet merged, which the branch's
 # `integration.sh` lists, b33p pinning the same branch. Selecting text in a `StyledText`
 # (`selectable`, `has-selection`, `copy()`; slint-ui/slint#13985), which every message, code block
-# and tool output here relies on, is released since 1.19; what keeps Warte on the fork is the
-# rest. Of the pull requests: a text changed is shaped again only where it changed (#14953), so a code block streaming in costs its new lines, not its length. And Warte's own,
-# no pull request (its topic `edualc-text`, from felintusun/slint): a loose Markdown list's text on
-# its bullet's line, `line-height-factor` on `StyledText` again, and a `language` property, with
-# which Japanese and Chinese text sets a quarter em where ideographs meet Latin letters.
-# Go back to crates.io once a release carries them.
+# and tool output here relies on, is released since 1.19, and shaping a text again only where it
+# changed (#14953) is in master; what keeps Warte on the fork is the rest. Accessibility, which
+# master turned off when it moved to winit 0.31, and the branch's `accesskit-xplat` brings back.
+# And Warte's own, no pull request (its topic `edualc-text`, from felintusun/slint): a loose
+# Markdown list's text on its bullet's line, `line-height-factor` on `StyledText` again, and a
+# `language` property, with which Japanese and Chinese text sets a quarter em where ideographs
+# meet Latin letters. Go back to crates.io once a release carries them.
 # Slint draws everything itself (winit and femtovg): the look is Gruvbox, not the desktop's
 # widgets, so Qt would only add a dependency (and, at this revision, garbled italics).
 # Its features differ for the browser demo, below.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # winit's window for what Slint doesn't do: asking for your attention.
-slint = { git = "https://github.com/barafael/slint", rev = "d206fd1d88f7b8b818d0b73ec1356db2a9439173", version = "1.20.0", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-femtovg", "unstable-fontique-012", "unstable-winit-030"] }
+slint = { git = "https://github.com/barafael/slint", rev = "d846ef231b18d2f5ab8b9566365ed616974ffe39", version = "1.20.0", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-femtovg", "unstable-fontique-013", "unstable-winit-031"] }
 tracing-subscriber.workspace = true
 clap.workspace = true
 rfd = "0.18"
@@ -75,7 +76,7 @@ windows = { version = "0.101", features = [
 # The browser demo (`web/`): the window, drawn with WebGL into the page's canvas, with a scripted
 # daemon in place of Claude Code. No accessibility: AccessKit has no backend in a browser here.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-slint = { git = "https://github.com/barafael/slint", rev = "d206fd1d88f7b8b818d0b73ec1356db2a9439173", version = "1.20.0", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "unstable-fontique-012"] }
+slint = { git = "https://github.com/barafael/slint", rev = "d846ef231b18d2f5ab8b9566365ed616974ffe39", version = "1.20.0", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "unstable-fontique-013"] }
 web-time = { version = "1.1", features = ["serde"] }
 warte-core = { workspace = true, features = ["demo"] }
 js-sys = "0.3"
@@ -84,7 +85,7 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 
 [build-dependencies]
-slint-build = { git = "https://github.com/barafael/slint", rev = "d206fd1d88f7b8b818d0b73ec1356db2a9439173", version = "1.20.0" }
+slint-build = { git = "https://github.com/barafael/slint", rev = "d846ef231b18d2f5ab8b9566365ed616974ffe39", version = "1.20.0" }
 # The icons (Lucide), written out for the UI as `@image-url("@lucide/<name>.svg")`.
 lucide-static-svg = "1.72"
 embed-resource.workspace = true

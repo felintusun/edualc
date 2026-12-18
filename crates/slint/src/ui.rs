@@ -922,8 +922,8 @@ impl Frontend for SlintFrontend {
 /// monospace family, which an application maps in Slint's font collection (as its maintainers
 /// advise, slint-ui/slint#12953); fontconfig's monospace is another font.
 fn set_monospace(family: &str) {
-    use slint::fontique_012::fontique::GenericFamily;
-    let mut collection = slint::fontique_012::shared_collection();
+    use slint::fontique_013::fontique::GenericFamily;
+    let mut collection = slint::fontique_013::shared_collection();
     if let Some(id) = collection.family_id(family) {
         collection.set_generic_families(GenericFamily::Monospace, std::iter::once(id));
     }
@@ -944,7 +944,7 @@ fn slint_image(pixels: &Pixels) -> Option<slint::Image> {
 /// you come to it, X11 and Wayland mark it urgent. Nothing while it has the focus.
 #[cfg(not(target_arch = "wasm32"))]
 fn request_attention(window: &slint::Window) {
-    use slint::winit_030::{WinitWindowAccessor as _, winit};
+    use slint::winit_031::{WinitWindowAccessor as _, winit};
     let asked = window.with_winit_window(|shown| {
         if !shown.has_focus() {
             shown.request_user_attention(Some(winit::window::UserAttentionType::Informational));

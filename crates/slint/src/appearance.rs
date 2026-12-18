@@ -1,7 +1,7 @@
 //! How text looks: Fira where it is installed, at the size the desktop sets.
 
 #[cfg(not(target_arch = "wasm32"))]
-use slint::fontique_012::fontique::{Collection, GenericFamily};
+use slint::fontique_013::fontique::{Collection, GenericFamily};
 
 /// The interface's and the code's families, in order of preference.
 const SANS: &[&str] = &["Fira Sans"];
@@ -23,7 +23,7 @@ pub(crate) struct Fonts {
 /// Slint's font collection belongs to the thread that draws: call this there.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn fonts() -> Fonts {
-    let mut collection = slint::fontique_012::shared_collection();
+    let mut collection = slint::fontique_013::shared_collection();
     Fonts {
         sans: pick(&mut collection, SANS, GenericFamily::SansSerif),
         mono: pick(&mut collection, MONO, GenericFamily::Monospace),

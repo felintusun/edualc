@@ -22,7 +22,6 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant, folded into zbus: Slint's accessibility (AT-SPI) stack" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names, folded into zbus: Slint's accessibility (AT-SPI) stack" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive, folded into zbus: Slint's accessibility (AT-SPI) stack" },
-  { id = "RUSTSEC-2026-0441", reason = "pin-utils, unmaintained: Slint's macros block on futures with spin_on" },
   { id = "RUSTSEC-2026-0543", reason = "chrono, unmaintained: Slint's core needs it for its date functions; no feature turns it off" },
   { id = "RUSTSEC-2025-0141", reason = "bincode 1, unmaintained and called complete by its authors: syntect reads its bundled grammars with it" },
   # Inside Dioxus's renderer for the Android app (`dioxus/mobile`, dioxus-desktop), until Dioxus
@@ -86,5 +85,6 @@ highlight = "all"
 unknown-registry = "deny"
 unknown-git = "deny"
 # Slint at a pinned commit of the user's fork, which carries fixes not yet upstream (see
-# crates/slint/Cargo.toml).
-allow-git = ["https://github.com/slint-ui/slint", "https://github.com/barafael/slint"]
+# crates/slint/Cargo.toml), and the glutin that commit's winit 0.31 backend takes from Slint's own
+# fork of it.
+allow-git = ["https://github.com/slint-ui/slint", "https://github.com/barafael/slint", "https://github.com/slint-ui/glutin"]
