@@ -8291,7 +8291,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "present-gen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "i-slint-compiler",
@@ -10723,7 +10723,7 @@ dependencies = [
 
 [[package]]
 name = "testbox-android"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -11772,7 +11772,7 @@ dependencies = [
 
 [[package]]
 name = "warte-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-channel",
  "base64 0.23.1",
@@ -11825,7 +11825,7 @@ dependencies = [
 
 [[package]]
 name = "warte-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-channel",
  "axum",
@@ -11865,7 +11865,7 @@ dependencies = [
 
 [[package]]
 name = "warte-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-channel",
  "base64 0.23.1",
@@ -11898,7 +11898,7 @@ dependencies = [
 
 [[package]]
 name = "warte-speech"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "any-tts",
  "candle-core",
@@ -11921,7 +11921,7 @@ dependencies = [
 
 [[package]]
 name = "warten"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "ashpd",

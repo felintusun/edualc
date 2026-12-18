@@ -1,3 +1,613 @@
 # Changelog
 
 What changed in each release of Warte, newest first.
+
+## 0.2.0 (2026-12-18)
+
+- edualc: a native desktop window for Claude Code
+- Confine the window's D-Bus to filtering proxies
+- Let sessions outlive their window, and check the rules mechanically
+- Let the composer be made taller, and keep settings that don't parse
+- Show question previews, and send notes with the answers
+- Show usage as a popover, and warn in the sidebar when unsandboxed
+- Frame the window's messages with postcard's COBS
+- Paste images, decoded in a process that confines itself first
+- Show a turn at work on the composer's edge, and the sandbox in the sidebar
+- Close the daemon to the user's other processes
+- Give the D-Bus proxies a socket pair to say they're ready on
+- Feed the frame and paste parsers whatever a peer might send
+- Show tables as grids whose cells wrap
+- Let sandboxed sessions be messaged, though they message no one
+- Run ! commands as the terminal does, through Claude Code itself
+- Keep the watcher's second inotify descriptor from the window's children
+- Show the conversation's images: the user's, and those tools returned
+- Read GIF and WebP images too
+- Tell a window that attaches whether a turn runs
+- Let a selection span a message's paragraphs and lists
+- Offer a plain look beside Gruvbox
+- Put the sidebar's hide button in the sidebar
+- Scroll a table sideways rather than cut it off, and show escaped pipes as pipes
+- Breathe a glow on the composer's edge, and keep its bar at its foot
+- Give each session a stable name for other sessions to message it by
+- Make the composer's keys safe with input methods and while Claude works
+- Show a shell command as one before Enter runs it
+- Name the model, plain sandbox words, file names in long paths, zoom keys
+- Put the project and a number in a session's messaging name
+- Give each sandboxed session a Claude Code home of its own
+- Mirror a sandboxed session's record so other sessions can message it
+- Keep the keyboard in reach: Esc right after Enter, focus after a prompt, menu keys
+- Have the daemon read the terminal's trust; keep ~/.claude.json from the window
+- Start the transcript's column at the left
+- Tell a sandboxed Claude about its sandbox
+- Show what runs in the background
+- Keep a folded run's hidden calls out of the transcript's list
+- Tell a sandboxed Claude only what its sandbox holds to
+- Make edualc a heron: its mark, its app icon and its app id
+- Ask Claude's questions one at a time, in at most half the window
+- Name a session pet name first, without "edualc-"
+- Reach every control from the keyboard, Tab within an area, F6 between them
+- Give the heron longer legs and wings, and let it fly
+- Leave a busy session running when going to another, as quitting does
+- Show Claude Code's title for a session, not the name edualc gave its process
+- Copy a sandboxed session's transcript back home as it ends
+- Run a listed command with Enter, put it in with →, and hint what it takes
+- Show the plan only in the usage details, and those in tabs
+- Run a daemon for each protocol beside the others, instead of refusing a window
+- Say when Claude Code retries a request, or has said nothing for a while
+- List what an untrusted folder would run in the question whether to trust it
+- Let the sidebar's heron look back, preen and flap now and then
+- Add a settings page, and the choice of the key that sends
+- Let the sandbox open USB devices and serial ports, per folder
+- Bring a sandboxed session's newer transcript back before resuming it outside
+- Count the subagents a turn waits for in the tasks chip too
+- Center the transcript's column again, wider and with smaller margins
+- Render the system prompt afresh on resume; say in the conversation when it went two ways
+- Set a message with CJK text in the CJK font of its language
+- Say what each running task used, and what it does now
+- Let a session start in an untrusted folder without the folder's settings
+- Read a moved Claude Code folder, and keep its secrets from the window
+- Set the sandbox on the settings page, with the folders it lets Claude into
+- Let a sandboxed session message other sessions, each message as the user allows
+- Turn Remote Control off for sandboxed sessions
+- Peek into a subagent: follow what it does beside the conversation
+- Name the text entries and let the menus open for assistive technology
+- Ask about a message to another session as a message, not as tool input
+- Follow a sandboxed session's transcript into ~/.claude as it is written
+- Keep the tasks popup fitted as tasks end while it is open
+- Keep the icons and the heron out of the accessibility tree
+- List running and earlier sessions apart, in a sidebar one can widen
+- Change the sandbox once Claude is done, not in the middle of a question
+- Keep a running session's place in the list unless it waits for its user
+- Say in the README how the session list reads now
+- Count the subagents of sessions running elsewhere in the sidebar
+- Count a subagent whose transcript reads as written after now
+- Tell the settings page's two Add buttons apart for assistive technology
+- Open the list of what runs from the sidebar's count of agents
+- Let the window start its image decoder wherever edualc is installed
+- Keep what a sandboxed session made of its memory where the user didn't change it
+- Hide the session rows' captions from assistive technology for real
+- Show a turn that failed on its own, keep quiet only about one the user stopped
+- Put the focus where a question is, and name and role what a screen reader meets
+- Let the user send a sandboxed session's messages without being asked
+- Let a sandboxed session answer a session that wrote to it, without asking
+- Name a shown image after where it came from and its size
+- Switch a sandboxed session's messages without asking on the settings page
+- Stopping a turn leaves what runs beside it running, to stop one by one
+- Show a hand by the composer while Claude waits for the user, as elsewhere
+- Show task lists' boxes, keep code's lines whole, and no empty row over plain code
+- Build on Slint from the user's fork, with two StyledText fixes
+- Set a tool card's summary as prose where it is words, not code
+- Keep the permission prompt and the side panel whole in a narrow or zoomed window
+- Set a streamed reply in CJK once its CJK characters arrive
+- Space a CJK message's lines at 1.7 em
+- Keep the sidebar no narrower than its header's buttons
+- Give a narrow composer and permission card room by shortening, not overflowing
+- Keep a session running when left with tasks running in the background
+- Format the followed session's title as rustfmt does
+- Note that a sandboxed session's sign-in lasts only as long as the token it started with
+- Follow a sandboxed session's subagent in the home it writes in
+- Post a sandboxed session's messages in Claude Code's own envelope
+- Show what other sessions write to a session, and title a session they started
+- Don't show a denied tool call's end of turn as a failure
+- Show Claude Code's own SendMessage as a message, not as its input's JSON
+- Set a message to another session as prose in the permission bar
+- Show a call the user denied as denied when a saved session is opened
+- Show a running session's name once when its title is that name
+- Log a failed notification about another session instead of showing it as an error
+- Say a sandboxed session's permission class in the messages it sends
+- Set the transcript as the user chose after the typography research
+- Start a sandboxed session again when the sign-in it started with runs out
+- Say in the README what happens when a sandboxed session's sign-in runs out
+- Let the folder list take keys as it opens, and tell its folders apart
+- Follow a background command's output in the side panel, as an agent's
+- Show a Monitor's card as its command, not as its input's JSON
+- Line the settings' folder lists up with the text of the sandbox's other options
+- Credit CJK prose's 1.75 em to JLReq's range, not to a Digital Agency style
+- Tag CJK text with its language, and set a text in the CJK family only where CJK is its main script
+- Set Markdown's inline code in the code family, as code blocks are
+- Say in the folder list why a path doesn't open, and keep it open to correct it
+- Keep the "Not sandboxed" chip's caption to one line at the sidebar's width
+- Allow the user's Slint fork as a source in cargo deny
+- Read the command line with clap, with --help and --version
+- Build, check and package edualc on GitHub, as niri-center is
+- Say a wrong folder or mode on the command line as clap says the rest
+- Run CI's tests with nothing open but the standard streams
+- Send a prompt given while the folder's trust is read once it is found trusted
+- AUR: edualc 0.1.0's checksum
+- Continue a session from the command line in the folder it was started in
+- AUR: edualc 0.1.0's checksum, for the tag on d7d822b
+- A short README that shows the window, with the details in docs/
+- Keep what only Linux has apart, so the window can also build for a browser
+- A browser demo: the window in a page, with Claude played by a script
+- Keep the conversation still behind what covers it
+- Merge pull request #1 from barafael/fix/overlay-scroll-through
+- Open a session's transcript at its end without the text jumping about
+- Merge pull request #3 from barafael/open-sessions-without-jank
+- Show what ! commands print again, read usage given as null, and tidy the window
+- Show how to sign in, where Claude Code behind a pipe can't
+- Let cargo deny pass pin-utils, unmaintained, until Slint moves past it
+- Run the ast-grep rules on src/, and keep what they find
+- edualc 0.1.1
+- AUR: edualc 0.1.1's checksum, for the tag on 9ecd847
+- Colour code blocks by their language, in the look's colours
+- Merge main into code-highlighting
+- Merge pull request #2 from barafael/code-highlighting
+- Colour the conversation's code off the UI thread
+- Say what the colouring code does, without its measurements
+- Centre the conversation's 70 em column, prose at its left edge
+- Call edualc io.github.felintusun.edualc on the desktop
+- Package with the distributions' own tools, from one Nickel description
+- Run CI and releases in edualc's own images, through just
+- Arch: depend on hicolor-icon-theme, and build no debug package
+- CI: use the images by digest, without registry credentials
+- CI: trust the checkout in the deb and rpm jobs; zizmor's auditor findings
+- Release: run piuparts in the Debian image
+- Packaging: a schema for the package, release dates as facts, fixes from review
+- Justfile groups and argument patterns; one Rust version; ci/images.nu
+- CI: checks from the image, signed tags, attestations, images from main
+- CI: the images with cargo-deny, cargo-audit, zizmor and piuparts, by digest
+- One column for the conversation: code, tables and tool cards as wide as the prose
+- Show code in the browser demo's answer, so the colouring is seen
+- CI: the images built on main, by digest
+- Bump Swatinem/rust-cache from 2.9.2 to 2.9.3 (#8)
+- Bump library/fedora from 43 to 45 in /ci (#7)
+- CI: the images built on main with Fedora 45, by digest
+- agy as a second backend: Gemini sessions through the Agent Client Protocol
+- agy sessions: appends shown as such, ! refused, the window names agy
+- agy's sandbox: its own data writable, its configuration read-only
+- agy gets a data folder of its own per project
+- Up and Down in the composer step through the session's prompts
+- Sandboxed sessions keep their own temporary folder
+- Shut down edualc's daemon from a window
+- Claude sessions run unsandboxed in the user's own home
+- agy runs without Landlock or the keyring proxy
+- The window runs without its own Landlock or D-Bus proxies
+- Settings and window without the sandbox
+- Docs and packaging without the sandbox
+- Version 0.1.0 again, with no release yet
+- Third-party licences for the agy backend's crates
+- Docs in plain language, and up to date
+- agy keeps its data in ~/.gemini, as in a terminal
+- New session menu, pinned prompt, usage-limit wait and API-key sessions
+- Set main's last two commits aside, to port them onto the crates
+- Read Claude Code's files and the settings through the daemon
+- Have the daemon say whether windows can be found
+- Put what the window shows apart from how Slint draws it
+- Repeat the app's ticks without Slint's timers
+- Split Markdown into blocks without asking Slint
+- Split edualc into crates: the shared app, the daemon, the Slint window
+- Colour the conversation's code in the Slint window, off the UI thread
+- Fix the code, not the lints: no local allows but Slint's generated code's three
+- Let the window be the program beside the daemon
+- Package edualcd beside edualc
+- Make the repository's own rules pass on the crates
+- Let no hung program or claude hold up edualcd
+- Watch a transcript through its folder, so a rename over it is seen
+- Fix what review found in the run limit and claude's input
+- Start the app with what the window was started for, and let agy's effects be Eq
+- agy keeps its data in ~/.gemini, as in a terminal
+- New session menu, pinned prompt, usage-limit wait and API-key sessions
+- Slint from the user's fork's integration branch
+- agy's calls of edualc's messaging tools go without asking
+- The sidebar's foot names the session's program at once, and shows Claude's limits only for Claude
+- A dialog for API-key sessions; agy's mode switch and usage told plainly
+- A session attached to shows its own sign-in; the sign-in bar goes with its session
+- The sidebar marks agy and API-key sessions
+- Enter answers Claude's questions to the end; the plan's buttons fit its card
+- Dependencies at their latest releases
+- Drop the dependencies no crate uses
+- Doc references are links rustdoc checks
+- A session working on a turn it started itself runs on when you leave it
+- A session you prompted keeps running when you leave it
+- agy's refused sign-in offers to sign in and try again
+- Passing tests print a dot each, not a line
+- The mode menu lists agy's own modes
+- agy's adapter becomes edualc's ACP adapter, agy its one agent so far
+- opencode runs as the ACP adapter's second agent
+- The wire's types write as well as read, and json! is refused outside tests
+- A quick loop for agents, and the presentation model checked like other generated files
+- The ACP adapter builds tool inputs as types, not with json!
+- What the ACP adapter sends the agent is typed, and its MCP tool's answers too
+- ModeId converts from a string, and a test of how a transcript entry is written
+- The ACP adapter writes the window's and the transcript's lines from the wire's types
+- A prompt that starts with `<` is shown when a session is opened again
+- A turn an agent cuts short, or ends with an answer edualc can't read, ends as failed
+- A turn's result or a request the window can't read no longer hangs the session
+- The trust question lists all a folder's settings set, and says when it can't
+- A window's change to the settings no longer undoes another window's
+- One definition each of the denial sentence, the message envelope and the look
+- `just lint` checks the formatting too
+- A pasted API key and other sessions' tokens are cleared from memory once used
+- Docs and comments say what the code does, and the state's files are the user's alone
+- The daemon's library shows only what edualcd starts as
+- A rule refuses JSON read by key outside tests, the files that still do listed as debt
+- Tests drive the window's App by its events
+- A folder's trust is accepted, or untrusted with what it would run
+- The window's lines can be read back with the window's own types
+- The adapter reads the window's lines as the window's types
+- A tool edualc doesn't know by name shows by its change or kind
+- The adapter reads agents' tool arguments, its inbox and MCP as types
+- The window reads each tool's input as its type
+- The browser demo's Claude reads and writes typed lines
+- An agy session's subagents, swarm and board show as its background tasks
+- agy's board posts, swarm members and questions read as Claude Code's
+- Docs: agy's subagents and swarm, and the formats edualc reads
+- agy's quotas and agy's and opencode's context use
+- The usage details name the program, and leave out what it doesn't count
+- Another session's message to an agy or opencode session waits to be let in
+- The question about an incoming message is made and read in one place
+- A message Claude Code holds is told in the conversation
+- Messages from other sessions come in without asking, unless you choose
+- The presentation model is written by a Rust crate, with Slint's own parser
+- The reworked shell: a start page, project pages and edualc's own top bar
+- The Changes view: what each turn changed, reviewed and commented
+- Turns a session starts itself count; review marks come off; the follow bar wraps
+- Trusting a folder here can trust it for Claude Code too, when you say so
+- agy's questions are asked in the window
+- The licences report lists the crates added; the start page's tests use neutral paths
+- cargo deny lets chrono's unmaintained advisory pass, as Slint's core needs it
+- just run and just try start the window from this checkout, with its daemon built beside it
+- Serve windows over the network too, beside the Unix socket
+- Let an Arc be where an expect with its reason says it is
+- Run edualcd as a user service
+- Keep the token out of what edualcd runs, and judge a line's silence fairly
+- Share with a page what a window needs of the app and of its line
+- Serve edualc's window as a page, from edualcd
+- Package edualcd's page, and check it in CI
+- Bundle the page with the web profile, which dx's release can't
+- An Android app: the page's window, reaching edualcd over the network
+- Keep a line alive while a large message arrives, and let a failed session go
+- Colour code on the colourist thread: newest first, once a frame, old colours kept
+- Slint: the fork's integration branch rebuilt on master after 1.19
+- The page: a start page, a project's page and a session switcher, as the window has
+- just run and just install build edualcd where it is now
+- Fix what review of the app and the page found, and let off nothing AGENTS.md refuses
+- Rust 1.100: Option::map_or_default, and Cargo says which Rust edualc needs
+- UX/UI focus group fixes, integrated with PR #5 (edualc-server, network, Android)
+- New session program popover dialog, updated README and screenshots
+- External agy/opencode sessions, opencode persistence/fork, and Earlier stability
+- ACP protocol, translator, brain transcript, and presenter UX parity
+- Wire ACP parity hookups for commands, fork, replay, and brain step_lines
+- Provider-neutral agent driver boundary, capability gating, and quota header polish
+- Settings you set by hand are in config.toml, and a folder can be removed from the start page
+- The settings are in tabs: Input, Sessions, Account and Daemon
+- edualc says it runs Claude Code, agy and opencode, in a README a tenth as long
+- What any program's session has is named for what it is, not for Claude
+- agy's and opencode's sessions are read where they keep them, and copied nowhere
+- agy's quotas are read again, a limit it has switched off left out
+- edualcd logs where it looked for a transcript it couldn't read
+- opencode starts with a model named on the command line
+- agy's and opencode's tool calls show as the program gives them, not as Claude Code's
+- agy's and opencode's calls end as the program says, with what it printed
+- agy and opencode ask before a call with their own choices, in their words
+- Agents' rules: each program behaves as it does without edualc
+- Rejecting agy's or opencode's call leaves what happens next to the program
+- The rule to remember is offered in Claude Code's own words
+- Claude Code's requests are answered with Yes and No, as its dialog says
+- The daemon's parts each have a module of their own
+- The presenter draws each area of the window in a module of its own
+- The app's work is split by what it is for, each part in a module of its own
+- Modules with children are name.rs beside their folder, never mod.rs
+- The ids every program's sessions use are edualc's own, not Claude Code's
+- Tests carry no doc comments; their names say what they check
+- Module docs say in a line or two what the module is for
+- Agents write comments as the kernel's Rust code and curl do
+- Agents follow the Rust book's rules for docs too
+- Folders no longer open in editors or terminals, and New project runs no git init
+- The window does what its desktop is asked itself; the daemon touches no desktop
+- url and cookie move to their fixed releases
+- Fonts and the text size are asked of the desktop without running programs
+- The page escapes a link's address with pulldown-cmark's own escaping
+- Session ids are read with the uuid crate, and the runtime folder found with dirs
+- A missing home folder is said, not replaced by / or /tmp
+- app.rs's docs say what each item does, in a line where they can
+- wire.rs's docs say what a function returns or makes, in fewer clauses
+- translate.rs's docs start with what each function does
+- ipc.rs's docs say what each message asks or answers
+- An agent's plan that can't be written is dropped with a warning, not sent as null
+- files.rs's docs start with what each function does
+- sessions.rs's docs start with what each function returns or reads
+- external/acp.rs's docs say what each type holds, in plain words
+- chat.rs's docs start with what each method does to the conversation
+- acp.rs's docs start with what each function does
+- settings.rs's docs say what None means, and change gets an Errors section
+- outbox.rs's docs start with what each function does
+- present.rs's docs say what each command makes the window do
+- ui.rs's docs say plainly how code gets its colours
+- The page's transcript docs lose their asides in parentheses
+- provider.rs and socket.rs docs say what each item does, without the asides
+- Two docs that ran past the margin are wrapped and read as sentences
+- presenter.rs's and markdown.rs's docs start with what each function does
+- pairing.rs's and trust.rs's docs start with what each function does
+- snapshots.rs's docs start with what each method does
+- tools.rs's docs start with what each function returns or describes
+- The composer's, tasks' and questions' docs start with what each method does
+- decode.rs's and five app modules' docs start with what each function does
+- The presenter's parts' docs start with what each function shows or writes
+- Seven more core modules' docs start with what each function does
+- Eleven small core modules' docs start with what each function does
+- The rest of core's function docs, the demo aside, start with a verb
+- The daemon's and the adapter's function docs start with a verb
+- The Slint window's function docs start with a verb
+- The page's and the Android app's function docs start with a verb
+- The demo's and present-gen's function docs start with a verb
+- Three inline comments in app/ say why, or go
+- docs/architecture.md is gone; how remote windows are kept safe moves to remote.md
+- Claude Code's folder is found once, and edualcd won't start without one
+- A session listed without a time is shown without one, not as 56 years old
+- sessions.rs is split by program: claude, agy, names, titles
+- files.rs is split: Claude Code's trust, reading for windows, watching
+- agy's brain records are read in acp/brain.rs, not in the daemon's files
+- edualc's own tools are one EdualcTool, no longer three of Claude Code's tool names
+- Each tool's card is a function of its own; describe only chooses
+- translate.rs is split: calls, forms, permissions, usage
+- acp.rs is split: the agents, the session listing, the quotas
+- The adapter's loop reads as a select, with what it hears in Out::heard
+- An answer for edualc's tool that can't be written fails the call, not an empty line
+- The catalog of sessions started elsewhere is a Listing its loop drives
+- A window's watches are Watches over the kernel's folders, tested without timers
+- The watch actor's test fails in 10 s where it would hang
+- An agent whose sessions can't be listed keeps those it listed before
+- THIRD_PARTY_LICENSES.md lists the crates the lockfile holds
+- Claude Code's usage no longer ends the window's line to the daemon
+- A line lost to a message that doesn't parse says what postcard found
+- An opencode session's Changes view shows what its turns changed
+- An ACP agent's words and thoughts reach the window as its own chunks
+- The daemon's log says how each session's process ended
+- The summary /compact leaves folds under "Conversation compacted"
+- A message sent during a turn no longer leaves the session busy for good
+- Losing the daemon no longer ends the session the window shows
+- The toolbar's changes are the last turn's, also when it changed nothing
+- The interface says less: no text that repeats what you see
+- An opened edit card shows the change, not what Claude Code told the model
+- A folded run says when a call in it was denied
+- A plan sent back reads as sent back, also when the session is reopened
+- A call waiting in another window no longer shows as cancelled
+- Gruvbox light's faint text meets WCAG AA on a message bubble
+- The permission bar can take you to the call it asks about
+- A session's row on the project page has a menu: copy its name, open its folder, end it
+- A revised plan's card shows what changed since the last plan
+- Sessions can start other sessions, with hardened peer messaging and folder trust
+- Settings gets text size (zoom) and desktop notifications on or off
+- Settings reads and writes each program's own default model and mode
+- A waiting worktree session is counted once in "need you"
+- Permission prompts are keyboard-navigable with Tab, arrows, and Enter
+- Approve waiting sessions inline from the "need you" popover
+- Keep multi-line commands on one line in the status bar and tool cards
+- Name question tabs by topic when the agent omits headers
+- Show child sessions started via start_session in the tasks chip and peek panel
+- Enforce validated request IDs, approvals, and ID newtypes
+- Show message delivery status and edit or cancel queued ACP prompts
+- Bind inline approvals, spawn rights, and peer inbox identity
+- Bind remote WebSocket auth to protocol and server certificate
+- Changes view can group by folder or list by last touch
+- Keep commit messages terse and omit check logs
+- Add dark/light mode override and more colour themes behind the palette icon
+- Fold older project sessions and add provider cleanup and native delete
+- The "need you" popover's Allow no longer grants an agent's allow-always
+- Stopping an agy or opencode turn keeps the messages you let in
+- The daemon won't delete a session it is running
+- A network line's proof of its token is the hmac crate's HMAC
+- Docs say what the approval digest and start_session's limits guard
+- A folder that can't be resolved is outside the project, not compared as typed
+- Why a program didn't list its models is a typed error, not a string
+- Deleting a session from the project page is one state, not two Options
+- Two program default changes made together both land
+- A program's settings file changes only where the key is
+- A question tab without a header shows the question's first words
+- Fuzz IPC message round-trips and deframer splits with bolero
+- Show live status and provider badges for running ACP sessions
+- Format agy tool arguments in cards and subagent peek steps
+- Stop PeekPanel and SidePanel from snapping back when scrolled up
+- Pin queued follow-ups above the composer and bound approval prompts
+- Highlight Changes diffs off-thread and move Folders/Recent to the left
+- Run on Windows, with Claude Code
+- Link the C runtime into the Windows programs
+- Run the sessions in the window with --standalone
+- Let the scan see the Unix-only test modules as tests
+- Reach the daemon over a named pipe on Windows
+- Keep the sessions you have open on the start page
+- List the running sessions with one look at the processes
+- Pop a session out into a window of its own
+- Make bare web addresses in replies links
+- Pick Claude Code's effort in a menu, and open it with /effort
+- Mark a window whose session waits on you
+- Show notifications as toasts on Windows
+- Name a session with Rename or /rename
+- Offer only the programs that are installed
+- Open a session's folder in your editor
+- Find agy and opencode on Windows
+- Show what edualc finds in Settings → Doctor
+- Give Claude Code sessions Claude in Chrome as the terminal does
+- Don't offer agy and opencode where edualcd can't run them
+- Switch sessions from the title in the top bar
+- Check the Windows build in CI
+- Say what differs on Windows in the docs
+- Rewrite the README plainly, without the feature list
+- Fix session switcher popup, URL trimming, PATH check, and Windows review issues
+- Harden Windows named pipe, file watcher, trust matching, and pop-out connect
+- Update serde_json to 1.0.157
+- Bump library/rust from `7c7d4eb` to `bb875b0` in /ci
+- Test that writing Claude settings keeps key order
+- Name ignored JoinError in Windows pipe accept
+- The desktop draws the window's frame again, without edualc's own buttons
+- A turn stopped by the usage limit goes on by the daemon, with the window closed too
+- Run the local daemon as edualc --daemon for single-binary installs
+- Split edualc-core OS code into per-OS modules
+- Split edualc-host OS code for Linux, Windows, and macOS
+- Split edualc desktop seat and appearance code per OS
+- Add no-linux-under-unix ast-grep rule and macOS CI job
+- Keep Android and wasm32 targets building with per-OS modules
+- Match Claude Code's macOS procStart, pidDomain, and /tmp/cc-socks inboxes
+- Enable notify macos_fsevent feature on macOS
+- Drop global Nushell shell in Justfile and hide CI plumbing
+- Fix Windows CRLF manual test and macOS notify path separator test
+- Add Blue TUI, Amber CRT, and Classic 95 retro themes
+- Add --demo mode to launch the native window with scripted sessions
+- Add opt-in local speech output (TTS) and input (STT) with sandboxed edualc-speech
+- Redesign Settings with sidebar navigation, grouped cards, and animated transitions
+- Add 48 kHz audio prep, engine-scoped Speech settings, and reply-in-language
+- Add opt-in WebGPU model, right-pinned needs-you button, and feature-showcase demo
+- Harden speech sandbox and WebLLM demo, install edualc-speech, and polish Speech
+- Add Markdown review workbench for .md files and agent plans
+- Render Mermaid code blocks as safe vector diagrams with zoomable Lightbox
+- Gate built-in speech model downloads with explicit UI and config.toml
+- Represent reviewed Markdown documents as a flat-arena AST
+- Annotate entire Markdown sections and exact text selections
+- Add Clippy and ast-grep rules for security and invariant regressions
+- Fix Windows enum size lint, third-party licenses, and zip advisories in CI
+- Update dependencies; TLS takes ring from rustls' own features
+- Reach a remote edualcd from the desktop window, also over Bluetooth
+- Keep an edualcd that serves the network or Bluetooth running when idle
+- Pair each device with a single-use join code and give it a token of its own
+- Show Settings' tabs as icons in a narrow window
+- List the paired devices in Settings and forget one
+- Let edualcd tell what it serves besides its own machine's windows
+- Add edualcd tui, or edualcd rat: edualcd and its devices in the terminal
+- Log when edualcd takes windows
+- Let a joined page go on as its device when a spent code is opened
+- Join from a join address put over the open page
+- Fix CI's Windows lint in dictation, and two unmaintained crates
+- Log a device's name as it joins, once, where it is kept
+- Add an Android testbox: the app on an emulator, against an edualcd
+- Write Rust's version only in the CI images' FROM lines
+- List third-party crates without their versions
+- Have Dependabot update the crates and Rust's toolchain
+- Bump rust-toolchain from 1.100.0 to 1.100.1 in the ci-images group (#21)
+- Test the repeat timer by its events, not by sleeping
+- Run CI in the images with Rust 1.100.1
+- Keep candle and tokenizers at the versions any-tts takes
+- Reach Android through wry's jni, not a jni of our own
+- Bump sysinfo from 0.37.2 to 0.40.5 (#25)
+- Copy the page's files with cp -R in the packages (#31)
+- Move to tungstenite 0.29 and tokio-tungstenite 0.29
+- Move to windows 0.101
+- Move to jiff 1.1
+- Move to notify 9
+- Lint and test edualc-speech with the rest
+- Keep JNI's error as Android's refusal gives it, not as text
+- Run agy and opencode on Windows through the ACP adapter
+- Keep what an ACP agent left running when it ends by itself on Windows
+- Describe each program's settings file with one trait
+- Match every program where one program alone does something
+- End an ACP session cleanly when its agent doesn't end by itself
+- Run Cursor's CLI as a fourth program, over ACP
+- Run `just feedback` and `just test` on Windows
+- Don't start an ACP agent the session can't end
+- Keep the files edualcd writes yours alone on Windows
+- Keep the adapter's pipes taking calls, and check them from the tool
+- Post to another session only as its record and pipe say
+- Read a Windows session key that names its start as the record does
+- Ask the programs for their models in your home folder
+- Name every program in start_session's error
+- Hang up a Bluetooth line on Windows as soon as the window lets go
+- Tell you how to start edualcd in your own system's terms
+- Serve windows over Bluetooth from edualcd on Windows
+- Let a Just Works pairing reach edualcd over Bluetooth on Windows
+- Say why edualcd can't serve over Bluetooth on Windows
+- Say edualcd serves Bluetooth only once its service is offered
+- Shut edualcd down only from a window on its own machine
+- Answer a question with Enter on the option the arrow keys are on
+- Design pairing with a short code you can type
+- Pair a device with a short code you can type
+- Tell how to pair with a short code, and what reading spake2 found
+- Pass cargo deny over curve25519-dalek 4's AVX-512 advisory
+- Pass cargo audit over curve25519-dalek 4's AVX-512 advisory
+- Let the Markdown preview and Settings fill the window, or size them by their corner
+- Draft sessions side by side in one window, as niri lays out windows
+- Draft a page for the machines a window pairs with and reaches
+- Let a device reach only the projects this machine worked in
+- Show a paired machine's name in its window and hide what only works locally
+- Keep only what differs from the defaults in config.toml
+- Keep the window's settings on the machine the window runs on
+- Take a change to config.toml in every window at once
+- Start agy and Cursor's CLI only in a trusted folder
+- Let a window give each paired machine colours of its own
+- Show a device only the sessions of the projects it reaches
+- Let one device at a time pair with a short code
+- Tell a device only which programs edualcd's machine has
+- Show what edualcd refused a moment in the top bar
+- Keep the page's own settings in the browser
+- Let edualcd's commands reach a daemon started by edualc
+- Diff a reviewed document only against its own last revision
+- Draw Mermaid diagrams on the colourist's thread
+- Show Mermaid as code in the browser demo instead of crashing
+- Check a Windows tool pipe's clients off the async threads
+- Fail edualc-speech without a data folder instead of using the current one
+- Parse a one-shot recording only after the speech helper is confined
+- Refuse a recording the speech helper can't read rightly
+- Say why a dictation failed instead of ending the speech worker
+- Show what fails on the start page or a project page in the top bar
+- Let the page in a browser open edualcd --demo
+- Keep private files user-only on Windows and zeroize edualcd's TLS key
+- Cap concurrent Bluetooth RFCOMM handshakes before admitting them
+- Verify Unix inbox folder ownership, refuse symlinks, and tighten socket mode
+- Add CSP headers on edualcd HTTP responses and check WebSocket Origin
+- Require bidirectional gitdir links for worktree repository checks
+- Fail closed when edualc-speech runs on an unsupported Linux seccomp arch
+- Guard editor and Finder path arguments against leading dashes
+- Open Markdown and transcript files once without following links on the target
+- Enforce CheckedLaunch invariants by construction before spawning a session
+- Validate TaskId at deserialization so bad names can't be built
+- Add ast-grep rules for path confinement and metadata-to-read TOCTOU
+- Audit Windows and macOS dependency targets in deny.toml
+- Add ast-grep rule tests for path confinement and TOCTOU rules
+- Read agy plan quotas whose window hasn't started yet
+- Pass over a FIFO where a .git, a transcript or .claude.json belongs
+- Let the page's scripts eval under edualcd's content policy
+- Refuse a FIFO named like Markdown without waiting for a writer
+- Rename edualc to Warte
+- Split SubagentTask from TaskId so opaque task ids parse
+- Pin workflows to the published warte-ci image digests
+- Use platform-native absolute paths in admission tests
+- Discover wartend over Bluetooth and dial RFCOMM on Linux
+- Track paired device transport, last seen, and server metadata
+- Add the Machines page for pairing and switching wartends in place
+- Show a Claude badge on Claude Code sessions
+- Fix agy Auto mode startup and update agy ACP to 1.5.32 capabilities
+- Validate Bluetooth pairing names and check BlueZ D-Bus sender
+- Keep a draft that isn't sent while Claude asks something
+- Keep the keyboard focus when a view, card or editor closes
+- Move through menus and lists with the arrow keys
+- Use map_or_default for Windows Bluetooth fallback name
+- Add zip to the Debian CI image
+- Release a Windows zip, with a Scoop manifest for it
+- Make releases with cargo-release and git-cliff
+- Release a Windows installer, built with Inno Setup
+- Add OpenSSL's headers to the Debian CI image
+- Update the Arch image's packages before building the Arch package
+- Bundle wartend for Windows in bash
+- Rebuild the CI images weekly, and pin them with just images-pin
+- Pin the CI images built with zip and OpenSSL's headers
+- Build the Arch package without LTO
+- Build wasm-bindgen for the release's page on Debian 12
+- Fetch every platform's crates for the Arch package
+- Ship a manual page for wartend
+- Let rpmlint know agy's and opencode's names
+- Remove the RUNPATH dx gives wartend
+- Build the Arch package's page with the wasm target
+- Pin the CI images built with patchelf and the wasm target
+- Pin the CI images built on main
+- Give Warte's Windows programs an icon and version metadata
+- Detect running Warte on Windows upgrades and group its taskbar windows
+- Harden the Windows installer, PATH handling, and Inno Setup pinning

@@ -3,7 +3,7 @@
 
 pkgname=warte-git
 _name=warte
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='Native desktop window for coding agents: Claude Code, agy and opencode (main branch)'
 arch=(x86_64 aarch64)
