@@ -14,11 +14,11 @@ targets = [
 ]
 
 [advisories]
-# Unmaintained, with no maintained release to move to: inside Slint at its pinned revision, each
-# goes when Slint moves past it; bincode goes when syntect leaves it. Until then a new advisory
-# still fails the check.
+# Unmaintained, with no maintained release to move to: each goes when the crate that pulls it in
+# (Slint at its pinned revision, winit, syntect) moves past it. Until then a new advisory still
+# fails the check.
 ignore = [
-  { id = "RUSTSEC-2026-0192", reason = "ttf-parser, unmaintained: Slint's winit backend reads fonts with it" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser, unmaintained: winit's Wayland title bars (sctk-adwaita) and mermaid-rs-renderer read fonts with it" },
   { id = "RUSTSEC-2026-0370", reason = "zvariant, folded into zbus: Slint's accessibility (AT-SPI) stack" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names, folded into zbus: Slint's accessibility (AT-SPI) stack" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive, folded into zbus: Slint's accessibility (AT-SPI) stack" },

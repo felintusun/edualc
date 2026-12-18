@@ -1,9 +1,13 @@
-# zip 7.4.0 is pulled in by candle-core 0.10 / any-tts 0.2 in warte-speech.
-# warte-speech only reads SHA-256-verified PyTorch .pth tensors in memory inside a read-only
-# Landlock + seccomp sandbox (never calls extract(), ZipStreamReader, AES, or legacy decoders).
-# Patched versions require zip >= 9.0.5 (major upgrade upstream in candle-core / any-tts).
+# cargo audit reads the whole of Cargo.lock, where cargo deny (deny.toml) looks only at what the
+# workspace builds for its targets; the advisories below are deny.toml's, and the ones only
+# cargo audit reports. Each goes when the crate that pulls it in moves past it. A new advisory
+# still shows.
 [advisories]
 ignore = [
+  # zip 7.4.0 through any-tts 0.2 and candle-core 0.10 in warte-speech. warte-speech only reads
+  # SHA-256-verified PyTorch .pth tensors in memory inside a read-only Landlock + seccomp
+  # sandbox (never calls extract(), ZipStreamReader, AES, or legacy decoders). The fixed zip
+  # 9.0.5 needs any-tts to move to candle-core 0.11.
   "RUSTSEC-2026-0367",
   "RUSTSEC-2026-0368",
   "RUSTSEC-2026-0369",
@@ -12,8 +16,41 @@ ignore = [
   "RUSTSEC-2026-0546",
   "RUSTSEC-2026-0547",
   "RUSTSEC-2026-0548",
-  # curve25519-dalek 4.1.3 via spake2 0.4 (pairing with a short code), until spake2 0.5 on
+  # curve25519-dalek 4.1.3 through spake2 0.4 (pairing with a short code), until spake2 0.5 on
   # curve25519-dalek 5 is released. 4.x picks the faulty AVX-512 backend only when built on
   # nightly; Warte builds on stable, the advisory's workaround.
   "RUSTSEC-2026-0620",
+
+  # Unmaintained, with no maintained release to move to.
+  # ttf-parser: winit's Wayland title bars (sctk-adwaita) and mermaid-rs-renderer read fonts with it.
+  "RUSTSEC-2026-0192",
+  # zvariant, zbus_names, zvariant_derive, folded into zbus 6: zbus 5 in Slint's accessibility
+  # (AT-SPI) stack.
+  "RUSTSEC-2026-0370",
+  "RUSTSEC-2026-0371",
+  "RUSTSEC-2026-0372",
+  # chrono: Slint's core needs it for its date functions, and dioxus-server 0.7 takes it too.
+  "RUSTSEC-2026-0543",
+  # bincode 1: syntect reads its bundled grammars with it. bincode 2 is an optional dependency
+  # of Slint's typed-index-collections that is never turned on.
+  "RUSTSEC-2025-0141",
+  # paste: a proc-macro of gemm, under candle-core 0.10 in warte-speech.
+  "RUSTSEC-2024-0436",
+  # fxhash: the selectors crate in kuchikiki, which wry's Android backend parses HTML with.
+  "RUSTSEC-2025-0057",
+  # proc-macro-error: gtk-rs 0.18's macros, wry's Linux backend, which Warte never builds.
+  "RUSTSEC-2024-0370",
+  # encoding and unsafe-libyaml: lindera 2.3, the Japanese text of any-tts 0.2 in warte-speech.
+  "RUSTSEC-2021-0153",
+  "RUSTSEC-2024-0449",
+
+  # Unsound.
+  # glib 0.18: gtk-rs 0.18, wry's Linux backend, which Warte never builds (dioxus-desktop is
+  # only the Android app's); wry 0.58 is on gtk-rs 0.19, which dioxus-desktop 0.7 doesn't take.
+  "RUSTSEC-2024-0429",
+  # lru 0.16: dioxus-server 0.7's; lru 0.18 comes with Dioxus 0.8, still an alpha.
+  "RUSTSEC-2026-0253",
+  # rand 0.7: phf 0.8's generator, which runs only while building (phf_codegen for selectors,
+  # phf_macros for kana2phone in any-tts), never in a Warte program.
+  "RUSTSEC-2026-0097",
 ]
