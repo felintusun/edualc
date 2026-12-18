@@ -70,7 +70,7 @@ RUN useradd --create-home builder \
 COPY --from=tools /tools/bin/ /usr/local/bin/
 
 # Inno Setup under Wine, for `just package installer` on your machine; CI compiles the installer
-# on Windows, with the runner's Inno Setup, the version installed here.
+# on Windows, with the same pinned Inno Setup version installed here.
 FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS wine
 # Inno Setup is a 32-bit program.
 RUN dpkg --add-architecture i386 \
@@ -80,8 +80,8 @@ RUN dpkg --add-architecture i386 \
 ENV WINEPREFIX=/opt/wine \
     WINEDEBUG=-all
 RUN curl -fsSL -o /tmp/innosetup.exe \
-        https://github.com/jrsoftware/issrc/releases/download/is-6_7_1/innosetup-6.7.1.exe \
-    && echo '4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0  /tmp/innosetup.exe' \
+        https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe \
+    && echo 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  /tmp/innosetup.exe' \
         | sha256sum -c \
     && xvfb-run wine /tmp/innosetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS \
     && wineserver --wait \

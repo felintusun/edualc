@@ -35,3 +35,7 @@ into a draft release, and you publish that.
 You can build the Windows installer from a Windows build in `target/release` with
 `just package installer`. It runs Inno Setup under Wine in a podman container, from the `wine`
 stage of `ci/Containerfile`, which it builds the first time.
+
+The Windows binaries and installer are not yet Authenticode-signed, so SmartScreen warns on
+download. When you add a signing certificate later, sign `warten.exe` and `wartend.exe` before
+packaging, enable `SignedUninstaller=yes`, and configure `SignTool` in `dist/formats.ncl`.

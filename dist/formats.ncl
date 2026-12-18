@@ -326,14 +326,16 @@ let text_element = fun tag text => element tag {} [text] in
   windows =
     let folder_of = fun version => "%{p.name}-%{version}-x86_64-windows" in
     let zip_url = fun version => "%{p.homepage}/releases/download/v%{version}/%{folder_of version}.zip" in
+    let numeric_version = std.array.first (std.string.split "-" p.version) ++ ".0" in
     {
       # The zip's one folder, which it is named after.
       folder = folder_of p.version,
       files = shipped 'Windows,
-      # Inno Setup's script for the installer, run beside the zip's folder (dist/build.nu
-      # installer-source). It installs for you alone, without an administrator, and replaces the
-      # page whole, since its files are named after their contents. The shortcut carries the app
-      # id the window's toasts use; uninstalling removes what the window registered under it.
+      icon = "assets/%{p.app_id}.ico",
+      # Inno Setup's script for the installer, run beside the zip's folder and icon (dist/build.nu
+      # installer-source). It installs for you alone, without an administrator, checks for a
+      # running Warte or wartend via AppMutex, replaces the page's hashed files on upgrade, adds
+      # Start menu / App Paths / optional user PATH entries, and cleans up what the app registered.
       installer =
         m%"
           ; Written from dist/package.ncl by dist/formats.ncl: change those, not this.
@@ -342,6 +344,11 @@ let text_element = fun tag text => element tag {} [text] in
           AppId=%{p.app_id}
           AppName=%{p.title}
           AppVersion=%{p.version}
+          VersionInfoVersion=%{numeric_version}
+          VersionInfoDescription=%{p.title} Setup
+          VersionInfoCompany=%{p.maintainer.name}
+          VersionInfoProductName=%{p.title}
+          VersionInfoProductVersion=%{numeric_version}
           AppPublisher=%{p.maintainer.name}
           AppPublisherURL=%{p.homepage}
           AppSupportURL=%{p.homepage}/issues
@@ -353,31 +360,169 @@ let text_element = fun tag text => element tag {} [text] in
           ArchitecturesAllowed=x64compatible
           ArchitecturesInstallIn64BitMode=x64compatible
           MinVersion=10.0
+          CloseApplications=yes
+          CloseApplicationsFilter=*.exe
+          RestartApplications=no
+          AppMutex=%{p.app_id}.running
+          SetupMutex=%{p.app_id}.setup
+          ; PrivilegesRequired=lowest has no elevation boundary to guard, and inheriting
+          ; RedirectionGuard into postinstall warten.exe breaks user junctions/symlinks for coding
+          ; agents, pnpm, Scoop and OneDrive.
+          RedirectionGuard=no
+          ChangesEnvironment=yes
+          SetupIconFile=%{p.app_id}.ico
           UninstallDisplayName=%{p.title}
-          UninstallDisplayIcon={app}\%{p.program}.exe
-          WizardStyle=modern
+          UninstallDisplayIcon={app}\%{p.program}.exe,0
+          WizardStyle=modern dynamic
           Compression=lzma2/max
           SolidCompression=yes
+          LZMANumBlockThreads=1
           TimeStampsInUTC=yes
           TouchDate=%{newest.date}
           TouchTime=00:00
           OutputDir=out
           OutputBaseFilename=%{folder_of p.version}-setup
 
+          [Tasks]
+          Name: "addtopath"; Description: "Add %{p.title} to your PATH (lets you run %{p.program} and wartend from a terminal)"; GroupDescription: "Command line:"
+
           [InstallDelete]
-          Type: filesandordirs; Name: "{app}\public"
+          Type: filesandordirs; Name: "{app}\public"; Check: HasPreviousWarteInstall
 
           [Files]
-          Source: "%{folder_of p.version}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+          Source: "%{folder_of p.version}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs touch
 
           [Icons]
           Name: "{autoprograms}\%{p.title}"; Filename: "{app}\%{p.program}.exe"; AppUserModelID: "%{p.app_id}"
 
           [Registry]
           Root: HKCU; Subkey: "Software\Classes\AppUserModelId\%{p.app_id}"; Flags: dontcreatekey uninsdeletekey
+          Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\%{p.program}.exe"; ValueType: string; ValueName: ""; ValueData: "{app}\%{p.program}.exe"; Flags: uninsdeletekey
+          Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\%{p.program}.exe"; ValueType: string; ValueName: "Path"; ValueData: "{app}"
+          Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\wartend.exe"; ValueType: string; ValueName: ""; ValueData: "{app}\wartend.exe"; Flags: uninsdeletekey
+          Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\wartend.exe"; ValueType: string; ValueName: "Path"; ValueData: "{app}"
 
           [Run]
           Filename: "{app}\%{p.program}.exe"; Description: "{cm:LaunchProgram,%{p.title}}"; Flags: nowait postinstall skipifsilent
+
+          [Code]
+          const
+            EnvironmentKey = 'Environment';
+
+          function HasPreviousWarteInstall(): Boolean;
+          begin
+            Result := FileExists(ExpandConstant('{app}\%{p.program}.exe'));
+          end;
+
+          function NormalizePathEntry(const S: string): string;
+          begin
+            Result := Trim(S);
+            if Result <> '' then
+              Result := RemoveBackslashUnlessRoot(Result);
+          end;
+
+          function PathContains(const Paths, Target: string): Boolean;
+          var
+            Rest, Entry: string;
+            Sep: Integer;
+          begin
+            Result := False;
+            Rest := Paths;
+            while Rest <> '' do
+            begin
+              Sep := Pos(';', Rest);
+              if Sep > 0 then
+              begin
+                Entry := Copy(Rest, 1, Sep - 1);
+                Delete(Rest, 1, Sep);
+              end
+              else
+              begin
+                Entry := Rest;
+                Rest := '';
+              end;
+              if (Entry <> '') and (CompareText(NormalizePathEntry(Entry), Target) = 0) then
+              begin
+                Result := True;
+                Exit;
+              end;
+            end;
+          end;
+
+          procedure EnvAddPath(const Dir: string);
+          var
+            Paths, Target: string;
+          begin
+            Target := NormalizePathEntry(Dir);
+            if Target = '' then
+              Exit;
+            if not RegQueryStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Paths) then
+              Paths := '';
+            if PathContains(Paths, Target) then
+              Exit;
+            if (Paths <> '') and (Paths[Length(Paths)] <> ';') then
+              Paths := Paths + ';';
+            Paths := Paths + Target;
+            if not RegWriteExpandStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Paths) then
+              Log(Format('Could not add %s to user PATH', [Target]));
+          end;
+
+          procedure EnvRemovePath(const Dir: string);
+          var
+            Paths, Rest, Entry, Rebuilt, Target: string;
+            Sep: Integer;
+            Changed: Boolean;
+          begin
+            Target := NormalizePathEntry(Dir);
+            if Target = '' then
+              Exit;
+            if not RegQueryStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Paths) then
+              Exit;
+            Rest := Paths;
+            Rebuilt := '';
+            Changed := False;
+            while Rest <> '' do
+            begin
+              Sep := Pos(';', Rest);
+              if Sep > 0 then
+              begin
+                Entry := Copy(Rest, 1, Sep - 1);
+                Delete(Rest, 1, Sep);
+              end
+              else
+              begin
+                Entry := Rest;
+                Rest := '';
+              end;
+              if (Entry <> '') and (CompareText(NormalizePathEntry(Entry), Target) = 0) then
+              begin
+                Changed := True;
+              end
+              else if Entry <> '' then
+              begin
+                if Rebuilt <> '' then
+                  Rebuilt := Rebuilt + ';';
+                Rebuilt := Rebuilt + Entry;
+              end;
+            end;
+            if Changed then
+            begin
+              if not RegWriteExpandStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Rebuilt) then
+                Log(Format('Could not remove %s from user PATH', [Target]));
+            end;
+          end;
+
+          procedure CurStepChanged(CurStep: TSetupStep);
+          begin
+            if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then
+              EnvAddPath(ExpandConstant('{app}'));
+          end;
+
+          procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+          begin
+            if CurUninstallStep = usUninstall then
+              EnvRemovePath(ExpandConstant('{app}'));
+          end;
         "%
         ++ "\n",
       # The Scoop manifest of the release in Cargo.toml, once its zip's checksum is in

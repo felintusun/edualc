@@ -425,14 +425,15 @@ def "main zip" []: nothing -> path {
     $out
 }
 
-# Writes what Inno Setup compiles into the Windows installer: the zip's folder and, beside it,
-# the script. ISCC writes the installer into out/ there.
+# Writes what Inno Setup compiles into the Windows installer: the zip's folder, the app icon, and
+# beside them the script. ISCC writes the installer into out/ there.
 def "main installer-source" []: nothing -> path {
     at-root
     let generated = main generate
     let formats = open $"($generated)/formats.json"
     let work = fresh installer
     stage $formats.windows.files $"($work)/($formats.windows.folder)"
+    cp $formats.windows.icon $"($work)/($formats.windows.icon | path basename)"
     $formats.windows.installer | save $"($work)/installer.iss"
     $work
 }
@@ -444,7 +445,7 @@ def "main installer" []: nothing -> path {
     let work = main installer-source
     let image = "localhost/warte-wine"
     ^podman build --quiet --target wine --tag $image --file ci/Containerfile ci | print --stderr
-    (^podman run --rm --volume $"($work):/work" --workdir /work $image
+    (^podman run --rm --volume $"($work):/work:Z" --workdir /work $image
         wine 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Q installer.iss) | print --stderr
     $"($work)/out"
 }

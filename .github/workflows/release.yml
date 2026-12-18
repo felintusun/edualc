@@ -262,8 +262,8 @@ jobs:
           path: installer
           if-no-files-found: error
 
-  # The installer, compiled by the runner's Inno Setup from the zip's files and the script
-  # dist/formats.ncl wrote.
+  # The installer, compiled by the pinned Inno Setup 6.7.4 (same SHA-256 as ci/Containerfile)
+  # from the zip's files, the app icon, and the script dist/formats.ncl wrote.
   installer:
     name: Windows installer
     needs: zip
@@ -281,8 +281,22 @@ jobs:
         working-directory: installer
         run: |
           $ErrorActionPreference = 'Stop'
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q installer.iss
+          $sha256 = 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'
+          $dl = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $innoDir = Join-Path $env:RUNNER_TEMP 'inno'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $dl
+          $got = (Get-FileHash -Path $dl -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($got -ne $sha256) { throw "Inno Setup checksum mismatch: $got" }
+          $install = Start-Process -FilePath $dl -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', "/DIR=$innoDir" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Inno Setup install exited with $($install.ExitCode)" }
+          $iscc = Join-Path $innoDir 'ISCC.exe'
+          & $iscc /Q installer.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE" }
+          & $iscc /Q /Oout2 installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "second ISCC run exited with $LASTEXITCODE" }
+          $first = (Get-FileHash -Path (Get-Item out\*-setup.exe) -Algorithm SHA256).Hash
+          $second = (Get-FileHash -Path (Get-Item out2\*-setup.exe) -Algorithm SHA256).Hash
+          if ($first -ne $second) { throw "installer is not reproducible: $first vs $second" }
           Get-ChildItem out
       - if: github.event_name == 'push'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -294,9 +308,10 @@ jobs:
           path: installer/out/*
           if-no-files-found: error
 
-  # The zip unpacked, and the installer run, silently, for this user; each window is started
-  # without a display, and prints its version and help. Started from a pipe, the window (a GUI
-  # program) is waited for and writes there. Then the installer's uninstaller removes it.
+  # The zip unpacked, and the installer run silently for this user: checks both warten.exe and
+  # wartend.exe (and that neither dynamically links the MSVC runtime), verifies public/, the Start
+  # Menu shortcut, App Paths, and user PATH, tests an in-place upgrade and AppMutex refusal, then
+  # uninstalls and verifies full cleanup.
   windows-smoke:
     name: Install and start on Windows
     needs: [zip, installer]
@@ -312,24 +327,99 @@ jobs:
       - shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          function Start-Window($window) {
+          function Start-Program($program) {
             foreach ($argument in '--version', '--help') {
-              & $window $argument | Write-Output
-              if ($LASTEXITCODE -ne 0) { throw "$window $argument exited with $LASTEXITCODE" }
+              & $program $argument | Write-Output
+              if ($LASTEXITCODE -ne 0) { throw "$program $argument exited with $LASTEXITCODE" }
             }
           }
-          Expand-Archive -Path (Get-Item packages/*.zip) -DestinationPath unpacked
-          Start-Window (Get-Item unpacked/*/warten.exe)
+          function Run-Inno($exe, $logName) {
+            $log = Join-Path $env:RUNNER_TEMP $logName
+            $args = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log"
+            $proc = Start-Process -FilePath $exe -ArgumentList $args -Wait -PassThru
+            if ($proc.ExitCode -ne 0) {
+              if (Test-Path $log) { Get-Content $log }
+              throw "$exe exited with $($proc.ExitCode)"
+            }
+          }
+          function Get-UserPathEntries {
+            $envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+            $raw = if ($envKey) { $envKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } else { '' }
+            @($raw -split ';' | Where-Object { $_ -ne '' })
+          }
 
-          # -Wait waits for the uninstaller's copy of itself too.
-          $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-          $setup = Start-Process -FilePath (Get-Item packages/*-setup.exe) -ArgumentList $quiet -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "the installer exited with $($setup.ExitCode)" }
+          Expand-Archive -Path (Get-Item packages/*.zip) -DestinationPath unpacked
+          Start-Program (Get-Item unpacked/*/warten.exe)
+          Start-Program (Get-Item unpacked/*/wartend.exe)
+
+          $setupExe = (Get-Item packages/*-setup.exe).FullName
           $installed = Join-Path $env:LOCALAPPDATA 'Programs\Warte'
-          Start-Window (Join-Path $installed 'warten.exe')
-          $uninstall = Start-Process -FilePath (Join-Path $installed 'unins000.exe') -ArgumentList $quiet -Wait -PassThru
-          if ($uninstall.ExitCode -ne 0) { throw "the uninstaller exited with $($uninstall.ExitCode)" }
-          if (Test-Path (Join-Path $installed 'warten.exe')) { throw "the uninstaller left warten.exe" }
+          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Warte.lnk'
+          $beforePath = Get-UserPathEntries
+
+          # Fresh silent install.
+          Run-Inno $setupExe 'install.log'
+          Start-Program (Join-Path $installed 'warten.exe')
+          Start-Program (Join-Path $installed 'wartend.exe')
+          if (-not (Test-Path (Join-Path $installed 'public\index.html'))) { throw "installer missed public/index.html" }
+          if (-not (Test-Path $shortcut)) { throw "installer missed Start Menu shortcut" }
+          foreach ($app in 'warten.exe', 'wartend.exe') {
+            $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\$app"
+            if (-not (Test-Path $key)) { throw "installer missed App Paths for $app" }
+          }
+          $afterPath = Get-UserPathEntries
+          if (($afterPath | Where-Object { $_ -ieq $installed }).Count -ne 1) {
+            throw "expected $installed once in user PATH, got: $($afterPath -join ';')"
+          }
+
+          # Verify static MSVC CRT linkage on both binaries (+crt-static in .cargo/config.toml).
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          if (-not $dumpbin) { throw "dumpbin.exe not found" }
+          foreach ($bin in (Join-Path $installed 'warten.exe'), (Join-Path $installed 'wartend.exe')) {
+            $imports = & $dumpbin /dependents $bin
+            if ($imports -match 'VCRUNTIME140|MSVCP140|CONCRT140|ucrtbase|api-ms-win-crt') { throw "$bin dynamically links the Windows C runtime" }
+          }
+
+          # AppMutex must block both a silent upgrade and a silent uninstall while Warte runs.
+          $mutex = [System.Threading.Mutex]::new($false, 'io.github.felintusun.warte.running')
+          try {
+            $blockedLog = Join-Path $env:RUNNER_TEMP 'blocked.log'
+            $blocked = Start-Process -FilePath $setupExe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$blockedLog" -Wait -PassThru
+            if ($blocked.ExitCode -eq 0) { throw "installer ignored AppMutex while Warte was running" }
+            $blockedUninsLog = Join-Path $env:RUNNER_TEMP 'blocked-uninstall.log'
+            $blockedUnins = Start-Process -FilePath (Join-Path $installed 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$blockedUninsLog" -Wait -PassThru
+            if ($blockedUnins.ExitCode -eq 0) { throw "uninstaller ignored AppMutex while Warte was running" }
+          } finally {
+            $mutex.Dispose()
+          }
+
+          # In-place upgrade: prunes stale hashed files in public/ without duplicating user PATH.
+          $stale = Join-Path $installed 'public\stale-from-previous.txt'
+          Set-Content -Path $stale -Value 'stale'
+          Run-Inno $setupExe 'upgrade.log'
+          if (Test-Path $stale) { throw "upgrade left stale file in public/" }
+          if (-not (Test-Path (Join-Path $installed 'public\index.html'))) { throw "upgrade broke public/index.html" }
+          $upgradePath = Get-UserPathEntries
+          if (($upgradePath | Where-Object { $_ -ieq $installed }).Count -ne 1) {
+            throw "upgrade duplicated $installed in user PATH: $($upgradePath -join ';')"
+          }
+
+          # Silent uninstall: removes the install directory, shortcut, App Paths, and PATH entry.
+          Run-Inno (Join-Path $installed 'unins000.exe') 'uninstall.log'
+          if (Test-Path $installed) { throw "the uninstaller left $installed" }
+          if (Test-Path $shortcut) { throw "the uninstaller left $shortcut" }
+          foreach ($app in 'warten.exe', 'wartend.exe') {
+            if (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\$app") {
+              throw "the uninstaller left App Paths for $app"
+            }
+          }
+          $finalPath = Get-UserPathEntries
+          if (($finalPath | Where-Object { $_ -ieq $installed }).Count -ne 0) {
+            throw "the uninstaller left $installed in user PATH"
+          }
+          if (($finalPath -join ';') -ne ($beforePath -join ';')) {
+            throw "user PATH changed unexpectedly: before='$($beforePath -join ';')' after='$($finalPath -join ';')'"
+          }
 
   # The -git PKGBUILD, building this commit, with makepkg; its tests run in ci.yml, on the runner.
   arch:
