@@ -14,8 +14,8 @@ use crate::sessions;
 use crate::settings::{Change, OpenSession};
 
 use super::{
-    ApiKeyKept, App, ClaudeTrustAsk, INITIALIZE, LimitWait, Location, Modes, PoppingOut, Reading,
-    Recall, Redraw, Refresh, Request, SideChat, SignIn, Watch,
+    ApiKeyKept, App, Column, INITIALIZE, Location, PoppingOut, Reading, Redraw, Refresh, Request,
+    SignIn, Watch,
 };
 
 impl<F: Frontend> App<F> {
@@ -206,53 +206,35 @@ impl<F: Frontend> App<F> {
         self.view.focus_composer();
     }
 
+    /// Shows session `id`, or a new one with `id` `None`, in a fresh column: what the column
+    /// held belongs to the session shown before. The process was let go of already.
     pub(super) fn reset_session(
         &mut self,
         id: Option<SessionId>,
         title: Option<String>,
         backend: provider::Backend,
     ) {
+        self.close_markdown_preview();
+        self.forget_watch();
+        let left = std::mem::replace(&mut self.column, Column::new(backend, None));
+        // The model picked is kept for later processes of the same program.
+        self.column.status.model_choice = left.status.model_choice;
+        // The composer is the window's: the images pasted go with its draft.
+        self.column.attached = left.attached;
+        // The command line's prompt waits for the session it continues to be shown.
+        self.column.held_prompt = left.held_prompt;
+        // Claude Code's sign-in is the account's; what failed on it belongs to the session it
+        // was sent in.
+        self.column.status.sign_in = match left.status.sign_in {
+            SignIn::Refused { .. } => SignIn::Refused { failed: None },
+            known @ (SignIn::Unknown | SignIn::SignedIn | SignIn::Asked) => known,
+        };
         self.column.status.session_id = id;
         self.column.status.title = title;
-        self.column.status.backend = backend;
-        // The menu offers the program's own modes at once, not only once its process says.
-        self.column.status.modes = Modes::of(backend);
-        self.column.status.mode_choice = None;
-        self.column.status.effort = None;
-        self.column.status.dynamic_effort_levels = None;
-        self.column.status.effort_choice = None;
-        self.column.status.effort_menu_asked = false;
-        self.column.status.effort_stale = false;
-        // A wait for the limit belongs to the session whose turn it stopped.
-        self.column.status.limit_wait = LimitWait::Idle;
-        // So does its sign-in: one running elsewhere is taken to be on the user's own.
-        self.column.status.sign_in_with = provider::SignInWith::Account;
+        self.column.chat.clear();
         // A session that was to be continued once its sign-in was picked isn't, once another is
         // shown.
         self.choosing_sign_in = None;
-        self.column.status.context_tokens = 0;
-        self.column.status.context_window = 0;
-        self.column.status.cost_usd = 0.0;
-        self.column.status.session_usage = None;
-        self.column.status.context_usage = None;
-        self.column.status.worktree = None;
-        // What it changed, and comments on that, belong to the session shown before; so does a
-        // question about its folder's trust.
-        self.column.status.turn_changed = None;
-        self.column.changes = None;
-        self.close_markdown_preview();
-        self.column.last_reviewed_markdown = None;
-        self.column.claude_trust_ask = ClaudeTrustAsk::Not;
-        self.column.line_comments.clear();
-        self.column.open_runs.clear();
-        self.column.shell_rows.clear();
-        // What failed belongs to the session it was sent in.
-        self.column.last_prompt = None;
-        if let SignIn::Refused { failed } = &mut self.column.status.sign_in {
-            *failed = None;
-        }
-        // Side questions belong to the session they were asked in.
-        self.column.side = SideChat::default();
         self.stop_speaking();
         self.cancel_dictation();
         self.sync_stt_project_topic();
@@ -260,7 +242,6 @@ impl<F: Frontend> App<F> {
         // The project page's filter would hide running sessions from the top bar's list.
         self.session_filter.clear();
         self.redraw.sessions = true;
-        self.column.recall = Recall::Writing;
         self.show_recall();
     }
 
@@ -575,7 +556,6 @@ impl<F: Frontend> App<F> {
         self.reset_session(Some(session.id.clone()), Some(title), session.backend);
         self.column.status.sign_in_with = provider::SignInWith::Account;
         self.load_session(session.id.clone(), session.cwd.clone());
-        self.forget_watch();
         self.column.watch = Some(Watch {
             place: ipc::Place::Session {
                 cwd: session.cwd.clone(),

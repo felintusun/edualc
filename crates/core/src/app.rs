@@ -1476,12 +1476,15 @@ struct Column {
 }
 
 impl Column {
-    fn new(backend: provider::Backend, model: Option<String>) -> Self {
+    fn new(backend: provider::Backend, model_choice: Option<ModelChoice>) -> Self {
         Self {
             chat: Chat::default(),
             status: Status {
                 backend,
-                model_choice: model.map(|model| ModelChoice { backend, model }),
+                model_choice,
+                // The menu offers the program's own modes at once, not only once its process
+                // says.
+                modes: Modes::of(backend),
                 ..Status::default()
             },
             asks: VecDeque::new(),
@@ -1662,7 +1665,7 @@ impl<F: Frontend> App<F> {
         view.set_installed(&available_backends);
         let mut app = Self {
             view,
-            column: Column::new(backend, model),
+            column: Column::new(backend, model.map(|model| ModelChoice { backend, model })),
             images: images::Images::start(events.clone()),
             last_key: Generation::default(),
             events,
@@ -4741,6 +4744,42 @@ mod tests {
                 .is_none()
         );
         assert!(panel.limits_mut(Backend::Opencode).is_none());
+    }
+
+    #[test]
+    fn a_session_opened_keeps_nothing_of_the_one_before_but_the_windows() {
+        let (mut driven, _generation) = started();
+        let before = &mut driven.app.column;
+        before.status.model_choice = Some(ModelChoice {
+            backend: provider::Backend::Claude,
+            model: "sonnet".to_owned(),
+        });
+        before.status.sign_in = SignIn::Refused { failed: None };
+        before.status.context_tokens = 50_000;
+        before.status.commands = vec![wire::CommandInfo {
+            name: "review".into(),
+            description: String::new(),
+            argument_hint: String::new(),
+        }];
+        before.open_runs.insert(3);
+        before.shell_rows.push("ls".to_owned());
+        before.turn_refusal = Some(Refusal::UsageLimit);
+
+        driven
+            .app
+            .new_session(provider::Backend::Claude, provider::SignInWith::Account);
+
+        let after = &driven.app.column;
+        assert_eq!(after.status.context_tokens, 0);
+        assert!(
+            after.status.commands.is_empty(),
+            "the new process says its own"
+        );
+        assert!(after.open_runs.is_empty());
+        assert!(after.shell_rows.is_empty());
+        assert!(after.turn_refusal.is_none());
+        assert_eq!(after.status.chosen_model(), Some("sonnet"));
+        assert_eq!(after.status.sign_in, SignIn::Refused { failed: None });
     }
 
     #[test]
