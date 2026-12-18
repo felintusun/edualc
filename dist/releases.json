@@ -1,7 +1,9 @@
 [
   {
     "version": "0.2.0",
-    "date": "2026-12-18"
+    "date": "2026-12-18",
+    "source_sha256": "ad23d3d66cca1fd3bdb0ceebcdf92ec7ff19a234f571e2dff9a74da7e8c50351",
+    "windows_sha256": "a7ae0f911f340134b7ab04d9dd8964f59fee2ae56336ca6711570a9713dd2a7a"
   },
   {
     "version": "0.1.0",

@@ -1,0 +1,35 @@
+{
+    "architecture": {
+        "64bit": {
+            "extract_dir": "warte-0.2.0-x86_64-windows",
+            "hash": "a7ae0f911f340134b7ab04d9dd8964f59fee2ae56336ca6711570a9713dd2a7a",
+            "url": "https://github.com/felintusun/warte/releases/download/v0.2.0/warte-0.2.0-x86_64-windows.zip"
+        }
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "extract_dir": "warte-$version-x86_64-windows",
+                "url": "https://github.com/felintusun/warte/releases/download/v$version/warte-$version-x86_64-windows.zip"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS"
+        }
+    },
+    "bin": [
+        "warten.exe",
+        "wartend.exe"
+    ],
+    "checkver": "github",
+    "description": "Native desktop window for coding agents: Claude Code, agy and opencode",
+    "homepage": "https://github.com/felintusun/warte",
+    "license": "GPL-3.0-or-later",
+    "shortcuts": [
+        [
+            "warten.exe",
+            "Warte"
+        ]
+    ],
+    "version": "0.2.0"
+}

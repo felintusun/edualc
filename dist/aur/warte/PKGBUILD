@@ -1,30 +1,33 @@
 # Maintainer: Felin Tusun <16455996+felintusun@users.noreply.github.com>
+# Written from dist/package.ncl by dist/formats.ncl: change those, not this.
 
 pkgname=warte
-pkgver=0.1.1
+pkgver=0.2.0
 pkgrel=1
-pkgdesc='Native desktop window for Claude Code, sandboxed with Landlock'
+pkgdesc='Native desktop window for coding agents: Claude Code, agy and opencode'
 arch=(x86_64 aarch64)
 url='https://github.com/felintusun/warte'
-license=(GPL-3.0-or-later)
-# fontconfig is linked; Wayland, xkbcommon and EGL (libglvnd) are opened at start
-depends=(glibc libgcc fontconfig wayland libxkbcommon libglvnd)
-makedepends=(cargo)
+license=('GPL-3.0-or-later')
+# Cargo strips the binary (strip = true), which leaves a debug package nothing to hold.
+# makepkg's LTO would make ring's C objects GCC bitcode, which Rust's linker can't read.
+options=('!debug' '!lto')
+depends=(glibc libgcc fontconfig wayland libxkbcommon libglvnd hicolor-icon-theme)
+makedepends=(cargo rust-wasm dioxus-cli patchelf)
 optdepends=(
-  'claude-code: the Claude Code CLI that Warte runs (or Anthropic installer: claude on the PATH)'
-  'xdg-dbus-proxy: the window'"'"'s filtered D-Bus, for screen readers and the light or dark setting'
   'wl-clipboard: pasting images'
-  'ttf-fira-sans: the interface font (otherwise the desktop'"'"'s sans)'
-  'ttf-fira-code: the code font (otherwise the desktop'"'"'s monospace)'
+  'claude-code: the Claude Code CLI that Warte runs (or Anthropic'\''s installer: claude on the PATH)'
+  'ttf-fira-sans: the interface font (otherwise the desktop'\''s sans)'
+  'ttf-fira-code: the code font (otherwise the desktop'\''s monospace)'
   'noto-fonts-cjk: Japanese, Chinese and Korean text'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('4e398bd98fac95426c90919e14d7a387959f9aab3e385ee022b82939d898cd5b')
+sha256sums=('ad23d3d66cca1fd3bdb0ceebcdf92ec7ff19a234f571e2dff9a74da7e8c50351')
 
 prepare() {
   cd "$pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN=stable
-  cargo fetch --locked --target "$(rustc --print host-tuple)"
+  # Every platform's crates: dx bundle reads `cargo metadata` for all of them.
+  cargo fetch --locked
 }
 
 build() {
@@ -32,19 +35,34 @@ build() {
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release
+  # wartend with its page: the server (release, stripped), and the public/ folder it serves
+  # (the page's wasm, with the `web` profile wasm-bindgen can read)
+  dx bundle --frozen -p warte-server --fullstack @client --platform web --profile web @server --platform server --release
+  cp target/dx/wartend/release/web/server target/release/wartend
+  # dx gives every Linux build a RUNPATH for libraries bundled beside it, and wartend has none.
+  patchelf --remove-rpath target/release/wartend
+  rm -rf target/release/public
+  cp -R target/dx/wartend/release/web/public target/release/public
 }
 
 check() {
   cd "$pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN=stable
   cargo test --frozen
+  cargo test --frozen -p warte-server --features server
 }
 
 package() {
   cd "$pkgname-$pkgver"
-  install -Dm755 target/release/warten -t "$pkgdir/usr/bin"
-  install -Dm644 assets/warte.desktop -t "$pkgdir/usr/share/applications"
-  install -Dm644 assets/warte.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
-  install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname"
-  install -Dm644 THIRD_PARTY_LICENSES.md -t "$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm0755 target/release/warten "$pkgdir"/usr/bin/warten
+  install -Dm0755 target/release/wartend "$pkgdir"/usr/bin/wartend
+  install -Dm0644 assets/wartend.service "$pkgdir"/usr/lib/systemd/user/wartend.service
+  mkdir -p "$pkgdir"/usr/share/warte/public && cp -R target/release/public/. "$pkgdir"/usr/share/warte/public/ && find "$pkgdir"/usr/share/warte/public -type d -exec chmod 0755 {} + && find "$pkgdir"/usr/share/warte/public -type f -exec chmod 0644 {} +
+  install -Dm0644 assets/io.github.felintusun.warte.desktop "$pkgdir"/usr/share/applications/io.github.felintusun.warte.desktop
+  install -Dm0644 assets/io.github.felintusun.warte.svg "$pkgdir"/usr/share/icons/hicolor/scalable/apps/io.github.felintusun.warte.svg
+  install -Dm0644 assets/io.github.felintusun.warte.metainfo.xml "$pkgdir"/usr/share/metainfo/io.github.felintusun.warte.metainfo.xml
+  install -Dm0644 assets/warten.1 "$pkgdir"/usr/share/man/man1/warten.1
+  install -Dm0644 assets/wartend.1 "$pkgdir"/usr/share/man/man1/wartend.1
+  install -Dm0644 README.md "$pkgdir"/usr/share/doc/warte/README.md
+  install -Dm0644 THIRD_PARTY_LICENSES.md "$pkgdir"/usr/share/licenses/warte/THIRD_PARTY_LICENSES.md
 }
