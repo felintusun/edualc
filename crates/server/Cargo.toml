@@ -41,7 +41,7 @@ clap = { workspace = true, optional = true }
 ratatui = { version = "0.30", optional = true, default-features = false, features = ["crossterm"] }
 qrcode = { version = "0.15", optional = true, default-features = false }
 # The page's line to the server: a plain WebSocket, so frames may be as large as messages.
-gloo-net = { version = "0.6", optional = true, default-features = false, features = ["websocket"] }
+gloo-net = { version = "0.8", optional = true, default-features = false, features = ["websocket"] }
 # The page's timers: the prompt's buttons arm a moment after a request shows.
 gloo-timers = { version = "0.4", features = ["futures"], optional = true }
 
