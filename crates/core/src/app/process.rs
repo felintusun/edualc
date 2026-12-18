@@ -3,7 +3,7 @@
 
 use crate::agent::{self, Agent};
 use crate::external::wire::ControlRequest;
-use crate::ipc::{Act, Hosted, Runs, Target, ToDaemon};
+use crate::ipc::{Act, Generation, Hosted, Runs, Target, ToDaemon};
 use crate::link;
 use crate::present::Frontend;
 use crate::provider::{FolderConfiguration, Launch, Resume};
@@ -102,7 +102,6 @@ impl<F: Frontend> App<F> {
         };
         let cwd = cwd.clone();
         self.column.trust_gate = TrustGate::Open;
-        self.column.generation = self.column.generation.next();
         self.log.clear();
         if self.column.status.worktree.is_none() {
             self.read_linked_worktree(cwd.clone(), false);
@@ -117,7 +116,8 @@ impl<F: Frontend> App<F> {
             origin: crate::provider::Origin::User,
             reply_language: self.settings.tts_reply_language(),
         };
-        match Agent::start(&self.link, self.column.generation, launch) {
+        let key = self.next_key();
+        match Agent::start(&self.link, key, launch) {
             Ok(process) => self.column.process = Some(process),
             Err(error) => {
                 self.fail(error.to_string());
@@ -189,10 +189,9 @@ impl<F: Frontend> App<F> {
         self.start(resume);
     }
 
-    /// Drops what the process had under way, as it is gone: nothing it still says is taken,
-    /// and nothing waits for its answers.
+    /// Drops what the process had under way, as it is gone: nothing waits for its answers. What
+    /// it still says isn't taken, as no process holds its key.
     pub(super) fn forget_process(&mut self) {
-        self.column.generation = self.column.generation.next();
         self.column.asks.clear();
         self.column.requests.clear();
         self.column.status.turns.clear();
@@ -250,6 +249,12 @@ impl<F: Frontend> App<F> {
                 self.column.status.backend.program()
             ));
         }
+    }
+
+    /// Returns a key no process of this window had.
+    pub(super) fn next_key(&mut self) -> Generation {
+        self.last_key = self.last_key.next();
+        self.last_key
     }
 
     /// Sends a control request, remembering what it was for. Whether it went out.

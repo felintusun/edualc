@@ -438,8 +438,8 @@ impl<F: Frontend> App<F> {
         self.reset_session(Some(id.clone()), title, backend);
         self.column.status.sign_in_with = hosted.sign_in;
         self.load_session(id.clone(), hosted.cwd.clone());
-        self.column.generation = self.column.generation.next();
-        match Agent::attach(&self.link, self.column.generation, hosted.id) {
+        let key = self.next_key();
+        match Agent::attach(&self.link, key, hosted.id) {
             Ok(process) => self.column.process = Some(process),
             Err(error) => {
                 self.fail(error.to_string());

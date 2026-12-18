@@ -255,6 +255,11 @@ impl Agent {
         }
     }
 
+    /// Returns the window's key for the session, which its output comes under.
+    pub fn key(&self) -> Generation {
+        self.key
+    }
+
     pub fn used(&self) -> bool {
         self.use_ == Use::Used
     }

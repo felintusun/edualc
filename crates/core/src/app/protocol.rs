@@ -15,9 +15,10 @@ use crate::ipc::Generation;
 use crate::present::{Command, Frontend};
 
 impl<F: Frontend> App<F> {
-    /// Takes what process `generation` said; an earlier process's output is dropped.
+    /// Takes what process `generation` said; output of a process the window no longer holds is
+    /// dropped.
     pub(super) fn take(&mut self, generation: Generation, output: Output) {
-        if generation != self.column.generation {
+        if self.column.process.as_ref().map(agent::Agent::key) != Some(generation) {
             return;
         }
         match output {

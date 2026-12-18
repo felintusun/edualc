@@ -1450,7 +1450,6 @@ struct Column {
     asks: VecDeque<Ask>,
     requests: HashMap<RequestId, Request>,
     process: Option<Agent>,
-    generation: Generation,
     /// The slash commands the draft could become, by their place in `status.commands`.
     command_matches: Vec<usize>,
     recall: Recall,
@@ -1512,7 +1511,6 @@ impl Column {
             asks: VecDeque::new(),
             requests: HashMap::new(),
             process: None,
-            generation: Generation::default(),
             command_matches: Vec::new(),
             recall: Recall::Writing,
             attached: Vec::new(),
@@ -1545,6 +1543,9 @@ pub struct App<F: Frontend> {
     events: Sender<Event>,
     /// The session the window shows.
     column: Column,
+    /// The key the window gave its last process. Keys are the window's, not a column's: the
+    /// daemon tells a window's processes apart by them.
+    last_key: Generation,
     location: Location,
     sessions: Vec<SessionInfo>,
     overview: Vec<ProjectOverview>,
@@ -1686,6 +1687,7 @@ impl<F: Frontend> App<F> {
         let mut app = Self {
             view,
             column: Column::new(events.clone(), backend, model),
+            last_key: Generation::default(),
             events,
             location,
             sessions: Vec::new(),
@@ -2992,7 +2994,6 @@ impl<F: Frontend> App<F> {
 
     fn quit(&mut self) {
         self.tick.stop();
-        self.column.generation = self.column.generation.next();
         self.let_go();
         self.view.command(crate::present::Command::Quit);
     }
@@ -3743,7 +3744,13 @@ mod tests {
             steps: 0,
         };
         driven.app.attach(&hosted);
-        let generation = driven.app.column.generation;
+        let generation = driven
+            .app
+            .column
+            .process
+            .as_ref()
+            .map(Agent::key)
+            .expect("a process runs");
         for output in [
             Output::Started {
                 pid: 7,
@@ -6365,7 +6372,13 @@ mod tests {
             }
         )));
 
-        let generation = test.app.column.generation;
+        let generation = test
+            .app
+            .column
+            .process
+            .as_ref()
+            .map(Agent::key)
+            .expect("a process runs");
         test.send(Event::Agent {
             generation,
             output: agent::Output::Event(agent::Event::System(wire::System::Commands {
@@ -7165,8 +7178,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn request_resolved_elsewhere_dismisses_prompt_and_updates_tool_state() {
-        let mut test = TestApp::start(Some(PathBuf::from("/tmp/proj")), Settings::default());
-        let generation = test.app.column.generation;
+        let (mut driven, generation) = started();
         let req_id = RequestId::try_from("req-1".to_owned()).expect("request id");
         let tool_id = crate::ids::ToolUseId::from("tu-1".to_owned());
 
@@ -7175,7 +7187,7 @@ mod tests {
             "content": [{ "type": "tool_use", "id": "tu-1", "name": "Bash", "input": { "command": "cargo test" } }]
         }))
         .expect("assistant message");
-        test.send(Event::Agent {
+        driven.take(Event::Agent {
             generation,
             output: Output::Event(crate::agent::Event::Assistant {
                 message,
@@ -7183,7 +7195,7 @@ mod tests {
                 error: None,
             }),
         });
-        test.send(Event::Agent {
+        driven.take(Event::Agent {
             generation,
             output: Output::Event(crate::agent::Event::ControlRequest {
                 request_id: req_id.clone(),
@@ -7197,18 +7209,18 @@ mod tests {
                 },
             }),
         });
-        assert!(!test.app.column.asks.is_empty());
+        assert!(!driven.app.column.asks.is_empty());
 
         // Another window approved the request: prompt clears and tool transitions to Running.
-        test.send(Event::Agent {
+        driven.take(Event::Agent {
             generation,
             output: Output::Event(crate::agent::Event::RequestResolved {
                 request_id: req_id,
                 allowed: true,
             }),
         });
-        assert!(test.app.column.asks.is_empty());
-        let state = test.app.column.chat.entries.iter().find_map(|entry| {
+        assert!(driven.app.column.asks.is_empty());
+        let state = driven.app.column.chat.entries.iter().find_map(|entry| {
             if let crate::chat::Body::Tool { tool, .. } = &entry.body {
                 Some(tool.state)
             } else {
