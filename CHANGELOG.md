@@ -4,7 +4,7 @@ What changed in each release of Warte, newest first.
 
 ## 0.2.0 (2026-12-18)
 
-- edualc: a native desktop window for Claude Code
+- Warte: a native desktop window for Claude Code
 - Confine the window's D-Bus to filtering proxies
 - Let sessions outlive their window, and check the rules mechanically
 - Let the composer be made taller, and keep settings that don't parse
@@ -42,13 +42,13 @@ What changed in each release of Warte, newest first.
 - Show what runs in the background
 - Keep a folded run's hidden calls out of the transcript's list
 - Tell a sandboxed Claude only what its sandbox holds to
-- Make edualc a heron: its mark, its app icon and its app id
+- Make Warte a heron: its mark, its app icon and its app id
 - Ask Claude's questions one at a time, in at most half the window
-- Name a session pet name first, without "edualc-"
+- Name a session pet name first, without "warte-"
 - Reach every control from the keyboard, Tab within an area, F6 between them
 - Give the heron longer legs and wings, and let it fly
 - Leave a busy session running when going to another, as quitting does
-- Show Claude Code's title for a session, not the name edualc gave its process
+- Show Claude Code's title for a session, not the name Warte gave its process
 - Copy a sandboxed session's transcript back home as it ends
 - Run a listed command with Enter, put it in with →, and hint what it takes
 - Show the plan only in the usage details, and those in tabs
@@ -83,7 +83,7 @@ What changed in each release of Warte, newest first.
 - Count a subagent whose transcript reads as written after now
 - Tell the settings page's two Add buttons apart for assistive technology
 - Open the list of what runs from the sidebar's count of agents
-- Let the window start its image decoder wherever edualc is installed
+- Let the window start its image decoder wherever Warte is installed
 - Keep what a sandboxed session made of its memory where the user didn't change it
 - Hide the session rows' captions from assistive technology for real
 - Show a turn that failed on its own, keep quiet only about one the user stopped
@@ -129,13 +129,13 @@ What changed in each release of Warte, newest first.
 - Keep the "Not sandboxed" chip's caption to one line at the sidebar's width
 - Allow the user's Slint fork as a source in cargo deny
 - Read the command line with clap, with --help and --version
-- Build, check and package edualc on GitHub, as niri-center is
+- Build, check and package Warte on GitHub, as niri-center is
 - Say a wrong folder or mode on the command line as clap says the rest
 - Run CI's tests with nothing open but the standard streams
 - Send a prompt given while the folder's trust is read once it is found trusted
-- AUR: edualc 0.1.0's checksum
+- AUR: Warte 0.1.0's checksum
 - Continue a session from the command line in the folder it was started in
-- AUR: edualc 0.1.0's checksum, for the tag on d7d822b
+- AUR: Warte 0.1.0's checksum, for the tag on d7d822b
 - A short README that shows the window, with the details in docs/
 - Keep what only Linux has apart, so the window can also build for a browser
 - A browser demo: the window in a page, with Claude played by a script
@@ -147,17 +147,17 @@ What changed in each release of Warte, newest first.
 - Show how to sign in, where Claude Code behind a pipe can't
 - Let cargo deny pass pin-utils, unmaintained, until Slint moves past it
 - Run the ast-grep rules on src/, and keep what they find
-- edualc 0.1.1
-- AUR: edualc 0.1.1's checksum, for the tag on 9ecd847
+- Warte 0.1.1
+- AUR: Warte 0.1.1's checksum, for the tag on 9ecd847
 - Colour code blocks by their language, in the look's colours
 - Merge main into code-highlighting
 - Merge pull request #2 from barafael/code-highlighting
 - Colour the conversation's code off the UI thread
 - Say what the colouring code does, without its measurements
 - Centre the conversation's 70 em column, prose at its left edge
-- Call edualc io.github.felintusun.edualc on the desktop
+- Call Warte io.github.felintusun.warte on the desktop
 - Package with the distributions' own tools, from one Nickel description
-- Run CI and releases in edualc's own images, through just
+- Run CI and releases in Warte's own images, through just
 - Arch: depend on hicolor-icon-theme, and build no debug package
 - CI: use the images by digest, without registry credentials
 - CI: trust the checkout in the deb and rpm jobs; zizmor's auditor findings
@@ -178,7 +178,7 @@ What changed in each release of Warte, newest first.
 - agy gets a data folder of its own per project
 - Up and Down in the composer step through the session's prompts
 - Sandboxed sessions keep their own temporary folder
-- Shut down edualc's daemon from a window
+- Shut down Warte's daemon from a window
 - Claude sessions run unsandboxed in the user's own home
 - agy runs without Landlock or the keyring proxy
 - The window runs without its own Landlock or D-Bus proxies
@@ -195,20 +195,20 @@ What changed in each release of Warte, newest first.
 - Put what the window shows apart from how Slint draws it
 - Repeat the app's ticks without Slint's timers
 - Split Markdown into blocks without asking Slint
-- Split edualc into crates: the shared app, the daemon, the Slint window
+- Split Warte into crates: the shared app, the daemon, the Slint window
 - Colour the conversation's code in the Slint window, off the UI thread
 - Fix the code, not the lints: no local allows but Slint's generated code's three
 - Let the window be the program beside the daemon
-- Package edualcd beside edualc
+- Package wartend beside Warte
 - Make the repository's own rules pass on the crates
-- Let no hung program or claude hold up edualcd
+- Let no hung program or claude hold up wartend
 - Watch a transcript through its folder, so a rename over it is seen
 - Fix what review found in the run limit and claude's input
 - Start the app with what the window was started for, and let agy's effects be Eq
 - agy keeps its data in ~/.gemini, as in a terminal
 - New session menu, pinned prompt, usage-limit wait and API-key sessions
 - Slint from the user's fork's integration branch
-- agy's calls of edualc's messaging tools go without asking
+- agy's calls of Warte's messaging tools go without asking
 - The sidebar's foot names the session's program at once, and shows Claude's limits only for Claude
 - A dialog for API-key sessions; agy's mode switch and usage told plainly
 - A session attached to shows its own sign-in; the sign-in bar goes with its session
@@ -222,7 +222,7 @@ What changed in each release of Warte, newest first.
 - agy's refused sign-in offers to sign in and try again
 - Passing tests print a dot each, not a line
 - The mode menu lists agy's own modes
-- agy's adapter becomes edualc's ACP adapter, agy its one agent so far
+- agy's adapter becomes Warte's ACP adapter, agy its one agent so far
 - opencode runs as the ACP adapter's second agent
 - The wire's types write as well as read, and json! is refused outside tests
 - A quick loop for agents, and the presentation model checked like other generated files
@@ -231,7 +231,7 @@ What changed in each release of Warte, newest first.
 - ModeId converts from a string, and a test of how a transcript entry is written
 - The ACP adapter writes the window's and the transcript's lines from the wire's types
 - A prompt that starts with `<` is shown when a session is opened again
-- A turn an agent cuts short, or ends with an answer edualc can't read, ends as failed
+- A turn an agent cuts short, or ends with an answer Warte can't read, ends as failed
 - A turn's result or a request the window can't read no longer hangs the session
 - The trust question lists all a folder's settings set, and says when it can't
 - A window's change to the settings no longer undoes another window's
@@ -239,19 +239,19 @@ What changed in each release of Warte, newest first.
 - `just lint` checks the formatting too
 - A pasted API key and other sessions' tokens are cleared from memory once used
 - Docs and comments say what the code does, and the state's files are the user's alone
-- The daemon's library shows only what edualcd starts as
+- The daemon's library shows only what wartend starts as
 - A rule refuses JSON read by key outside tests, the files that still do listed as debt
 - Tests drive the window's App by its events
 - A folder's trust is accepted, or untrusted with what it would run
 - The window's lines can be read back with the window's own types
 - The adapter reads the window's lines as the window's types
-- A tool edualc doesn't know by name shows by its change or kind
+- A tool Warte doesn't know by name shows by its change or kind
 - The adapter reads agents' tool arguments, its inbox and MCP as types
 - The window reads each tool's input as its type
 - The browser demo's Claude reads and writes typed lines
 - An agy session's subagents, swarm and board show as its background tasks
 - agy's board posts, swarm members and questions read as Claude Code's
-- Docs: agy's subagents and swarm, and the formats edualc reads
+- Docs: agy's subagents and swarm, and the formats Warte reads
 - agy's quotas and agy's and opencode's context use
 - The usage details name the program, and leave out what it doesn't count
 - Another session's message to an agy or opencode session waits to be let in
@@ -259,7 +259,7 @@ What changed in each release of Warte, newest first.
 - A message Claude Code holds is told in the conversation
 - Messages from other sessions come in without asking, unless you choose
 - The presentation model is written by a Rust crate, with Slint's own parser
-- The reworked shell: a start page, project pages and edualc's own top bar
+- The reworked shell: a start page, project pages and Warte's own top bar
 - The Changes view: what each turn changed, reviewed and commented
 - Turns a session starts itself count; review marks come off; the follow bar wraps
 - Trusting a folder here can trust it for Claude Code too, when you say so
@@ -269,21 +269,21 @@ What changed in each release of Warte, newest first.
 - just run and just try start the window from this checkout, with its daemon built beside it
 - Serve windows over the network too, beside the Unix socket
 - Let an Arc be where an expect with its reason says it is
-- Run edualcd as a user service
-- Keep the token out of what edualcd runs, and judge a line's silence fairly
+- Run wartend as a user service
+- Keep the token out of what wartend runs, and judge a line's silence fairly
 - Share with a page what a window needs of the app and of its line
-- Serve edualc's window as a page, from edualcd
-- Package edualcd's page, and check it in CI
+- Serve Warte's window as a page, from wartend
+- Package wartend's page, and check it in CI
 - Bundle the page with the web profile, which dx's release can't
-- An Android app: the page's window, reaching edualcd over the network
+- An Android app: the page's window, reaching wartend over the network
 - Keep a line alive while a large message arrives, and let a failed session go
 - Colour code on the colourist thread: newest first, once a frame, old colours kept
 - Slint: the fork's integration branch rebuilt on master after 1.19
 - The page: a start page, a project's page and a session switcher, as the window has
-- just run and just install build edualcd where it is now
+- just run and just install build wartend where it is now
 - Fix what review of the app and the page found, and let off nothing AGENTS.md refuses
-- Rust 1.100: Option::map_or_default, and Cargo says which Rust edualc needs
-- UX/UI focus group fixes, integrated with PR #5 (edualc-server, network, Android)
+- Rust 1.100: Option::map_or_default, and Cargo says which Rust Warte needs
+- UX/UI focus group fixes, integrated with PR #5 (warte-server, network, Android)
 - New session program popover dialog, updated README and screenshots
 - External agy/opencode sessions, opencode persistence/fork, and Earlier stability
 - ACP protocol, translator, brain transcript, and presenter UX parity
@@ -291,16 +291,16 @@ What changed in each release of Warte, newest first.
 - Provider-neutral agent driver boundary, capability gating, and quota header polish
 - Settings you set by hand are in config.toml, and a folder can be removed from the start page
 - The settings are in tabs: Input, Sessions, Account and Daemon
-- edualc says it runs Claude Code, agy and opencode, in a README a tenth as long
+- Warte says it runs Claude Code, agy and opencode, in a README a tenth as long
 - What any program's session has is named for what it is, not for Claude
 - agy's and opencode's sessions are read where they keep them, and copied nowhere
 - agy's quotas are read again, a limit it has switched off left out
-- edualcd logs where it looked for a transcript it couldn't read
+- wartend logs where it looked for a transcript it couldn't read
 - opencode starts with a model named on the command line
 - agy's and opencode's tool calls show as the program gives them, not as Claude Code's
 - agy's and opencode's calls end as the program says, with what it printed
 - agy and opencode ask before a call with their own choices, in their words
-- Agents' rules: each program behaves as it does without edualc
+- Agents' rules: each program behaves as it does without Warte
 - Rejecting agy's or opencode's call leaves what happens next to the program
 - The rule to remember is offered in Claude Code's own words
 - Claude Code's requests are answered with Yes and No, as its dialog says
@@ -308,7 +308,7 @@ What changed in each release of Warte, newest first.
 - The presenter draws each area of the window in a module of its own
 - The app's work is split by what it is for, each part in a module of its own
 - Modules with children are name.rs beside their folder, never mod.rs
-- The ids every program's sessions use are edualc's own, not Claude Code's
+- The ids every program's sessions use are Warte's own, not Claude Code's
 - Tests carry no doc comments; their names say what they check
 - Module docs say in a line or two what the module is for
 - Agents write comments as the kernel's Rust code and curl do
@@ -353,17 +353,17 @@ What changed in each release of Warte, newest first.
 - The demo's and present-gen's function docs start with a verb
 - Three inline comments in app/ say why, or go
 - docs/architecture.md is gone; how remote windows are kept safe moves to remote.md
-- Claude Code's folder is found once, and edualcd won't start without one
+- Claude Code's folder is found once, and wartend won't start without one
 - A session listed without a time is shown without one, not as 56 years old
 - sessions.rs is split by program: claude, agy, names, titles
 - files.rs is split: Claude Code's trust, reading for windows, watching
 - agy's brain records are read in acp/brain.rs, not in the daemon's files
-- edualc's own tools are one EdualcTool, no longer three of Claude Code's tool names
+- Warte's own tools are one WarteTool, no longer three of Claude Code's tool names
 - Each tool's card is a function of its own; describe only chooses
 - translate.rs is split: calls, forms, permissions, usage
 - acp.rs is split: the agents, the session listing, the quotas
 - The adapter's loop reads as a select, with what it hears in Out::heard
-- An answer for edualc's tool that can't be written fails the call, not an empty line
+- An answer for Warte's tool that can't be written fails the call, not an empty line
 - The catalog of sessions started elsewhere is a Listing its loop drives
 - A window's watches are Watches over the kernel's folders, tested without timers
 - The watch actor's test fails in 10 s where it would hang
@@ -437,9 +437,9 @@ What changed in each release of Warte, newest first.
 - Offer only the programs that are installed
 - Open a session's folder in your editor
 - Find agy and opencode on Windows
-- Show what edualc finds in Settings → Doctor
+- Show what Warte finds in Settings → Doctor
 - Give Claude Code sessions Claude in Chrome as the terminal does
-- Don't offer agy and opencode where edualcd can't run them
+- Don't offer agy and opencode where wartend can't run them
 - Switch sessions from the title in the top bar
 - Check the Windows build in CI
 - Say what differs on Windows in the docs
@@ -450,12 +450,12 @@ What changed in each release of Warte, newest first.
 - Bump library/rust from `7c7d4eb` to `bb875b0` in /ci
 - Test that writing Claude settings keeps key order
 - Name ignored JoinError in Windows pipe accept
-- The desktop draws the window's frame again, without edualc's own buttons
+- The desktop draws the window's frame again, without Warte's own buttons
 - A turn stopped by the usage limit goes on by the daemon, with the window closed too
-- Run the local daemon as edualc --daemon for single-binary installs
-- Split edualc-core OS code into per-OS modules
-- Split edualc-host OS code for Linux, Windows, and macOS
-- Split edualc desktop seat and appearance code per OS
+- Run the local daemon as warte --daemon for single-binary installs
+- Split warte-core OS code into per-OS modules
+- Split warte-host OS code for Linux, Windows, and macOS
+- Split Warte desktop seat and appearance code per OS
 - Add no-linux-under-unix ast-grep rule and macOS CI job
 - Keep Android and wasm32 targets building with per-OS modules
 - Match Claude Code's macOS procStart, pidDomain, and /tmp/cc-socks inboxes
@@ -464,11 +464,11 @@ What changed in each release of Warte, newest first.
 - Fix Windows CRLF manual test and macOS notify path separator test
 - Add Blue TUI, Amber CRT, and Classic 95 retro themes
 - Add --demo mode to launch the native window with scripted sessions
-- Add opt-in local speech output (TTS) and input (STT) with sandboxed edualc-speech
+- Add opt-in local speech output (TTS) and input (STT) with sandboxed warte-speech
 - Redesign Settings with sidebar navigation, grouped cards, and animated transitions
 - Add 48 kHz audio prep, engine-scoped Speech settings, and reply-in-language
 - Add opt-in WebGPU model, right-pinned needs-you button, and feature-showcase demo
-- Harden speech sandbox and WebLLM demo, install edualc-speech, and polish Speech
+- Harden speech sandbox and WebLLM demo, install warte-speech, and polish Speech
 - Add Markdown review workbench for .md files and agent plans
 - Render Mermaid code blocks as safe vector diagrams with zoomable Lightbox
 - Gate built-in speech model downloads with explicit UI and config.toml
@@ -477,19 +477,19 @@ What changed in each release of Warte, newest first.
 - Add Clippy and ast-grep rules for security and invariant regressions
 - Fix Windows enum size lint, third-party licenses, and zip advisories in CI
 - Update dependencies; TLS takes ring from rustls' own features
-- Reach a remote edualcd from the desktop window, also over Bluetooth
-- Keep an edualcd that serves the network or Bluetooth running when idle
+- Reach a remote wartend from the desktop window, also over Bluetooth
+- Keep a wartend that serves the network or Bluetooth running when idle
 - Pair each device with a single-use join code and give it a token of its own
 - Show Settings' tabs as icons in a narrow window
 - List the paired devices in Settings and forget one
-- Let edualcd tell what it serves besides its own machine's windows
-- Add edualcd tui, or edualcd rat: edualcd and its devices in the terminal
-- Log when edualcd takes windows
+- Let wartend tell what it serves besides its own machine's windows
+- Add wartend tui, or wartend rat: wartend and its devices in the terminal
+- Log when wartend takes windows
 - Let a joined page go on as its device when a spent code is opened
 - Join from a join address put over the open page
 - Fix CI's Windows lint in dictation, and two unmaintained crates
 - Log a device's name as it joins, once, where it is kept
-- Add an Android testbox: the app on an emulator, against an edualcd
+- Add an Android testbox: the app on an emulator, against a wartend
 - Write Rust's version only in the CI images' FROM lines
 - List third-party crates without their versions
 - Have Dependabot update the crates and Rust's toolchain
@@ -504,7 +504,7 @@ What changed in each release of Warte, newest first.
 - Move to windows 0.101
 - Move to jiff 1.1
 - Move to notify 9
-- Lint and test edualc-speech with the rest
+- Lint and test warte-speech with the rest
 - Keep JNI's error as Android's refusal gives it, not as text
 - Run agy and opencode on Windows through the ACP adapter
 - Keep what an ACP agent left running when it ends by itself on Windows
@@ -514,19 +514,19 @@ What changed in each release of Warte, newest first.
 - Run Cursor's CLI as a fourth program, over ACP
 - Run `just feedback` and `just test` on Windows
 - Don't start an ACP agent the session can't end
-- Keep the files edualcd writes yours alone on Windows
+- Keep the files wartend writes yours alone on Windows
 - Keep the adapter's pipes taking calls, and check them from the tool
 - Post to another session only as its record and pipe say
 - Read a Windows session key that names its start as the record does
 - Ask the programs for their models in your home folder
 - Name every program in start_session's error
 - Hang up a Bluetooth line on Windows as soon as the window lets go
-- Tell you how to start edualcd in your own system's terms
-- Serve windows over Bluetooth from edualcd on Windows
-- Let a Just Works pairing reach edualcd over Bluetooth on Windows
-- Say why edualcd can't serve over Bluetooth on Windows
-- Say edualcd serves Bluetooth only once its service is offered
-- Shut edualcd down only from a window on its own machine
+- Tell you how to start wartend in your own system's terms
+- Serve windows over Bluetooth from wartend on Windows
+- Let a Just Works pairing reach wartend over Bluetooth on Windows
+- Say why wartend can't serve over Bluetooth on Windows
+- Say wartend serves Bluetooth only once its service is offered
+- Shut wartend down only from a window on its own machine
 - Answer a question with Enter on the option the arrow keys are on
 - Design pairing with a short code you can type
 - Pair a device with a short code you can type
@@ -545,26 +545,26 @@ What changed in each release of Warte, newest first.
 - Let a window give each paired machine colours of its own
 - Show a device only the sessions of the projects it reaches
 - Let one device at a time pair with a short code
-- Tell a device only which programs edualcd's machine has
-- Show what edualcd refused a moment in the top bar
+- Tell a device only which programs wartend's machine has
+- Show what wartend refused a moment in the top bar
 - Keep the page's own settings in the browser
-- Let edualcd's commands reach a daemon started by edualc
+- Let wartend's commands reach a daemon started by Warte
 - Diff a reviewed document only against its own last revision
 - Draw Mermaid diagrams on the colourist's thread
 - Show Mermaid as code in the browser demo instead of crashing
 - Check a Windows tool pipe's clients off the async threads
-- Fail edualc-speech without a data folder instead of using the current one
+- Fail warte-speech without a data folder instead of using the current one
 - Parse a one-shot recording only after the speech helper is confined
 - Refuse a recording the speech helper can't read rightly
 - Say why a dictation failed instead of ending the speech worker
 - Show what fails on the start page or a project page in the top bar
-- Let the page in a browser open edualcd --demo
-- Keep private files user-only on Windows and zeroize edualcd's TLS key
+- Let the page in a browser open wartend --demo
+- Keep private files user-only on Windows and zeroize wartend's TLS key
 - Cap concurrent Bluetooth RFCOMM handshakes before admitting them
 - Verify Unix inbox folder ownership, refuse symlinks, and tighten socket mode
-- Add CSP headers on edualcd HTTP responses and check WebSocket Origin
+- Add CSP headers on wartend HTTP responses and check WebSocket Origin
 - Require bidirectional gitdir links for worktree repository checks
-- Fail closed when edualc-speech runs on an unsupported Linux seccomp arch
+- Fail closed when warte-speech runs on an unsupported Linux seccomp arch
 - Guard editor and Finder path arguments against leading dashes
 - Open Markdown and transcript files once without following links on the target
 - Enforce CheckedLaunch invariants by construction before spawning a session
@@ -574,9 +574,8 @@ What changed in each release of Warte, newest first.
 - Add ast-grep rule tests for path confinement and TOCTOU rules
 - Read agy plan quotas whose window hasn't started yet
 - Pass over a FIFO where a .git, a transcript or .claude.json belongs
-- Let the page's scripts eval under edualcd's content policy
+- Let the page's scripts eval under wartend's content policy
 - Refuse a FIFO named like Markdown without waiting for a writer
-- Rename edualc to Warte
 - Split SubagentTask from TaskId so opaque task ids parse
 - Pin workflows to the published warte-ci image digests
 - Use platform-native absolute paths in admission tests
