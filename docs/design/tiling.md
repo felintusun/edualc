@@ -1,6 +1,6 @@
 # Sessions side by side in one window
 
-Status: draft, for review. Nothing here is built.
+Status: draft, for review. Step 1 is under way.
 
 ## The problem
 
@@ -176,10 +176,20 @@ but each move replays a transcript, and the read-only columns would be thrown aw
 - The row is for systems without a scrolling or tiling window manager; under niri it is opt-in.
 - Changes, plan and the Markdown preview stay in their session's column.
 - The page stays one session at a time.
+- The work starts with the split of `App`, not the read-only row.
+- A window gives its processes keys from one counter, so two columns never share one with the
+  daemon. A column keeps no key but its process's.
+- Each program's plan is the window's: its limits, its name and its `/usage`. A session's own
+  usage and what fills its context are its column's.
+- Opening a session puts a fresh column in place. Only the window's things carry over: the
+  model picked for a program, the composer's pasted images, the command line's prompt and Claude
+  Code's sign-in.
+- While the window has one column, the session's folder stays in the window's location, held
+  once. It moves into the column with step 3, when a column is made for each session it shows.
 
 ## Open questions
 
 - Ctrl+Alt with arrows, or another modifier? Some Linux desktops and graphics drivers take
-  Ctrl+Alt+arrows.
-- Start with the read-only row, or with the split of `App`?
+  Ctrl+Alt+arrows. On Windows, Ctrl+Alt is also AltGr, which some keyboard layouts use to type
+  characters.
 - Is a cap of 10, with columns parked beyond one either side of the view, right?
