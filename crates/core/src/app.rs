@@ -1450,6 +1450,10 @@ struct Column {
     asks: VecDeque<Ask>,
     requests: HashMap<RequestId, Request>,
     process: Option<Agent>,
+    /// The last lines the process wrote to its stderr, to show if it ends.
+    log: VecDeque<String>,
+    /// The request the window last asked your attention for (`Command::RequestAttention`).
+    attention_for: Option<RequestId>,
     /// The slash commands the draft could become, by their place in `status.commands`.
     command_matches: Vec<usize>,
     recall: Recall,
@@ -1511,6 +1515,8 @@ impl Column {
             asks: VecDeque::new(),
             requests: HashMap::new(),
             process: None,
+            log: VecDeque::new(),
+            attention_for: None,
             command_matches: Vec::new(),
             recall: Recall::Writing,
             attached: Vec::new(),
@@ -1550,7 +1556,6 @@ pub struct App<F: Frontend> {
     sessions: Vec<SessionInfo>,
     overview: Vec<ProjectOverview>,
     built_overview: overview::Built,
-    log: VecDeque<String>,
     live: Vec<LiveSession>,
     /// The sessions the daemon runs, which outlive their windows.
     hosted: Vec<Hosted>,
@@ -1568,8 +1573,6 @@ pub struct App<F: Frontend> {
     records: Option<Watched>,
     /// The session the frontend was last told it shows (`Command::SessionShown`).
     told_shown: Option<SessionId>,
-    /// The request the window last asked your attention for (`Command::RequestAttention`).
-    attention_for: Option<RequestId>,
     settings: Settings,
     /// The desktop's text size, in logical pixels, which the zoom scales.
     desktop_text_size: f32,
@@ -1697,7 +1700,6 @@ impl<F: Frontend> App<F> {
                 waiting: Vec::new(),
                 open: Vec::new(),
             },
-            log: VecDeque::new(),
             live: Vec::new(),
             hosted: Vec::new(),
             listing_live: Refresh::Idle,
@@ -1708,7 +1710,6 @@ impl<F: Frontend> App<F> {
             settings_problem,
             records: None,
             told_shown: None,
-            attention_for: None,
             settings,
             desktop_text_size,
             reached,
@@ -2576,10 +2577,10 @@ impl<F: Frontend> App<F> {
         // A question or permission request new at the front waits on you: the window asks for
         // your attention, which it is given at once while you are in it.
         let asking = self.column.asks.front().map(|ask| ask.request.clone());
-        if asking.is_some() && asking != self.attention_for {
+        if asking.is_some() && asking != self.column.attention_for {
             self.view.command(Command::RequestAttention);
         }
-        self.attention_for = asking;
+        self.column.attention_for = asking;
         let changes = self.column.chat.take_changes();
         if changes.contains(&Change::Reset) {
             let shown = self.column.chat.image_keys();

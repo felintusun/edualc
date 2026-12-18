@@ -472,7 +472,7 @@ impl<F: Frontend> App<F> {
                 "{} stopped{how}.",
                 self.column.status.backend.program()
             )];
-            lines.extend(self.log.iter().cloned());
+            lines.extend(self.column.log.iter().cloned());
             lines.push("Sending a message starts it again.".to_owned());
             self.fail(lines.join("\n"));
         }

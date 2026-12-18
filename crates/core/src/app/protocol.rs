@@ -58,9 +58,9 @@ impl<F: Frontend> App<F> {
             }
             Output::Log(line) => {
                 tracing::debug!(target: "claude", "{line}");
-                self.log.push_back(line);
-                if self.log.len() > super::LOG_LINES {
-                    self.log.pop_front();
+                self.column.log.push_back(line);
+                if self.column.log.len() > super::LOG_LINES {
+                    self.column.log.pop_front();
                 }
             }
             Output::Started { pid, turns } => {

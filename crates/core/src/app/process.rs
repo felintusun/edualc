@@ -102,7 +102,7 @@ impl<F: Frontend> App<F> {
         };
         let cwd = cwd.clone();
         self.column.trust_gate = TrustGate::Open;
-        self.log.clear();
+        self.column.log.clear();
         if self.column.status.worktree.is_none() {
             self.read_linked_worktree(cwd.clone(), false);
         }
