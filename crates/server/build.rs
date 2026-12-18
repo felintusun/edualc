@@ -34,6 +34,58 @@ fn main() {
         "/// The Lucide icons the page's code names (`Lucide::<Icon>`), each as its SVG.\n#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub enum Lucide {{\n{variants}}}\n\nimpl Lucide {{\n    /// Its SVG.\n    pub fn svg(self) -> &'static str {{\n        match self {{\n{svgs}        }}\n    }}\n}}\n"
     );
     std::fs::write(out.join("icons.rs"), code).expect("write the icons");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        embed_windows_resources(&manifest, &out);
+    }
+}
+
+/// Embeds the app icon and `VERSIONINFO` resource into `wartend.exe` on Windows.
+fn embed_windows_resources(manifest: &std::path::Path, out: &std::path::Path) {
+    let icon_source = manifest.join("../../assets/io.github.felintusun.warte.ico");
+    println!("cargo:rerun-if-changed={}", icon_source.display());
+    std::fs::copy(&icon_source, out.join("warte.ico")).expect("copy Windows icon");
+
+    let major = std::env::var("CARGO_PKG_VERSION_MAJOR").expect("CARGO_PKG_VERSION_MAJOR");
+    let minor = std::env::var("CARGO_PKG_VERSION_MINOR").expect("CARGO_PKG_VERSION_MINOR");
+    let patch = std::env::var("CARGO_PKG_VERSION_PATCH").expect("CARGO_PKG_VERSION_PATCH");
+    let rc = format!(
+        r#"1 ICON "warte.ico"
+
+1 VERSIONINFO
+FILEVERSION {major},{minor},{patch},0
+PRODUCTVERSION {major},{minor},{patch},0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Felin Tusun"
+            VALUE "FileDescription", "Warte daemon"
+            VALUE "FileVersion", "{major}.{minor}.{patch}.0"
+            VALUE "InternalName", "wartend.exe"
+            VALUE "LegalCopyright", "Copyright 2026 Felin Tusun"
+            VALUE "OriginalFilename", "wartend.exe"
+            VALUE "ProductName", "Warte"
+            VALUE "ProductVersion", "{major}.{minor}.{patch}.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04b0
+    END
+END
+"#
+    );
+    let rc_path = out.join("wartend.rc");
+    std::fs::write(&rc_path, rc).expect("write Windows resource script");
+    embed_resource::compile(&rc_path, embed_resource::NONE)
+        .manifest_required()
+        .expect("compile Windows resources");
 }
 
 /// Reads the text of every Rust source under `folder` into `into`.

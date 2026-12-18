@@ -67,6 +67,8 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 bolero = "0.13"
 # The manual page (assets/warten.1), written by a test from the command line's definition.
 clap_mangen = "0.3"
+# Windows icon and VERSIONINFO resources embedded into warten.exe and wartend.exe.
+embed-resource = "3.0"
 
 # "deny", not "forbid": Slint's generated code allows `unsafe` for itself, which "forbid" refuses.
 [workspace.lints.rust]
