@@ -2,14 +2,10 @@
 
 <img src="assets/io.github.felintusun.warte.svg" alt="" width="72" align="right">
 
-A desktop app for the coding agents Claude Code, Antigravity CLI (agy) and opencode.
+A desktop app for coding agents.
 
-Warte starts the CLI you already have installed, so your login, settings and sessions stay where
-that CLI keeps them. A small daemon keeps sessions running after you close the window.
-
-Before a session starts in a folder, Warte shows what the folder would run (hooks, MCP servers,
-environment variables) and asks whether you trust it. The daemon only listens on the network if
-you tell it to.
+Warte uses the programs you already have installed, so your login, settings and sessions stay
+with them. Sessions keep running after you close the window.
 
 ![A conversation: Claude explains why GPS noise inflates the elevation gain, its edits folded into one line](docs/screenshots/fixed.webp)
 
@@ -17,9 +13,8 @@ There is an [in-browser demo](https://felintusun.github.io/warte/) with a script
 
 ## Install
 
-Linux (Wayland) and Windows are supported. macOS is in
-progress ([#17](https://github.com/felintusun/warte/pull/17)). You need at least one of the three
-CLIs, logged in.
+Linux (Wayland) and Windows are supported. On macOS, Warte builds from source; there is no
+package yet.
 
 There are no releases yet. On Arch, run `makepkg -si` in
 [`dist/aur/warte-git`](dist/aur/warte-git). Otherwise:
@@ -29,10 +24,9 @@ cargo install --locked --git https://github.com/felintusun/warte warten
 ```
 
 To paste images on Linux, install `wl-clipboard`. For remote access from a browser or Android
-phone, install `wartend` too (see [docs/remote.md](docs/remote.md)). On Windows, built from a
-checkout (where `.cargo/config.toml` applies), `warten.exe` needs no Visual C++ runtime.
+phone, install `wartend` too (see [docs/remote.md](docs/remote.md)).
 
-## Use
+## CLI usage
 
 ```sh
 warten [DIR] [PROMPT]
@@ -44,10 +38,14 @@ warten --standalone DIR
 `--standalone` runs the sessions inside the window's process instead of the daemon. Nothing
 listens on a socket or the network, and the sessions end when you close the window.
 
-The config file is `~/.config/warte/config.toml`, or `%APPDATA%\warte\config.toml` on Windows.
-The daemon can also serve the app to a browser or an Android phone, see
-[docs/remote.md](docs/remote.md). [docs/features.md](docs/features.md) describes each feature in
-detail.
+The config file is `~/.config/warte/config.toml` on Linux,
+`~/Library/Application Support/warte/config.toml` on macOS, and `%APPDATA%\warte\config.toml` on
+Windows.
+
+## Features
+
+[docs/features.md](docs/features.md) describes each feature, and [docs/remote.md](docs/remote.md)
+how to reach the daemon from a browser or an Android phone.
 
 ## Limits
 
@@ -57,9 +55,10 @@ detail.
 - opencode doesn't report usage.
 - Slint is built from a fork until the changes Warte needs are released.
 
-## Building
+## Dev and Build
 
-`just run` builds and starts the app and its daemon. Run `just` to see the other recipes.
+`just run` builds and starts the app and its daemon.
+Run `just` to see the other recipes.
 
 ## License
 
