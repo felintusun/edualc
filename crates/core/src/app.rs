@@ -817,8 +817,6 @@ pub struct Status {
     pub effort_stale: bool,
     pub commands: Vec<wire::CommandInfo>,
     pub account: wire::Account,
-    /// The Claude plan's name as last told ("max", "pro"), kept across pages.
-    pub claude_subscription: String,
     pub sign_in: SignIn,
     /// Claude Code's version, as it told at `initialize`.
     pub version: String,
@@ -836,7 +834,10 @@ pub struct Status {
     pub context_tokens: u64,
     pub context_window: u64,
     pub cost_usd: f64,
-    pub limits: PlanLimits,
+    /// What the session used, as its process last answered `/usage`.
+    pub session_usage: Option<wire::SessionUsage>,
+    /// What fills the context, as the process last answered `/context`.
+    pub context_usage: Option<wire::ContextReport>,
     pub limit_wait: LimitWait,
     pub worktree: Option<Worktree>,
     /// What the last turn changed in the folder, from the daemon's snapshots.
@@ -853,36 +854,6 @@ impl Status {
     /// Returns what the session's program supports with its sign-in.
     pub(crate) fn capabilities(&self) -> crate::provider::Capabilities {
         self.backend.capabilities(self.sign_in_with)
-    }
-
-    /// Returns the limits of the plan paying for the session; `None` for an API key or a
-    /// program that reports none.
-    pub(crate) fn plan_limits(&self) -> Option<Limits> {
-        if !self.capabilities().plan_limits {
-            return None;
-        }
-        match self.backend {
-            provider::Backend::Claude => Some(self.limits.claude),
-            provider::Backend::Agy => Some(self.limits.agy),
-            provider::Backend::Opencode | provider::Backend::Cursor => None,
-        }
-    }
-
-    /// Returns where the limits the session's program reports are kept; `None` for a program
-    /// that reports none.
-    pub(crate) fn limits_mut(&mut self) -> Option<&mut Limits> {
-        if !self
-            .backend
-            .capabilities(provider::SignInWith::Account)
-            .plan_limits
-        {
-            return None;
-        }
-        match self.backend {
-            provider::Backend::Claude => Some(&mut self.limits.claude),
-            provider::Backend::Agy => Some(&mut self.limits.agy),
-            provider::Backend::Opencode | provider::Backend::Cursor => None,
-        }
     }
 
     /// Returns the model picked for the session's program; `None` if it was picked for another.
@@ -1020,31 +991,6 @@ pub(crate) enum Refusal {
     UsageLimit,
 }
 
-/// Each plan's limits, kept apart: a Claude Code session's aren't an agy session's.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct PlanLimits {
-    claude: Limits,
-    agy: Limits,
-}
-
-impl PlanLimits {
-    pub(crate) fn for_backend(&self, backend: provider::Backend) -> Option<Limits> {
-        match backend {
-            provider::Backend::Claude => Some(self.claude),
-            provider::Backend::Agy => Some(self.agy),
-            provider::Backend::Opencode | provider::Backend::Cursor => None,
-        }
-    }
-
-    pub(crate) fn mut_for_backend(&mut self, backend: provider::Backend) -> Option<&mut Limits> {
-        match backend {
-            provider::Backend::Claude => Some(&mut self.claude),
-            provider::Backend::Agy => Some(&mut self.agy),
-            provider::Backend::Opencode | provider::Backend::Cursor => None,
-        }
-    }
-}
-
 /// How much of the plan's usage limits is used, as far as the CLI said.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Limits {
@@ -1068,18 +1014,24 @@ impl From<&wire::PlanLimit> for LimitUse {
     }
 }
 
-/// One program's tab in the usage panel.
+/// What the window knows of one program's plan, and its tab in the usage panel. The plan is
+/// the account's, the same for each session of the program.
 #[derive(Debug, Default)]
 pub struct ProviderUsageState {
+    /// The plan's `/usage`, without the session's part, which is the session's own
+    /// ([`Status::session_usage`]).
     pub report: Option<wire::UsageReport>,
-    pub context: Option<wire::ContextReport>,
+    /// How much of the plan's limits is used, as the program last said.
+    pub limits: Limits,
+    /// The plan's name as the program last told it ("max", "pro").
+    pub plan: String,
     /// Answers still owed.
     pub waiting: usize,
     pub error: Option<String>,
     pub available: bool,
 }
 
-/// The usage panel: each program's `/usage`, and `/context` for the session shown.
+/// The usage panel, and what the window knows of each program's plan.
 #[derive(Debug, Default)]
 pub struct UsagePanel {
     pub open: bool,
@@ -1110,6 +1062,28 @@ impl UsagePanel {
             provider::Backend::Opencode => &mut self.opencode,
             provider::Backend::Cursor => &mut self.cursor,
         }
+    }
+
+    /// Returns the limits of the plan paying for a session of `backend` signed in with
+    /// `sign_in`; `None` for an API key or a program that reports none.
+    pub(crate) fn plan_limits(
+        &self,
+        backend: provider::Backend,
+        sign_in: provider::SignInWith,
+    ) -> Option<Limits> {
+        backend
+            .capabilities(sign_in)
+            .plan_limits
+            .then(|| self.for_backend(backend).limits)
+    }
+
+    /// Returns where the limits `backend` reports are kept; `None` for a program that reports
+    /// none.
+    pub(crate) fn limits_mut(&mut self, backend: provider::Backend) -> Option<&mut Limits> {
+        backend
+            .capabilities(provider::SignInWith::Account)
+            .plan_limits
+            .then(|| &mut self.for_backend_mut(backend).limits)
     }
 
     pub fn clear_waiting(&mut self) {
@@ -2638,6 +2612,7 @@ impl<F: Frontend> App<F> {
             self.column.watch.as_ref(),
             worktree.as_ref(),
         );
+        self.view.render_plan_limits(self.plan_limits());
         let choosing = self.choosing_sign_in.as_ref().map(|id| {
             self.sessions
                 .iter()
@@ -4730,32 +4705,42 @@ mod tests {
     }
 
     #[test]
-    fn each_session_shows_its_own_plans_limits() {
+    fn each_program_keeps_its_own_plans_limits() {
+        use provider::{Backend, SignInWith};
         let used = LimitUse {
             used: 0.9,
             resets_at: None,
         };
-        let five_hours = |status: &Status| status.plan_limits().and_then(|limits| limits.five_hour);
-        let mut status = Status::default();
-        if let Some(limits) = status.limits_mut() {
+        let five_hours = |panel: &UsagePanel, backend| {
+            panel
+                .plan_limits(backend, SignInWith::Account)
+                .and_then(|limits| limits.five_hour)
+        };
+        let mut panel = UsagePanel::default();
+        if let Some(limits) = panel.limits_mut(Backend::Claude) {
             limits.five_hour = Some(used);
         }
-        assert!(five_hours(&status).is_some());
-        status.sign_in_with = provider::SignInWith::ApiKey;
-        assert!(status.plan_limits().is_none());
-        status.backend = provider::Backend::Agy;
-        status.sign_in_with = provider::SignInWith::Account;
+        assert!(five_hours(&panel, Backend::Claude).is_some());
         assert!(
-            five_hours(&status).is_none(),
+            panel
+                .plan_limits(Backend::Claude, SignInWith::ApiKey)
+                .is_none(),
+            "an API key pays for the session, not the plan"
+        );
+        assert!(
+            five_hours(&panel, Backend::Agy).is_none(),
             "Claude Code's limits aren't agy's"
         );
-        if let Some(limits) = status.limits_mut() {
+        if let Some(limits) = panel.limits_mut(Backend::Agy) {
             limits.five_hour = Some(used);
         }
-        assert!(five_hours(&status).is_some());
-        status.backend = provider::Backend::Opencode;
-        assert!(status.plan_limits().is_none());
-        assert!(status.limits_mut().is_none());
+        assert!(five_hours(&panel, Backend::Agy).is_some());
+        assert!(
+            panel
+                .plan_limits(Backend::Opencode, SignInWith::Account)
+                .is_none()
+        );
+        assert!(panel.limits_mut(Backend::Opencode).is_none());
     }
 
     #[test]

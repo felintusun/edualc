@@ -530,8 +530,9 @@ impl<F: Frontend> App<F> {
             })
         };
         let windows = &limits.windows;
-        let is_acp = self.column.status.backend.is_acp();
-        let Some(kept) = self.column.status.limits_mut() else {
+        let backend = self.column.status.backend;
+        let is_acp = backend.is_acp();
+        let Some(kept) = self.usage.limits_mut(backend) else {
             return;
         };
         if is_acp {
@@ -695,22 +696,20 @@ impl<F: Frontend> App<F> {
         if !initialized.account.email.is_empty() && self.column.status.sign_in == SignIn::Unknown {
             self.column.status.sign_in = SignIn::SignedIn;
         }
+        let backend = self.column.status.backend;
         if self.column.status.capabilities().plan_limits
             && !initialized.account.subscription_type.is_empty()
         {
-            self.column
-                .status
-                .claude_subscription
+            self.usage
+                .for_backend_mut(backend)
+                .plan
                 .clone_from(&initialized.account.subscription_type);
         }
         self.column.status.account = initialized.account;
         self.column.status.version = initialized.claude_code_version;
         // The plan's limits at once, not only after the first turn reports them; it asks the
         // plan, not the model.
-        let backend = self.column.status.backend;
         if self
-            .column
-            .status
             .plan_limits()
             .is_some_and(|limits| limits.five_hour.is_none())
             && self.request(ControlRequest::GetUsage, Request::Usage(backend))

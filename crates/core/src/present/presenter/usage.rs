@@ -42,16 +42,12 @@ pub(super) fn limit_row(label: &str, limit: LimitUse) -> StatRow {
 }
 
 pub(super) fn usage_tab(backend: Backend, state: &ProviderUsageState, status: &Status) -> UsageTab {
-    let mut sections = vec![limits_section(backend, state.report.as_ref(), status)];
+    let mut sections = vec![limits_section(state)];
     if backend == status.backend {
-        if let Some(session) = state
-            .report
-            .as_ref()
-            .and_then(|report| report.session.as_ref())
-        {
+        if let Some(session) = &status.session_usage {
             sections.push(session_section(session));
         }
-        if let Some(context) = &state.context {
+        if let Some(context) = &status.context_usage {
             sections.push(context_section(context));
         }
     }
@@ -80,12 +76,8 @@ pub(super) fn usage_tab(backend: Backend, state: &ProviderUsageState, status: &S
 
 /// Returns the plan's limits: every one `/usage` lists, or the two the status events carry
 /// until it answers.
-pub(super) fn limits_section(
-    backend: Backend,
-    report: Option<&wire::UsageReport>,
-    status: &Status,
-) -> StatSection {
-    let rows: Vec<StatRow> = match report {
+pub(super) fn limits_section(state: &ProviderUsageState) -> StatSection {
+    let rows: Vec<StatRow> = match &state.report {
         Some(report) if !report.rate_limits.limits.is_empty() => report
             .rate_limits
             .limits
@@ -112,7 +104,7 @@ pub(super) fn limits_section(
             })
             .collect(),
         Some(_) | None => {
-            let limits = status.limits.for_backend(backend).unwrap_or_default();
+            let limits = state.limits;
             [
                 ("Current session", limits.five_hour),
                 ("Current week", limits.seven_day),
@@ -122,11 +114,8 @@ pub(super) fn limits_section(
             .collect()
         }
     };
-    // The plan as Claude Code names it ("max"), its first letter raised: "Max plan".
-    let plan = match backend {
-        Backend::Claude => status.claude_subscription.as_str(),
-        Backend::Agy | Backend::Opencode | Backend::Cursor => "",
-    };
+    // The plan as the program names it ("max"), its first letter raised: "Max plan".
+    let plan = state.plan.as_str();
     let note = plan.chars().next().map_or_else(String::new, |first| {
         let rest = plan.get(first.len_utf8()..).unwrap_or_default();
         format!("{}{rest} plan", first.to_uppercase())

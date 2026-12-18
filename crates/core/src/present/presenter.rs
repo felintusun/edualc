@@ -20,7 +20,8 @@ use super::model::{
 };
 use super::{Appearance, Command, Frontend, Image, Look};
 use crate::app::{
-    Answer, ApiKeyKept, Doing, LimitUse, LimitWait, SideChat, SideView, SignIn, Status, Watch,
+    Answer, ApiKeyKept, Doing, LimitUse, LimitWait, Limits, SideChat, SideView, SignIn, Status,
+    Watch,
 };
 use crate::chat::{Chat, ImageKey};
 use crate::cjk::{CjkLanguage, CjkText, Standing};
@@ -1174,6 +1175,22 @@ impl<F: Frontend> Presenter<F> {
         session.status = crate::tools::first_line(&doing);
     }
 
+    /// Shows the bars of the plan paying for the session; `None` shows none.
+    pub fn render_plan_limits(&mut self, limits: Option<Limits>) {
+        // Unknown shows as nothing (less than 0), not as an empty bar.
+        let used = |limit: Option<LimitUse>| limit.map_or(-1.0, |limit| limit.used);
+        let resets = |limit: Option<LimitUse>| {
+            limit
+                .and_then(|limit| limit.resets_at)
+                .map_or_else(String::new, |at| reset_text(at, false))
+        };
+        let limits = limits.unwrap_or_default();
+        let session = &mut self.session;
+        session.limit_five_hour = used(limits.five_hour);
+        session.limit_five_hour_resets = resets(limits.five_hour);
+        session.limit_seven_day = used(limits.seven_day);
+    }
+
     /// Shows the session's status. `asking` holds what the folder would run while you are asked
     /// to trust it; `asks_claude_trust` asks whether to trust a folder trusted here for Claude
     /// Code too.
@@ -1230,17 +1247,6 @@ impl<F: Frontend> Presenter<F> {
             String::new()
         };
         session.cost = cost;
-        // Unknown shows as nothing (less than 0), not as an empty bar.
-        let used = |limit: Option<LimitUse>| limit.map_or(-1.0, |limit| limit.used);
-        let resets = |limit: Option<LimitUse>| {
-            limit
-                .and_then(|limit| limit.resets_at)
-                .map_or_else(String::new, |at| reset_text(at, false))
-        };
-        let limits = status.plan_limits().unwrap_or_default();
-        session.limit_five_hour = used(limits.five_hour);
-        session.limit_five_hour_resets = resets(limits.five_hour);
-        session.limit_seven_day = used(limits.seven_day);
         // What stands where the bars would, without any.
         status
             .backend

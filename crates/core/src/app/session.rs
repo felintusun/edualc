@@ -233,6 +233,8 @@ impl<F: Frontend> App<F> {
         self.column.status.context_tokens = 0;
         self.column.status.context_window = 0;
         self.column.status.cost_usd = 0.0;
+        self.column.status.session_usage = None;
+        self.column.status.context_usage = None;
         self.column.status.worktree = None;
         // What it changed, and comments on that, belong to the session shown before; so does a
         // question about its folder's trust.

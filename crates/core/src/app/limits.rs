@@ -112,7 +112,7 @@ impl<F: Frontend> App<F> {
     /// Sets the timer for the next time one of the bars' limits starts over.
     pub(super) fn set_limit_reset(&mut self) {
         let now = Timestamp::now();
-        let limits = self.column.status.plan_limits().unwrap_or_default();
+        let limits = self.plan_limits().unwrap_or_default();
         let next = [limits.five_hour, limits.seven_day]
             .into_iter()
             .flatten()

@@ -5,13 +5,20 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{App, LimitUse, Reading, Request};
+use super::{App, LimitUse, Limits, Reading, Request};
 use crate::external::wire::{ContextReport, ControlRequest, LimitKind, UsageReport};
 use crate::ipc::{ProviderUsage, Read};
 use crate::present::Frontend;
 use crate::provider::Backend;
 
 impl<F: Frontend> App<F> {
+    /// Returns the limits of the plan paying for the session shown; `None` for an API key or a
+    /// program that reports none.
+    pub(super) fn plan_limits(&self) -> Option<Limits> {
+        let status = &self.column.status;
+        self.usage.plan_limits(status.backend, status.sign_in_with)
+    }
+
     pub(super) fn show_usage(&mut self) {
         if !self.usage.open {
             self.usage.active_backend = self.column.status.backend;
@@ -105,9 +112,12 @@ impl<F: Frontend> App<F> {
         }
     }
 
+    /// Takes the session's process's `/usage`: the plan's part is the program's, the rest the
+    /// session's.
     pub(super) fn usage_answered(&mut self, backend: Backend, outcome: Result<Value, String>) {
-        let report = self.usage_answer::<UsageReport>(backend, outcome);
-        if let Some(report) = &report {
+        let mut report = self.usage_answer::<UsageReport>(backend, outcome);
+        if let Some(report) = &mut report {
+            self.column.status.session_usage = report.session.take();
             self.take_plan_limits_for(backend, report);
         }
         if backend == self.column.status.backend {
@@ -120,7 +130,7 @@ impl<F: Frontend> App<F> {
 
     pub(super) fn context_answered(&mut self, backend: Backend, outcome: Result<Value, String>) {
         if let Some(report) = self.usage_answer::<ContextReport>(backend, outcome) {
-            self.usage.for_backend_mut(backend).context = Some(report);
+            self.column.status.context_usage = Some(report);
         }
     }
 
@@ -135,7 +145,9 @@ impl<F: Frontend> App<F> {
             ProviderUsage::Available { report, note } => {
                 state.available = true;
                 state.error = note;
-                if let Some(report) = report.into_iter().next() {
+                if let Some(mut report) = report.into_iter().next() {
+                    // The daemon asked a process of its own, whose session is none of ours.
+                    report.session = None;
                     self.take_plan_limits_for(backend, &report);
                     if backend == self.column.status.backend {
                         self.limits_reported(Some(&report));
@@ -166,11 +178,11 @@ impl<F: Frontend> App<F> {
         }
     }
 
-    /// Sets the session's quota bars, five hours and a week for the model in use, from the
-    /// fuller answer. A bar the answer leaves out is cleared, as for a model with a weekly
-    /// limit alone, such as Argon.
+    /// Sets the plan's quota bars, five hours and a week for the model in use, from the fuller
+    /// answer. A bar the answer leaves out is cleared, as for a model with a weekly limit
+    /// alone, such as Argon.
     fn take_plan_limits_for(&mut self, backend: Backend, report: &UsageReport) {
-        let Some(kept) = self.column.status.limits.mut_for_backend(backend) else {
+        let Some(kept) = self.usage.limits_mut(backend) else {
             return;
         };
         if report.rate_limits.limits.is_empty() {
