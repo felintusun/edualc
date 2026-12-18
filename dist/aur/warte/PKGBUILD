@@ -2,7 +2,7 @@
 # Written from dist/package.ncl by dist/formats.ncl: change those, not this.
 
 pkgname=warte
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
 pkgdesc='Native desktop window for coding agents: Claude Code, agy and opencode'
 arch=(x86_64 aarch64)
@@ -21,7 +21,7 @@ optdepends=(
   'noto-fonts-cjk: Japanese, Chinese and Korean text'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('ad23d3d66cca1fd3bdb0ceebcdf92ec7ff19a234f571e2dff9a74da7e8c50351')
+sha256sums=('50320a9bec1f05f47e4f68671bda95de3354875e56f5381a5d2c6340820687a2')
 
 prepare() {
   cd "$pkgname-$pkgver"
