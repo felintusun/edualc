@@ -4,7 +4,7 @@ What changed in each release of Warte, newest first.
 
 ## 0.2.0 (2026-12-18)
 
-- Warte: a native desktop window for Claude Code
+- Warte: a native desktop window for coding agents
 - Confine the window's D-Bus to filtering proxies
 - Let sessions outlive their window, and check the rules mechanically
 - Let the composer be made taller, and keep settings that don't parse
