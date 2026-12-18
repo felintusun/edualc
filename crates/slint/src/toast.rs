@@ -11,6 +11,7 @@ use ::windows::UI::Notifications::{
 };
 use ::windows::Win32::Foundation::ERROR_SUCCESS;
 use ::windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
+use ::windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use ::windows::core::{HSTRING, PCWSTR};
 
 use crate::desktop;
@@ -27,6 +28,16 @@ pub(crate) enum Error {
     NameTooLong,
     #[error("couldn't show the toast: {0}")]
     Show(#[source] ::windows::core::Error),
+}
+
+/// Binds this process to Warte's AppUserModelID before the first window is created so the
+/// taskbar groups running windows with the Start Menu shortcut.
+pub(crate) fn bind_process_app_id() {
+    let id = HSTRING::from(desktop::APP_ID);
+    // SAFETY: `id` is a NUL-terminated wide string that outlives the call.
+    if let Err(error) = unsafe { SetCurrentProcessExplicitAppUserModelID(PCWSTR(id.as_ptr())) } {
+        tracing::warn!(%error, "couldn't set Warte's Windows AppUserModelID");
+    }
 }
 
 /// Registers Warte's app id for you, so its toasts are shown as Warte's. A toast from an app

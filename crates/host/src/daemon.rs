@@ -95,6 +95,14 @@ pub struct Options {
 
 /// Runs the daemon; it returns as it ends.
 pub fn run(options: Options) -> std::process::ExitCode {
+    #[cfg(windows)]
+    let _running = match crate::running::hold() {
+        Ok(running) => Some(running),
+        Err(error) => {
+            tracing::warn!(%error, "the installer won't see this daemon running");
+            None
+        }
+    };
     // Closed to the user's other processes: its memory, and the descriptors it holds (the
     // claude processes' and the image decoder's pipes). Windows check it by user, not program.
     #[cfg(target_os = "linux")]

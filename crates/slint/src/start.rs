@@ -266,8 +266,19 @@ pub(crate) fn main() -> Result<std::process::ExitCode, slint::PlatformError> {
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         (fonts, text_size)
     });
+    // Hold Warte's running-instance mutex on Windows so Inno Setup's AppMutex sees open windows.
+    #[cfg(windows)]
+    let _running = match warte_host::hold_running_mutex() {
+        Ok(running) => Some(running),
+        Err(error) => {
+            tracing::warn!(%error, "the installer won't see this window running");
+            None
+        }
+    };
     // Before the windows are made: the compositor is told the id once, as each is made.
     slint::set_xdg_app_id(desktop::APP_ID)?;
+    #[cfg(windows)]
+    crate::toast::bind_process_app_id();
     let (lines, daemon) = match (remote_server, within) {
         (Some((name, server)), _) => (windows::Lines::Remote { name, server }, None),
         (None, Some(connect::Within { daemon, more })) => {

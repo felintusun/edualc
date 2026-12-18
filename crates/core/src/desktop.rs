@@ -28,6 +28,10 @@ pub enum Error {
 pub const APP_ID: &str = "io.github.felintusun.warte";
 /// What people see Warte called, in a notification's header.
 pub const APP_NAME: &str = "Warte";
+/// Session-local Windows mutex held while any Warte window or daemon runs, matched by Inno
+/// Setup's `AppMutex` during upgrades and uninstalls.
+#[cfg(windows)]
+pub const WINDOWS_MUTEX: &str = "io.github.felintusun.warte.running";
 
 /// Focuses the window that process `pid` runs in: the one whose process is `pid` or one of
 /// its ancestors (a terminal, an editor). Only niri is asked.
