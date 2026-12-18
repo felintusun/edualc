@@ -13,6 +13,7 @@ What changed in each release of Warte, newest first.
 - Bump keyring to 4, keeping the API key where 0.2.0 stored it
 - Bump Slint to the fork's integration branch of 2026-12-11
 - Rebuild THIRD_PARTY_LICENSES.md for the updated crates
+- Date a .deb's changelog entries apart when two releases share a day
 
 ### Internal
 

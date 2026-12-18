@@ -57,7 +57,8 @@ let dated : String -> { weekday : String, day : String, month : String, year : S
     year = std.array.at 0 parts,
   }
 in
-let rfc2822 = fun date => let d = dated date in "%{d.weekday}, %{d.day} %{d.month} %{d.year} 00:00:00 +0000" in
+let two_digits = fun number => let text = std.string.from_number number in if number < 10 then "0" ++ text else text in
+let rfc2822 = fun date minute => let d = dated date in "%{d.weekday}, %{d.day} %{d.month} %{d.year} 00:%{two_digits minute}:00 +0000" in
 let rpm_date = fun date => let d = dated date in "%{d.weekday} %{d.month} %{d.day} %{d.year}" in
 
 let doc_dir = "/usr/share/doc/%{p.name}" in
@@ -166,6 +167,28 @@ let install = fun format from into =>
 in
 
 let newest = std.array.first p.releases in
+# Debian's changelog dates each entry after the one before it (lintian's
+# latest-changelog-entry-without-new-date), and a release has only its day: the releases of one
+# day are a minute apart, oldest first.
+let same_day_minutes =
+  p.releases
+  |> std.array.reverse
+  |> std.array.fold_left
+    (fun earlier release =>
+      earlier
+      @ [
+        {
+          version = release.version,
+          minute = std.array.length (std.array.filter (fun other => other.date == release.date) earlier),
+          date = release.date,
+        }
+      ]
+    )
+    []
+in
+let same_day_minute = fun release =>
+  (std.array.first (std.array.filter (fun entry => entry.version == release.version) same_day_minutes)).minute
+in
 let licence = std.record.get p.license schema.licences in
 let maintainer = "%{p.maintainer.name} <%{p.maintainer.email}>" in
 let release_url = fun version => "%{p.homepage}/releases/tag/v%{version}" in
@@ -251,7 +274,7 @@ let text_element = fun tag text => element tag {} [text] in
 
             * Release %{release.version}: %{release_url release.version}
 
-           -- %{maintainer}  %{rfc2822 release.date}
+           -- %{maintainer}  %{rfc2822 release.date (same_day_minute release)}
         "%
       )
       |> std.string.join "\n\n"
