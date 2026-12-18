@@ -16,8 +16,17 @@ There is an [in-browser demo](https://felintusun.github.io/warte/) with a script
 Linux (Wayland) and Windows are supported. On macOS, Warte builds from source; there is no
 package yet.
 
-There are no releases yet. On Arch, run `makepkg -si` in
-[`dist/aur/warte-git`](dist/aur/warte-git). Otherwise:
+The [latest release](https://github.com/felintusun/warte/releases/latest) has packages for
+Debian and Ubuntu (`.deb`), Fedora (`.rpm`), other Linux (`.tar.gz`) and Windows (`-setup.exe`
+or `.zip`). On Arch, run `makepkg -si` in [`dist/aur/warte`](dist/aur/warte), or in
+[`dist/aur/warte-git`](dist/aur/warte-git) for main. On Windows, Scoop installs it too:
+
+```sh
+scoop bucket add warte https://github.com/felintusun/warte
+scoop install warte
+```
+
+Otherwise, build main from source:
 
 ```sh
 cargo install --locked --git https://github.com/felintusun/warte warten
