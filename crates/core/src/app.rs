@@ -1463,8 +1463,6 @@ struct Column {
     /// them beside the conversation, so we send them ahead of the next prompt, as the terminal
     /// does.
     shell_rows: Vec<String>,
-    /// The conversation's images, decoded for showing.
-    images: images::Images,
     watch: Option<Watch>,
     /// The subagent whose conversation the side panel follows.
     peek: Option<Peek>,
@@ -1504,7 +1502,7 @@ struct Column {
 }
 
 impl Column {
-    fn new(events: Sender<Event>, backend: provider::Backend, model: Option<String>) -> Self {
+    fn new(backend: provider::Backend, model: Option<String>) -> Self {
         Self {
             chat: Chat::default(),
             status: Status {
@@ -1521,7 +1519,6 @@ impl Column {
             recall: Recall::Writing,
             attached: Vec::new(),
             shell_rows: Vec::new(),
-            images: images::Images::start(events),
             watch: None,
             peek: None,
             changes: None,
@@ -1549,6 +1546,8 @@ pub struct App<F: Frontend> {
     events: Sender<Event>,
     /// The session the window shows.
     column: Column,
+    /// The images of the conversations shown, decoded for showing.
+    images: images::Images,
     /// The key the window gave its last process. Keys are the window's, not a column's: the
     /// daemon tells a window's processes apart by them.
     last_key: Generation,
@@ -1689,7 +1688,8 @@ impl<F: Frontend> App<F> {
         view.set_installed(&available_backends);
         let mut app = Self {
             view,
-            column: Column::new(events.clone(), backend, model),
+            column: Column::new(backend, model),
+            images: images::Images::start(events.clone()),
             last_key: Generation::default(),
             events,
             location,
@@ -2033,7 +2033,7 @@ impl<F: Frontend> App<F> {
                 error,
             } => self.speech_model_changed(model, installed, error.as_deref()),
             Event::ImageShown { key, shown } => {
-                if self.column.images.wanted(key) {
+                if self.images.wanted(key) {
                     self.view
                         .show_image(key, shown.as_ref().map_err(ToString::to_string));
                     self.column.chat.image_shown(key);
@@ -2584,11 +2584,11 @@ impl<F: Frontend> App<F> {
         let changes = self.column.chat.take_changes();
         if changes.contains(&Change::Reset) {
             let shown = self.column.chat.image_keys();
-            self.column.images.keep(&shown);
+            self.images.keep(&shown);
             self.view.keep_images(&shown);
         }
         for (key, bytes) in self.column.chat.take_images() {
-            if !self.column.images.ask(key, bytes) {
+            if !self.images.ask(key, bytes) {
                 self.view
                     .show_image(key, Err("the window's image decoder is gone".to_owned()));
             }
