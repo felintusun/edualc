@@ -446,7 +446,9 @@ fn read_for(
             Answer::Saved(saved)
         }
         Read::Doctor => Answer::Doctor(doctor(reach)),
-        Read::MarkdownFile { root, path } => Answer::MarkdownFile(read_markdown_file(&root, &path)),
+        Read::MarkdownFile { root, path } => {
+            Answer::MarkdownFile(read_markdown_file(home, &root, &path))
+        }
     })
 }
 
@@ -486,10 +488,36 @@ fn doctor(reach: &Reach) -> ipc::Doctor {
 
 const MAX_MARKDOWN_BYTES: u64 = 512 * 1024;
 
-fn read_markdown_file(root: &Path, path: &Path) -> Result<String, String> {
-    super::confined::ConfinedFile::open_markdown(root, path)
-        .and_then(|file| file.read_utf8(MAX_MARKDOWN_BYTES))
-        .map_err(|error| error.to_string())
+/// Reads a Markdown file in the session's folder `root`, or in Claude Code's own folder for
+/// that project, where a session keeps its memory.
+fn read_markdown_file(
+    home: &ClaudeHome,
+    root: &Path,
+    path: &Path,
+) -> Result<String, ipc::MarkdownUnread> {
+    use super::confined::{ConfineError, ConfinedFile};
+
+    let read = |root: &Path| {
+        ConfinedFile::open_markdown(root, path).and_then(|file| file.read_utf8(MAX_MARKDOWN_BYTES))
+    };
+    match read(root) {
+        Err(ConfineError::Escapes { .. }) if path.is_absolute() => {
+            match read(&home.project_folder(root)) {
+                Ok(text) => Ok(text),
+                Err(ConfineError::Escapes { named, .. }) => Err(ipc::MarkdownUnread::Outside(named)),
+                // A project Claude Code never ran in has no folder of its own.
+                Err(ConfineError::Io { source, .. })
+                    if source.kind() == std::io::ErrorKind::NotFound =>
+                {
+                    Err(ipc::MarkdownUnread::Outside(path.to_path_buf()))
+                }
+                Err(error) => Err(ipc::MarkdownUnread::Failed(error.to_string())),
+            }
+        }
+        Err(ConfineError::Escapes { named, .. }) => Err(ipc::MarkdownUnread::Outside(named)),
+        Err(error) => Err(ipc::MarkdownUnread::Failed(error.to_string())),
+        Ok(text) => Ok(text),
+    }
 }
 
 fn merge_live(mut live: Vec<LiveSession>, external: &[ExternalSession]) -> Vec<LiveSession> {
@@ -849,6 +877,43 @@ mod tests {
         assert_eq!(
             ids,
             [(new_ext_id, Backend::Opencode), (local_id, Backend::Agy),]
+        );
+        std::fs::remove_dir_all(&dir).expect("scratch cleaned");
+    }
+
+    #[test]
+    fn a_sessions_memory_opens_and_a_file_elsewhere_is_outside() {
+        let dir = std::env::temp_dir().join(format!("warte-memory-{}", std::process::id()));
+        let home = ClaudeHome::moved_to(dir.join("claude"));
+        let project = dir.join("project");
+        let memory = home.project_folder(&project).join("memory");
+        let elsewhere = dir.join("elsewhere");
+        for folder in [&project, &memory, &elsewhere] {
+            std::fs::create_dir_all(folder).expect("scratch folders");
+        }
+        std::fs::write(project.join("notes.md"), "# Notes").expect("a note");
+        std::fs::write(memory.join("decision.md"), "# Kept").expect("a memory");
+        std::fs::write(elsewhere.join("other.md"), "# Other").expect("another file");
+
+        assert_eq!(
+            read_markdown_file(&home, &project, Path::new("notes.md")),
+            Ok("# Notes".to_owned())
+        );
+        assert_eq!(
+            read_markdown_file(&home, &project, &memory.join("decision.md")),
+            Ok("# Kept".to_owned()),
+            "Claude Code's memory for the project is the session's own"
+        );
+        assert_eq!(
+            read_markdown_file(&home, &project, &elsewhere.join("other.md")),
+            Err(ipc::MarkdownUnread::Outside(elsewhere.join("other.md")))
+        );
+        let other_project = dir.join("other-project");
+        std::fs::create_dir_all(&other_project).expect("another project");
+        assert_eq!(
+            read_markdown_file(&home, &other_project, &memory.join("decision.md")),
+            Err(ipc::MarkdownUnread::Outside(memory.join("decision.md"))),
+            "another project's memory isn't this session's"
         );
         std::fs::remove_dir_all(&dir).expect("scratch cleaned");
     }

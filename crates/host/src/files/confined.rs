@@ -53,9 +53,11 @@ impl ConfinedFile {
         let canon_root = std::fs::canonicalize(root).map_err(io_named)?;
         let full = std::fs::canonicalize(&named).map_err(io_named)?;
         let Ok(relative) = full.strip_prefix(&canon_root) else {
+            // The root as it was given: Windows writes a canonical path as `\\?\C:\…`, which
+            // reads as a different place beside the path named.
             return Err(ConfineError::Escapes {
                 named,
-                root: canon_root,
+                root: root.to_path_buf(),
             });
         };
         let is_md = full

@@ -278,7 +278,7 @@ pub enum Event {
     MarkdownFileRead {
         display_path: String,
         fallback: Option<String>,
-        result: Result<String, String>,
+        result: Result<String, ipc::MarkdownUnread>,
     },
     /// The network line to wartend was lost and is being reached again. What was asked on it
     /// goes unanswered; the sessions it ran for this window run on there.

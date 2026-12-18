@@ -168,7 +168,7 @@ pub fn chunks(text: &str) -> impl Iterator<Item = &str> {
 
 /// Bumped with any change to the messages below, or to their framing: postcard isn't
 /// self-describing, so both ends must agree on every type.
-pub const PROTOCOL: u32 = 83;
+pub const PROTOCOL: u32 = 84;
 
 /// A window's key for a process it shows, new for each one, so that what an earlier process
 /// still says is dropped.
@@ -616,7 +616,7 @@ pub enum Answer {
     ProgramDefaults(ProgramDefaults),
     Saved(Saved),
     Doctor(Doctor),
-    MarkdownFile(Result<String, String>),
+    MarkdownFile(Result<String, MarkdownUnread>),
     Devices(Result<Vec<Device>, DevicesRefused>),
     Serving(Serving),
 }
@@ -1226,6 +1226,19 @@ pub struct Hosted {
     /// Number of conversation steps seen for this session, for live peek refreshes.
     pub steps: u32,
     pub state: HostedState,
+}
+
+/// Why a Markdown file wasn't read for the review workbench.
+#[cfg_attr(test, derive(bolero::TypeGenerator))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(deny_unknown_fields)]
+pub enum MarkdownUnread {
+    /// The file is neither in the session's folder nor in its program's own folder for it.
+    #[error("{} is outside this session's folder, so Warte doesn't open it here.", .0.display())]
+    Outside(#[cfg_attr(test, generator(crate::ipc::generate::path()))] PathBuf),
+    /// The system's words, or why the file isn't Markdown that can be shown.
+    #[error("{0}")]
+    Failed(String),
 }
 
 /// Why a transcript wasn't read.

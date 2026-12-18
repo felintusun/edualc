@@ -572,11 +572,14 @@ self.tokens = (self.tokens + added).min(f64::from(self.config.burst));
 ";
 
 /// Returns a demo Markdown file's contents for the Markdown review workbench.
-pub fn markdown_file(path: &Path) -> Result<String, String> {
+pub fn markdown_file(path: &Path) -> Result<String, crate::ipc::MarkdownUnread> {
     if path.ends_with("docs/rate-limiter.md") || path.ends_with("rate-limiter.md") {
         Ok(SHOWCASE_MARKDOWN_DOC.to_owned())
     } else {
-        Err(format!("{} is not available in the demo.", path.display()))
+        Err(crate::ipc::MarkdownUnread::Failed(format!(
+            "{} is not available in the demo.",
+            path.display()
+        )))
     }
 }
 

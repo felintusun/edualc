@@ -7,7 +7,7 @@ use std::path::Path;
 
 use super::{App, Location, Reading};
 use crate::chat::Body;
-use crate::ipc::Read;
+use crate::ipc::{MarkdownUnread, Read};
 use crate::plan::{self, AnnotationKind, MarkdownTarget, PlanPart, ReviewAnnotation};
 use crate::present::model::{PreviewLayout, PreviewMode};
 use crate::present::{Command, Frontend};
@@ -230,17 +230,20 @@ impl<F: Frontend> App<F> {
         &mut self,
         display_path: String,
         fallback: Option<String>,
-        result: Result<String, String>,
+        result: Result<String, MarkdownUnread>,
     ) {
-        match result {
-            Ok(content) => self.show_markdown_preview(Some(display_path), &content),
-            Err(error) => {
-                if let Some(inline) = fallback.filter(|text| !text.trim().is_empty()) {
-                    self.show_markdown_preview(Some(display_path), &inline);
-                } else {
-                    self.fail(error);
-                }
-            }
+        let unread = match result {
+            Ok(content) => return self.show_markdown_preview(Some(display_path), &content),
+            Err(unread) => unread,
+        };
+        if let Some(inline) = fallback.filter(|text| !text.trim().is_empty()) {
+            return self.show_markdown_preview(Some(display_path), &inline);
+        }
+        match unread {
+            // A session may write outside its folder, as Claude Code does its memory; that is
+            // no failure of the session's.
+            MarkdownUnread::Outside(_) => self.chat.info(unread.to_string()),
+            MarkdownUnread::Failed(_) => self.fail(unread.to_string()),
         }
     }
 
