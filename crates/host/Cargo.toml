@@ -58,7 +58,7 @@ zbus = { version = "6", default-features = false, features = ["tokio"] }
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 # The job an ACP session's adapter runs in, which ends the agent's processes with it, and how
 # it opens other sessions' inboxes and records.
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",

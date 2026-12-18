@@ -89,7 +89,7 @@ windows = { version = "0.101", features = [
     "Networking_Sockets",
     "Storage_Streams",
 ] }
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
@@ -114,10 +114,10 @@ futures-util.workspace = true
 # `config.toml`, changed a key at a time so what you wrote around it stays.
 toml_edit.workspace = true
 # Pairing with a short code (`ipc::pake`): SPAKE2 from RustCrypto, pinned to the version whose
-# source was read for it (docs/design/pairing.md); curve25519-dalek, which it is built on, to
-# check the other side's message is in the prime-order group, as it doesn't; random words.
+# source was read for it (docs/design/pairing.md); curve25519-dalek 5, not the 4 it is built on,
+# to check the other side's message is in the prime-order group, as it doesn't; random words.
 spake2 = { version = "=0.4.0", features = ["std"] }
-curve25519-dalek = { version = "4", default-features = false }
+curve25519-dalek = { version = "5", default-features = false }
 getrandom.workspace = true
 
 # A page: its clock, random numbers and timers.

@@ -141,7 +141,8 @@ What reading its source found, and what `ipc::pake` does about it:
 - It doesn't check that the other side's message is in the prime-order group, nor multiply the
   key by the cofactor as RFC 9382 has it. A point with a small-order part could tell its sender
   bits of our one-time scalar, though still allow one guess at the code. `ipc::pake` refuses
-  any message that isn't torsion-free, or is the identity, before `spake2` sees it.
+  any message that isn't torsion-free, or is the identity, before `spake2` sees it. It checks
+  with `curve25519-dalek` 5, which the advisory below doesn't touch.
 - It copies the password into a `Vec` it doesn't clear. Our code and key are `Zeroizing`.
 - `cargo deny` flags `curve25519-dalek` 4.1.3 for RUSTSEC-2026-0620, a wrong result in its
   AVX-512 backend. 4.x picks that backend only when built on nightly; Warte builds on stable,
