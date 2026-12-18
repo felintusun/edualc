@@ -15,11 +15,14 @@ into a draft release, and you publish that.
    This sets the version of every crate, puts the release with today's date first in
    `dist/releases.json`, writes the files generated from it, adds the commits since the last tag to
    `CHANGELOG.md`, and makes one signed commit, "Release 0.2.0", and the signed tag `v0.2.0`.
-   Nothing is pushed.
+   Nothing is pushed. The changelog sorts the commits into Features, Fixes, Performance,
+   Packaging and CI, and Internal by the words of their titles (`cliff.toml`); read the section
+   before `--execute` with `git cliff --unreleased --tag v0.2.0`.
 
 2. Push main and the tag: `git push origin main v0.2.0`. The release workflow checks that the tag
    is signed by a key in `.github/allowed_signers`, builds and tests the packages, and drafts the
-   release with them and their `SHA256SUMS`.
+   release with them, their `SHA256SUMS`, and the release's section of `CHANGELOG.md` without
+   Internal as its text.
 
 3. Once the tag is pushed, `just release-checksum` puts the source tarball's checksum into
    `dist/releases.json` and writes the AUR's `dist/aur/warte/PKGBUILD`.

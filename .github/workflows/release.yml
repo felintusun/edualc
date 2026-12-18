@@ -567,10 +567,28 @@ jobs:
           done
       - working-directory: packages
         run: sha256sum -- * > SHA256SUMS
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: source
+      # The release's text is its section of CHANGELOG.md, which the release commit wrote with
+      # git-cliff (cliff.toml), without its Internal group.
+      - name: The release's text
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          awk -v heading="## ${TAG#v} " '
+            index($0, heading) == 1 { inside = 1; next }
+            inside && /^## / { exit }
+            inside && /^### / { internal = ($0 == "### Internal") }
+            inside && !internal { print }
+          ' source/CHANGELOG.md > notes.md
+          grep -q '^- ' notes.md
       - env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$TAG" --draft --verify-tag \
-            --title "Warte ${TAG#v}" --generate-notes packages/*
+            --title "Warte ${TAG#v}" --notes-file notes.md packages/*

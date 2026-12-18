@@ -1,11 +1,17 @@
-# git-cliff: a release's section of CHANGELOG.md, its commit titles, oldest first (dist/build.nu
-# prepare-release). The titles say what changed for you, so they are listed as they are.
+# git-cliff: a release's section of CHANGELOG.md, its commit titles, oldest first, in groups
+# (dist/build.nu prepare-release). The titles are sentences, not Conventional Commits, so a
+# commit's group comes from its title's words; one that matches nothing is a feature. The
+# `<!-- n -->` in a group's name orders the groups and is stripped from the heading. The release's
+# text on GitHub is its section without Internal (.github/workflows/release.yml).
 
 [changelog]
 body = """
 ## {{ version | trim_start_matches(pat="v") }} ({{ timestamp | date(format="%Y-%m-%d") }})
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
 {% for commit in commits %}
 - {{ commit.message | split(pat="\n") | first | trim }}\
+{% endfor %}
 {% endfor %}\n
 """
 trim = true
@@ -13,6 +19,14 @@ trim = true
 [git]
 conventional_commits = false
 filter_unconventional = false
-commit_parsers = [{ message = "^Release [0-9]", skip = true }]
+# The first that matches the title wins.
+commit_parsers = [
+  { message = '^Release [0-9]', skip = true },
+  { message = '^(CI\b|Pin |Bump |Package |Packag|Ship |Release |Rebuild |Dependabot)|^[^\n]*\b(CI|CI images?|PKGBUILDs?|AUR|Scoop|installer|\.deb|\.rpm|rpmlint|lintian|namcap|piuparts|workflows?|Containerfile|Dependabot|cargo-release|git-cliff|zizmor|Flatpak|tarball)\b', group = '<!-- 3 -->Packaging and CI' },
+  { message = '^(Split |Move |Rename |Refactor|Docs|Document |Test |Tests |Lint |Format |Clean |Check )|^[^\n]*\b(README|docs|tests?|lints?|clippy|ast-grep|rustfmt|AGENTS\.md|CLAUDE\.md|refactor)\b', group = '<!-- 4 -->Internal' },
+  { message = '^[^\n]*\b([Ff]aster|[Qq]uicker|[Ss]peed|[Cc]ache[sd]?|[Cc]heaper|less memory|fewer allocations|lazily|[Pp]erformance)\b', group = '<!-- 2 -->Performance' },
+  { message = "^(Fix |Keep |Don't |Stop |Avoid |Restore |Repair |Correct |Prevent |Handle |No longer )|^[^\\n]*\\b(fix|fixes|fixed|crash|crashes|bug|broken|wrong|again|no longer)\\b", group = '<!-- 1 -->Fixes' },
+  { message = '.*', group = '<!-- 0 -->Features' },
+]
 tag_pattern = "v[0-9].*"
 sort_commits = "oldest"
