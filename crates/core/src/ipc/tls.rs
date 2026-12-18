@@ -9,8 +9,11 @@ use rustls::{CertificateError, DigitallySignedStruct, SignatureScheme};
 use super::pairing::Fingerprint;
 
 // rustls is built with its `ring` feature alone, so `builder()` takes ring's provider. rustls
-// 0.23.48 deprecates naming it (`crypto::ring::default_provider`); rustls 0.24 moves it to the
-// `rustls-ring` crate, which tokio-rustls 0.26 can't take yet.
+// 0.23.48 deprecates naming that provider (`crypto::ring::default_provider`), and 0.23.49
+// `builder()` too, which leaves ring no path that isn't deprecated; rustls 0.24 moves it to the
+// `rustls-ring` crate.
+// TODO: build with `rustls-ring`'s provider and drop the `expect(deprecated)`s once rustls 0.24
+// is released and tokio-rustls takes it.
 
 /// A window's TLS, trusting only the certificate whose SHA-256 is `pinned`.
 #[must_use]
@@ -28,6 +31,10 @@ pub fn pairing_client() -> rustls::ClientConfig {
 #[expect(
     clippy::disallowed_types,
     reason = "rustls takes a verifier of one's own only as an Arc<dyn ServerCertVerifier>"
+)]
+#[expect(
+    deprecated,
+    reason = "rustls 0.23 has no undeprecated way to ring's provider"
 )]
 fn trusting(trust: Trust) -> rustls::ClientConfig {
     let builder = rustls::ClientConfig::builder();
@@ -61,6 +68,10 @@ pub fn seen(connection: &rustls::ClientConnection) -> Option<Fingerprint> {
 }
 
 /// wartend's TLS, with its certificate (DER) and that certificate's key (PKCS #8 DER).
+#[expect(
+    deprecated,
+    reason = "rustls 0.23 has no undeprecated way to ring's provider"
+)]
 pub fn server(certificate: &[u8], key: &[u8]) -> Result<rustls::ServerConfig, rustls::Error> {
     rustls::ServerConfig::builder()
         .with_no_client_auth()
