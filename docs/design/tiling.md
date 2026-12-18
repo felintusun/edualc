@@ -110,8 +110,10 @@ what the programs cost is paid already today: measured on 2026-12-14, Claude Cod
 
 What a column adds is in the window: the session's stream-json parsed into its own `Chat`, its
 images decoded, its models diffed, and drawing. The window takes 104 MB today while it shows one
-long session (a 4.5 MB transcript); how much of that is the session's is the first thing to
-measure once step 1 is done. Drawing costs only what changes: Slint redraws the parts of the
+long session (a 4.5 MB transcript). Measured after step 1 on 2026-12-18 (Windows 11, release
+build, `--standalone`): the window took 179 MB working set, 95 MB private, on a project page;
+following a 3.7 MB transcript added 31 MB working set and 60 MB private, which went again as
+the window opened a new session instead. A column of a long session costs about 60 MB. Drawing costs only what changes: Slint redraws the parts of the
 window that changed, its list draws only the rows in view, and a column off screen draws
 nothing.
 
