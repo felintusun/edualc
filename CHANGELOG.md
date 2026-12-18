@@ -2,6 +2,26 @@
 
 What changed in each release of Warte, newest first.
 
+## 0.2.1 (2026-12-18)
+
+### Packaging and CI
+
+- Add the AUR package and Scoop manifest for 0.2.0
+- Point the README's Install section to the release, Scoop and the AUR package
+- Bump the crates to their latest compatible releases
+- Bump tungstenite to 0.30, gloo-net to 0.8, windows-sys to 0.101 and curve25519-dalek to 5
+- Bump keyring to 4, keeping the API key where 0.2.0 stored it
+- Bump Slint to the fork's integration branch of 2026-12-11
+- Rebuild THIRD_PARTY_LICENSES.md for the updated crates
+
+### Internal
+
+- Sort the changelog and the release's text into groups
+- Call the program Warte throughout the 0.2.0 changelog
+- Call Warte a window for coding agents in the changelog
+- Describe Warte as an app for coding agents, and macOS as built from source
+- Check each advisory cargo audit reports, with why it stays
+
 ## 0.2.0 (2026-12-18)
 
 - Warte: a native desktop window for coding agents

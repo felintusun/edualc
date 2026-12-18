@@ -21,6 +21,7 @@
     <binary>warten</binary>
   </provides>
   <releases>
+    <release date="2026-12-18" version="0.2.1"/>
     <release date="2026-12-18" version="0.2.0"/>
     <release date="2026-11-13" version="0.1.0"/>
   </releases>

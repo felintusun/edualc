@@ -1,5 +1,9 @@
 [
   {
+    "version": "0.2.1",
+    "date": "2026-12-18"
+  },
+  {
     "version": "0.2.0",
     "date": "2026-12-18",
     "source_sha256": "ad23d3d66cca1fd3bdb0ceebcdf92ec7ff19a234f571e2dff9a74da7e8c50351",
