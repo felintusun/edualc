@@ -504,7 +504,9 @@ fn read_markdown_file(
         Err(ConfineError::Escapes { .. }) if path.is_absolute() => {
             match read(&home.project_folder(root)) {
                 Ok(text) => Ok(text),
-                Err(ConfineError::Escapes { named, .. }) => Err(ipc::MarkdownUnread::Outside(named)),
+                Err(ConfineError::Escapes { named, .. }) => {
+                    Err(ipc::MarkdownUnread::Outside(named))
+                }
                 // A project Claude Code never ran in has no folder of its own.
                 Err(ConfineError::Io { source, .. })
                     if source.kind() == std::io::ErrorKind::NotFound =>
